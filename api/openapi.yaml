@@ -1,0 +1,4102 @@
+openapi: 3.0.3
+info:
+  title: Cultura Fit API
+  version: 1.0.0
+  description: |
+    API REST del ERP/POS multi-sucursal Cultura Fit.
+
+    **Convenciones**
+    - Base: `/api/v1`. JSON en `snake_case`. Errores en `application/problem+json` (RFC 9457) con `code` propio.
+    - Importes y cantidades viajan como **cadenas decimales** (`"389.00"`, `"1.500"`) para no perder precisión en JS/Dart.
+    - Fechas `YYYY-MM-DD` (fecha de negocio, zona America/Lima) y marcas de tiempo RFC 3339.
+    - Autenticación `Authorization: Bearer <JWT>`; el token está ligado a una empresa. La sucursal activa
+      viaja en `X-Sucursal-Id` (el selector de contexto la cambia sin volver a iniciar sesión).
+    - `x-permiso` indica el permiso RBAC que exige cada operación.
+    - Los recursos que el POS puede crear offline aceptan `id` generado en el cliente (UUIDv7). Reenviar el mismo
+      `id` es idempotente: devuelve el recurso existente con `200`.
+    - Listas paginadas por cursor: `?limit=50&cursor=<next_cursor>`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Sistema
+  - name: Auth
+  - name: RBAC
+  - name: Contexto
+  - name: Catalogo
+  - name: Inventario
+  - name: Compras
+  - name: Ventas
+  - name: Clientes
+  - name: Caja
+  - name: Dashboard
+  - name: Sync
+
+paths:
+  # ---------------------------------------------------------------- Sistema
+  /health:
+    get:
+      tags: [Sistema]
+      operationId: health
+      summary: Estado del servicio y de la base de datos
+      security: []
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Servicio operativo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Base de datos no disponible
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  # ---------------------------------------------------------------- Auth
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Inicia sesión y opcionalmente registra el dispositivo POS
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '429': { $ref: '#/components/responses/DemasiadosIntentos' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refrescarToken
+      summary: Rota el refresh token y emite un nuevo access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Tokens renovados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPar' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoca la sesión actual o todas las sesiones del usuario
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LogoutRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Sesión cerrada }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: obtenerPerfil
+      summary: Perfil, empresa, rol, permisos y sucursales permitidas
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Perfil del usuario autenticado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Perfil' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/me/preferencias:
+    patch:
+      tags: [Auth]
+      operationId: actualizarPreferencias
+      summary: Preferencias del usuario (modo oscuro, etc.)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Preferencias' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Preferencias guardadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferencias' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/password:
+    post:
+      tags: [Auth]
+      operationId: cambiarPassword
+      summary: Cambia la contraseña y revoca las demás sesiones
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CambiarPasswordRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Contraseña actualizada }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/contexto:
+    post:
+      tags: [Auth]
+      operationId: cambiarContexto
+      summary: Cambia la empresa activa (emite tokens nuevos ligados a ella)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CambiarContextoRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Tokens para la nueva empresa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /auth/pin:
+    post:
+      tags: [Auth]
+      operationId: cambiarCajeroPorPin
+      summary: Cambio rápido de cajero en un dispositivo POS registrado (PIN)
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PinRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Sesión del nuevo cajero en este dispositivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '429': { $ref: '#/components/responses/DemasiadosIntentos' }
+
+  # ---------------------------------------------------------------- RBAC
+  /permisos:
+    get:
+      tags: [RBAC]
+      operationId: listarPermisos
+      summary: Catálogo de permisos agrupable por módulo
+      x-permiso: roles.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Permisos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Permiso' }
+  /roles:
+    get:
+      tags: [RBAC]
+      operationId: listarRoles
+      x-permiso: roles.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Roles de la empresa
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Rol' }
+    post:
+      tags: [RBAC]
+      operationId: crearRol
+      x-permiso: roles.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RolInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Rol creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rol' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /roles/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [RBAC]
+      operationId: actualizarRol
+      x-permiso: roles.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RolInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Rol actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rol' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /empleados:
+    get:
+      tags: [RBAC]
+      operationId: listarEmpleados
+      x-permiso: empleados.gestionar
+      parameters:
+        - $ref: '#/components/parameters/Busqueda'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Empleados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaEmpleados' }
+    post:
+      tags: [RBAC]
+      operationId: crearEmpleado
+      x-permiso: empleados.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmpleadoCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Empleado creado (y usuario si no existía)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Empleado' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /empleados/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [RBAC]
+      operationId: actualizarEmpleado
+      x-permiso: empleados.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmpleadoActualizar' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Empleado actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Empleado' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  # ---------------------------------------------------------------- Contexto
+  /empresa:
+    get:
+      tags: [Contexto]
+      operationId: obtenerEmpresa
+      summary: Empresa activa con su configuración operativa y cuentas de cobro
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Empresa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Empresa' }
+  /sucursales:
+    get:
+      tags: [Contexto]
+      operationId: listarSucursales
+      summary: Sucursales que el usuario puede operar (selector de contexto)
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Sucursales permitidas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Sucursal' }
+  /metodos-pago:
+    get:
+      tags: [Contexto]
+      operationId: listarMetodosPago
+      summary: Métodos de pago habilitados en la sucursal
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Métodos de pago
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/MetodoPago' }
+  /series:
+    get:
+      tags: [Contexto]
+      operationId: listarSeries
+      summary: Series de comprobantes de la sucursal
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Series
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Serie' }
+  /dispositivos:
+    post:
+      tags: [Contexto]
+      operationId: registrarDispositivo
+      summary: Registra (o actualiza) un dispositivo POS y lo liga a una caja
+      x-permiso: impresoras.configurar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DispositivoRegistro' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Dispositivo registrado con sus series de numeración offline
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispositivo' }
+        '400': { $ref: '#/components/responses/Validacion' }
+
+  # ---------------------------------------------------------------- Catálogo
+  /categorias:
+    get:
+      tags: [Catalogo]
+      operationId: listarCategorias
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SoloActivos'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Categorías (favoritas primero)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Categoria' }
+    post:
+      tags: [Catalogo]
+      operationId: crearCategoria
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoriaInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Categoría creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Categoria' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /categorias/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Catalogo]
+      operationId: actualizarCategoria
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoriaInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Categoría actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Categoria' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    delete:
+      tags: [Catalogo]
+      operationId: eliminarCategoria
+      x-permiso: catalogo.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Categoría eliminada (lógicamente) }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /marcas:
+    get:
+      tags: [Catalogo]
+      operationId: listarMarcas
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SoloActivos'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Marcas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Marca' }
+    post:
+      tags: [Catalogo]
+      operationId: crearMarca
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarcaInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Marca creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Marca' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /marcas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Catalogo]
+      operationId: actualizarMarca
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarcaInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Marca actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Marca' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    delete:
+      tags: [Catalogo]
+      operationId: eliminarMarca
+      x-permiso: catalogo.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Marca eliminada (lógicamente) }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /atributos:
+    get:
+      tags: [Catalogo]
+      operationId: listarAtributos
+      x-permiso: productos.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Atributos con sus valores (Sabor, Presentación, Talla)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Atributo' }
+    post:
+      tags: [Catalogo]
+      operationId: crearAtributo
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AtributoInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Atributo creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Atributo' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /atributos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Catalogo]
+      operationId: actualizarAtributo
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AtributoInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Atributo actualizado (valores con id se editan, sin id se crean)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Atributo' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    delete:
+      tags: [Catalogo]
+      operationId: eliminarAtributo
+      x-permiso: catalogo.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Atributo eliminado }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /skus:
+    get:
+      tags: [Catalogo]
+      operationId: listarSkus
+      summary: SKUs de inventario (por defecto solo los compartidos)
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/Busqueda'
+        - name: compartidos
+          in: query
+          schema: { type: boolean, default: true }
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: SKUs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaSkus' }
+    post:
+      tags: [Catalogo]
+      operationId: crearSku
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkuInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: SKU creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sku' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /skus/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Catalogo]
+      operationId: actualizarSku
+      x-permiso: catalogo.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkuInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: SKU actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sku' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /productos:
+    get:
+      tags: [Catalogo]
+      operationId: listarProductos
+      summary: Catálogo con variantes, precio y stock de la sucursal
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Busqueda'
+        - name: categoria_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: marca_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: tipo
+          in: query
+          schema: { $ref: '#/components/schemas/TipoProducto' }
+        - name: estado_stock
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoStock' }
+        - $ref: '#/components/parameters/SoloActivos'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Productos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaProductos' }
+    post:
+      tags: [Catalogo]
+      operationId: crearProducto
+      summary: Crea producto con variantes, SKU (propio o compartido), códigos de barra e inventario inicial
+      x-permiso: productos.crear
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductoCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Producto creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Producto' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /productos/kpis:
+    get:
+      tags: [Catalogo]
+      operationId: kpisProductos
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Total, activos, inactivos, sin stock y stock bajo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductosKpis' }
+  /productos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catalogo]
+      operationId: obtenerProducto
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Producto
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Producto' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    patch:
+      tags: [Catalogo]
+      operationId: actualizarProducto
+      x-permiso: productos.editar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductoActualizar' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Producto actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Producto' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+    delete:
+      tags: [Catalogo]
+      operationId: eliminarProducto
+      x-permiso: productos.eliminar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Producto desactivado y oculto del POS }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /productos/{id}/imagenes:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Catalogo]
+      operationId: agregarImagenProducto
+      summary: Agrega imagen por URL externa o archivo (se convierte a .webp ≤500x500 y se sube a R2)
+      x-permiso: productos.editar
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo]
+              properties:
+                archivo: { type: string, format: binary }
+                orden: { type: integer, minimum: 1, maximum: 5 }
+                variante_id: { $ref: '#/components/schemas/Uuid' }
+          application/json:
+            schema: { $ref: '#/components/schemas/ImagenUrlInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Imagen agregada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Imagen' }
+        '413': { $ref: '#/components/responses/Validacion' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /productos/{id}/imagenes/{imagen_id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: imagen_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    delete:
+      tags: [Catalogo]
+      operationId: eliminarImagenProducto
+      x-permiso: productos.editar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Imagen eliminada }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /variantes/codigo/{codigo}:
+    get:
+      tags: [Catalogo]
+      operationId: buscarVariantePorCodigo
+      summary: Lectura de código de barras / código interno para el POS
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: codigo
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Variante lista para agregar al carrito
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VarianteEscaneada' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /proveedores:
+    get:
+      tags: [Catalogo]
+      operationId: listarProveedores
+      x-permiso: proveedores.gestionar
+      parameters:
+        - $ref: '#/components/parameters/Busqueda'
+        - $ref: '#/components/parameters/SoloActivos'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Proveedores
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaProveedores' }
+    post:
+      tags: [Catalogo]
+      operationId: crearProveedor
+      x-permiso: proveedores.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProveedorInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Proveedor creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /proveedores/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Catalogo]
+      operationId: actualizarProveedor
+      x-permiso: proveedores.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProveedorInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Proveedor actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Proveedor' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  # ---------------------------------------------------------------- Inventario
+  /inventario/stock:
+    get:
+      tags: [Inventario]
+      operationId: listarStock
+      summary: Stock disponible por variante en la sucursal
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Busqueda'
+        - name: categoria_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: estado_stock
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoStock' }
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Stock
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaStock' }
+  /inventario/stock/{sku_id}:
+    patch:
+      tags: [Inventario]
+      operationId: configurarStock
+      summary: Stock mínimo, máximo y ubicación del SKU en la sucursal
+      x-permiso: inventario.ajustar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: sku_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Uuid' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockConfig' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Configuración guardada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockConfig' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /inventario/kardex:
+    get:
+      tags: [Inventario]
+      operationId: listarKardex
+      summary: Movimientos del Kardex de un SKU (entradas, salidas, saldo valorizado)
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: sku_id
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Movimientos (más recientes primero)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaKardex' }
+  /inventario/lotes-por-vencer:
+    get:
+      tags: [Inventario]
+      operationId: listarLotesPorVencer
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: dias
+          in: query
+          description: Horizonte en días (por defecto, el configurado en la empresa)
+          schema: { type: integer, minimum: 0, maximum: 730 }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Lotes vencidos o por vencer con stock
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/LotePorVencer' }
+  /inventario/reposicion:
+    get:
+      tags: [Inventario]
+      operationId: listarReposicion
+      summary: SKUs en o bajo su stock mínimo ("Reponer pronto")
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Sugerencias de reposición
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Reposicion' }
+  /inventario/ajustes:
+    get:
+      tags: [Inventario]
+      operationId: listarAjustes
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ajustes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaAjustes' }
+    post:
+      tags: [Inventario]
+      operationId: crearAjuste
+      summary: Stock inicial, conteo físico, merma, vencidos o consumo interno
+      x-permiso: inventario.ajustar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AjusteCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Ajuste creado (y aplicado si `aplicar` = true)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ajuste' }
+        '200':
+          description: Ajuste ya existente con el mismo id (idempotente)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ajuste' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /inventario/ajustes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Inventario]
+      operationId: obtenerAjuste
+      x-permiso: inventario.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ajuste
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ajuste' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /inventario/ajustes/{id}/aplicar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Inventario]
+      operationId: aplicarAjuste
+      x-permiso: inventario.ajustar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ajuste aplicado al Kardex
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ajuste' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /inventario/transferencias:
+    get:
+      tags: [Inventario]
+      operationId: listarTransferencias
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: direccion
+          in: query
+          schema: { type: string, enum: [ENVIADAS, RECIBIDAS, TODAS], default: TODAS }
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoTransferencia' }
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Transferencias
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaTransferencias' }
+    post:
+      tags: [Inventario]
+      operationId: crearTransferencia
+      summary: Transferencia desde la sucursal activa hacia otra
+      x-permiso: inventario.transferir
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferenciaCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Transferencia creada (y despachada si `despachar` = true)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transferencia' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /inventario/transferencias/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Inventario]
+      operationId: obtenerTransferencia
+      x-permiso: inventario.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Transferencia
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transferencia' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /inventario/transferencias/{id}/despachar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Inventario]
+      operationId: despacharTransferencia
+      x-permiso: inventario.transferir
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Despachada (EN_TRANSITO); stock descontado del origen con FEFO
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transferencia' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /inventario/transferencias/{id}/recibir:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Inventario]
+      operationId: recibirTransferencia
+      x-permiso: inventario.recibir
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferenciaRecibir' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Recibida (completa o parcial)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transferencia' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+
+  # ---------------------------------------------------------------- Compras
+  /compras:
+    get:
+      tags: [Compras]
+      operationId: listarCompras
+      x-permiso: compras.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: proveedor_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Compras
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaCompras' }
+    post:
+      tags: [Compras]
+      operationId: crearCompra
+      x-permiso: compras.crear
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompraCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Compra creada (y registrada en stock si `registrar` = true)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compra' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /compras/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Compras]
+      operationId: obtenerCompra
+      x-permiso: compras.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Compra
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compra' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /compras/{id}/registrar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Compras]
+      operationId: registrarCompra
+      x-permiso: compras.crear
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Stock y costos actualizados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compra' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /compras/{id}/anular:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Compras]
+      operationId: anularCompra
+      x-permiso: compras.anular
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MotivoRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Compra anulada y stock revertido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compra' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+
+  # ---------------------------------------------------------------- Ventas / POS
+  /ventas:
+    get:
+      tags: [Ventas]
+      operationId: listarVentas
+      summary: Historial de ventas con filtros
+      x-permiso: ventas.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoVenta' }
+        - name: tipo_comprobante
+          in: query
+          schema: { $ref: '#/components/schemas/TipoComprobante' }
+        - name: cliente_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: con_saldo
+          in: query
+          description: Solo ventas al crédito con saldo pendiente
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Busqueda'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ventas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaVentas' }
+    post:
+      tags: [Ventas]
+      operationId: crearVenta
+      summary: Procesa una venta del POS o del facturador (idempotente por `id`)
+      description: |
+        El servidor recalcula IGV y totales a partir de las líneas y rechaza con `422 TOTAL_NO_CUADRA` si no
+        coinciden con `total_esperado`. Descuenta stock (FEFO), registra pagos, numera y, si es boleta o factura,
+        encola el comprobante electrónico. Las ventas `es_offline` traen `serie` y `numero` de la caja del dispositivo.
+      x-permiso: ventas.crear
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VentaCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Venta registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '200':
+          description: Reenvío de una venta ya registrada (mismo id)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /ventas/resumen:
+    get:
+      tags: [Ventas]
+      operationId: resumenVentas
+      summary: KPIs del historial (total ventas, ingresos, ticket promedio, productos vendidos)
+      x-permiso: ventas.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: KPIs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VentasResumen' }
+  /ventas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Ventas]
+      operationId: obtenerVenta
+      x-permiso: ventas.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Venta con líneas, pagos, devoluciones y comprobante
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /ventas/{id}/pagos:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Ventas]
+      operationId: registrarAbono
+      summary: Abono a una venta al crédito
+      x-permiso: ventas.credito
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PagoInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Abono registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /ventas/{id}/anular:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Ventas]
+      operationId: anularVenta
+      summary: Anulación total (reingresa stock, reembolsa y emite NC o baja SUNAT)
+      x-permiso: ventas.anular
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnularVentaRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Venta anulada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /ventas/{id}/devoluciones:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Ventas]
+      operationId: crearDevolucion
+      summary: Devolución total o parcial (Nota de Crédito si la venta fue boleta/factura)
+      x-permiso: ventas.devolucion
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevolucionCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Devolución registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Devolucion' }
+        '200':
+          description: Devolución ya registrada con el mismo id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Devolucion' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /ventas/{id}/archivo:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Ventas]
+      operationId: descargarArchivoVenta
+      summary: PDF (ticket 58/80 mm o A4), XML firmado o CDR de SUNAT
+      x-permiso: ventas.reimprimir
+      parameters:
+        - name: tipo
+          in: query
+          required: true
+          schema: { type: string, enum: [PDF_TICKET_58, PDF_TICKET_80, PDF_A4, XML, CDR] }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Archivo
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/xml:
+              schema: { type: string, format: binary }
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /ventas/{id}/whatsapp:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Ventas]
+      operationId: enviarVentaWhatsapp
+      x-permiso: ventas.reimprimir
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WhatsappRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '202':
+          description: Envío encolado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvioWhatsapp' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /ventas/{id}/comprobante/reintentar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Ventas]
+      operationId: reintentarComprobante
+      summary: Reintenta el envío a SUNAT de un comprobante pendiente o con error
+      x-permiso: ventas.reimprimir
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '202':
+          description: Reintento encolado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComprobanteResumen' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+
+  # ---------------------------------------------------------------- Clientes
+  /clientes:
+    get:
+      tags: [Clientes]
+      operationId: listarClientes
+      x-permiso: clientes.ver
+      parameters:
+        - $ref: '#/components/parameters/Busqueda'
+        - name: con_deuda
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/SoloActivos'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Clientes con métricas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaClientes' }
+    post:
+      tags: [Clientes]
+      operationId: crearCliente
+      x-permiso: clientes.crear
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClienteInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Cliente creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cliente' }
+        '200':
+          description: Ya existía (mismo id o mismo documento); se devuelve el registro vigente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cliente' }
+        '400': { $ref: '#/components/responses/Validacion' }
+  /clientes/kpis:
+    get:
+      tags: [Clientes]
+      operationId: kpisClientes
+      x-permiso: clientes.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Total, nuevos del mes, con deuda y recurrentes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientesKpis' }
+  /clientes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Clientes]
+      operationId: obtenerCliente
+      x-permiso: clientes.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cliente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cliente' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    patch:
+      tags: [Clientes]
+      operationId: actualizarCliente
+      x-permiso: clientes.editar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClienteInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cliente actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cliente' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /consultas/documento/{tipo}/{numero}:
+    get:
+      tags: [Clientes]
+      operationId: consultarDocumento
+      summary: Consulta DNI (RENIEC) o RUC (SUNAT) con caché
+      x-permiso: clientes.ver
+      parameters:
+        - name: tipo
+          in: path
+          required: true
+          schema: { type: string, enum: [DNI, RUC] }
+        - name: numero
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9]{8}([0-9]{3})?$' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Datos del documento
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsultaDocumento' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '503': { $ref: '#/components/responses/ServicioExterno' }
+
+  # ---------------------------------------------------------------- Caja
+  /cajas:
+    get:
+      tags: [Caja]
+      operationId: listarCajas
+      x-permiso: turnos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cajas de la sucursal con su turno abierto
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Caja' }
+    post:
+      tags: [Caja]
+      operationId: crearCaja
+      x-permiso: cajas.gestionar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CajaInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Caja creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Caja' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /cajas/kpis:
+    get:
+      tags: [Caja]
+      operationId: kpisCajas
+      x-permiso: turnos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cajas totales, aperturas, efectivo de hoy y del mes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CajasKpis' }
+  /cajas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Caja]
+      operationId: actualizarCaja
+      x-permiso: cajas.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CajaInput' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Caja actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Caja' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /jornadas:
+    get:
+      tags: [Caja]
+      operationId: listarJornadas
+      x-permiso: jornadas.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Jornadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaJornadas' }
+    post:
+      tags: [Caja]
+      operationId: abrirJornada
+      x-permiso: jornadas.abrir
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JornadaAbrir' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Jornada abierta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jornada' }
+        '200':
+          description: Ya abierta con el mismo id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jornada' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /jornadas/actual:
+    get:
+      tags: [Caja]
+      operationId: jornadaActual
+      summary: Jornada abierta de la sucursal (widget del dashboard)
+      x-permiso: jornadas.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Jornada abierta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jornada' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /jornadas/{id}/cerrar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Caja]
+      operationId: cerrarJornada
+      x-permiso: jornadas.cerrar
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ObservacionesRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Jornada cerrada y consolidada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jornada' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /turnos:
+    get:
+      tags: [Caja]
+      operationId: listarTurnos
+      x-permiso: turnos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: caja_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: estado
+          in: query
+          schema: { type: string, enum: [ABIERTO, CERRADO] }
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Turnos de caja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaTurnos' }
+    post:
+      tags: [Caja]
+      operationId: abrirTurno
+      x-permiso: turnos.abrir
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TurnoAbrir' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Turno abierto
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Turno' }
+        '200':
+          description: Ya abierto con el mismo id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Turno' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /turnos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Caja]
+      operationId: obtenerTurno
+      x-permiso: turnos.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Turno con arqueo (el esperado se oculta en cierre ciego abierto)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Turno' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /turnos/{id}/resumen:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Caja]
+      operationId: resumenTurno
+      summary: Esperado por método de pago (inicial + cobros + ingresos − egresos)
+      x-permiso: turnos.cerrar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Resumen en vivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TurnoResumen' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /turnos/{id}/cerrar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Caja]
+      operationId: cerrarTurno
+      x-permiso: turnos.cerrar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TurnoCerrar' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Turno cerrado con arqueo y diferencia
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Turno' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /movimientos-caja:
+    get:
+      tags: [Caja]
+      operationId: listarMovimientosCaja
+      x-permiso: turnos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: turno_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: tipo
+          in: query
+          schema: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Movimientos de caja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaMovimientosCaja' }
+    post:
+      tags: [Caja]
+      operationId: crearMovimientoCaja
+      summary: Registrar ingreso o egreso en el turno abierto
+      x-permiso: caja.ingreso
+      description: Un EGRESO exige además el permiso `caja.egreso`.
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MovimientoCajaCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Movimiento registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MovimientoCaja' }
+        '200':
+          description: Ya registrado con el mismo id
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MovimientoCaja' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /movimientos-caja/{id}/anular:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Caja]
+      operationId: anularMovimientoCaja
+      x-permiso: caja.anular_movimiento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MotivoRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Movimiento anulado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MovimientoCaja' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /conceptos-caja:
+    get:
+      tags: [Caja]
+      operationId: listarConceptosCaja
+      x-permiso: turnos.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Conceptos de ingreso y egreso
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConceptoCaja' }
+
+  # ---------------------------------------------------------------- Dashboard
+  /dashboard:
+    get:
+      tags: [Dashboard]
+      operationId: obtenerDashboard
+      summary: Widgets de Inicio para la sucursal y fecha de negocio
+      x-permiso: dashboard.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: fecha
+          in: query
+          schema: { $ref: '#/components/schemas/Fecha' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Dashboard
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dashboard' }
+
+  # ---------------------------------------------------------------- Sync
+  /sync/estado:
+    get:
+      tags: [Sync]
+      operationId: syncEstado
+      summary: Hora del servidor y versión de datos (detección de desfase de reloj)
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Estado de sincronización
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncEstado' }
+  /sync/pull:
+    get:
+      tags: [Sync]
+      operationId: syncPull
+      summary: Cambios del servidor desde un cursor (catálogo, stock, clientes, configuración)
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: cursor
+          in: query
+          description: Último `cursor` recibido; `0` o vacío para la carga inicial
+          schema: { type: string, pattern: '^[0-9]{0,19}$' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 100, maximum: 5000, default: 1000 }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Lote de cambios; repetir mientras `has_more` sea true
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncPullResponse' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /sync/push:
+    post:
+      tags: [Sync]
+      operationId: syncPush
+      summary: Envía operaciones realizadas offline (idempotente por operación)
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncPushRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Resultado por operación (el lote nunca falla completo por una operación)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncPushResponse' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    SucursalActiva:
+      name: X-Sucursal-Id
+      in: header
+      required: true
+      description: Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado)
+      schema: { $ref: '#/components/schemas/Uuid' }
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    Limite:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Valor opaco `next_cursor` de la página anterior
+      schema: { type: string, maxLength: 200 }
+    Desde:
+      name: desde
+      in: query
+      description: Fecha de negocio inicial (incluida)
+      schema: { $ref: '#/components/schemas/Fecha' }
+    Hasta:
+      name: hasta
+      in: query
+      description: Fecha de negocio final (incluida)
+      schema: { $ref: '#/components/schemas/Fecha' }
+    Busqueda:
+      name: q
+      in: query
+      description: Texto libre (sin distinguir tildes ni mayúsculas)
+      schema: { type: string, maxLength: 100 }
+    SoloActivos:
+      name: activo
+      in: query
+      schema: { type: boolean }
+
+  responses:
+    Error:
+      description: Error con Problem Details (RFC 9457); `code` indica la causa
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Validacion:
+      description: Solicitud inválida según el contrato
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoAutenticado:
+      description: Falta token, expiró o las credenciales son inválidas
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    SinPermiso:
+      description: El rol no tiene el permiso requerido o la sucursal no está permitida
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoEncontrado:
+      description: Recurso inexistente en la empresa activa
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflicto:
+      description: Estado incompatible (CF001 inmutable, CF002 stock insuficiente, CF005 ya aplicado, duplicado)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ReglaNegocio:
+      description: Regla de negocio incumplida (CF003, CF004, TOTAL_NO_CUADRA, ...)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    DemasiadosIntentos:
+      description: Límite de intentos superado
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServicioExterno:
+      description: Proveedor externo (RENIEC/SUNAT/APIsPERU) no disponible
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    # ------------------------------------------------------------ Tipos base
+    Uuid: { type: string, format: uuid }
+    Fecha: { type: string, format: date, example: '2026-11-26' }
+    FechaHora: { type: string, format: date-time }
+    Dinero:
+      type: string
+      pattern: '^-?[0-9]{1,12}\.[0-9]{2}$'
+      example: '389.00'
+    Cantidad:
+      type: string
+      pattern: '^[0-9]{1,11}(\.[0-9]{1,3})?$'
+      example: '1'
+    PrecioUnitario:
+      type: string
+      pattern: '^[0-9]{1,8}(\.[0-9]{1,4})?$'
+      example: '389.00'
+    Decimal:
+      type: string
+      pattern: '^-?[0-9]{1,12}(\.[0-9]{1,6})?$'
+      example: '3.378378'
+    Referencia:
+      type: object
+      required: [id, nombre]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+    TipoDocumentoIdentidad:
+      type: string
+      enum: ['0', '1', '4', '6', '7', 'A']
+      description: Catálogo 06 SUNAT (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
+    TipoComprobante: { type: string, enum: [TICKET, BOLETA, FACTURA] }
+    TipoProducto: { type: string, enum: [BIEN, SERVICIO, COMBO] }
+    EstadoStock: { type: string, enum: [OK, BAJO, SIN_STOCK] }
+    EstadoVenta: { type: string, enum: [COMPLETADA, ANULADA] }
+    EstadoPago: { type: string, enum: [PAGADO, PARCIAL, PENDIENTE] }
+    EstadoTransferencia: { type: string, enum: [BORRADOR, EN_TRANSITO, RECIBIDA, RECIBIDA_PARCIAL, ANULADA] }
+    TipoMovimientoCaja: { type: string, enum: [INGRESO, EGRESO] }
+    TipoMetodoPago: { type: string, enum: [EFECTIVO, TARJETA, BILLETERA, TRANSFERENCIA, OTRO] }
+    AfectacionIgv:
+      type: string
+      enum: ['10', '20', '30', '40']
+      description: Catálogo 07 SUNAT (10 gravado, 20 exonerado, 30 inafecto, 40 exportación)
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: 'https://culturafit.pe/problemas/stock-insuficiente' }
+        title: { type: string, example: Stock insuficiente }
+        status: { type: integer, example: 409 }
+        code:
+          type: string
+          description: |
+            Código estable para el cliente. Del motor: CF001 inmutable, CF002 stock insuficiente, CF003 serie,
+            CF004 regla de negocio, CF005 ya aplicado, CF404 no encontrado. De la API: VALIDACION, NO_AUTENTICADO,
+            TOKEN_EXPIRADO, SIN_PERMISO, SUCURSAL_NO_PERMITIDA, NO_ENCONTRADO, DUPLICADO, TOTAL_NO_CUADRA,
+            CAJA_CERRADA, NO_IMPLEMENTADO, ERROR_INTERNO.
+          example: CF002
+        detail: { type: string, example: 'Stock insuficiente: disponible 4, requerido 10' }
+        instance: { type: string, example: /api/v1/ventas }
+        trace_id: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo: { type: string, example: 'lineas[0].cantidad' }
+              mensaje: { type: string }
+    Health:
+      type: object
+      required: [status, version, base_datos, hora_servidor]
+      properties:
+        status: { type: string, enum: [ok, degradado] }
+        version: { type: string }
+        base_datos: { type: string, enum: [ok, error] }
+        hora_servidor: { $ref: '#/components/schemas/FechaHora' }
+    MotivoRequest:
+      type: object
+      required: [motivo]
+      properties:
+        motivo: { type: string, minLength: 3, maxLength: 300 }
+    ObservacionesRequest:
+      type: object
+      properties:
+        observaciones: { type: string, maxLength: 500 }
+
+    # ------------------------------------------------------------ Auth / RBAC
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 120 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        empresa_id:
+          $ref: '#/components/schemas/Uuid'
+        dispositivo:
+          $ref: '#/components/schemas/DispositivoRegistro'
+    TokenPar:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in, refresh_expires_in]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, description: Segundos de vida del access token, example: 900 }
+        refresh_expires_in: { type: integer, example: 2592000 }
+    LoginResponse:
+      type: object
+      required: [tokens, perfil, empresas]
+      properties:
+        tokens: { $ref: '#/components/schemas/TokenPar' }
+        perfil: { $ref: '#/components/schemas/Perfil' }
+        empresas:
+          type: array
+          description: Empresas a las que el usuario tiene acceso (para cambiar de contexto)
+          items: { $ref: '#/components/schemas/EmpresaAcceso' }
+        dispositivo: { $ref: '#/components/schemas/Dispositivo' }
+    EmpresaAcceso:
+      type: object
+      required: [id, nombre_comercial, rol]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre_comercial: { type: string }
+        logo_url: { type: string, nullable: true }
+        rol: { type: string }
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string, minLength: 20 }
+    LogoutRequest:
+      type: object
+      properties:
+        refresh_token: { type: string }
+        todas_las_sesiones: { type: boolean, default: false }
+    CambiarPasswordRequest:
+      type: object
+      required: [password_actual, password_nueva]
+      properties:
+        password_actual: { type: string, minLength: 8, maxLength: 128 }
+        password_nueva: { type: string, minLength: 8, maxLength: 128 }
+    CambiarContextoRequest:
+      type: object
+      required: [empresa_id]
+      properties:
+        empresa_id: { $ref: '#/components/schemas/Uuid' }
+    PinRequest:
+      type: object
+      required: [empleado_id, pin]
+      properties:
+        empleado_id: { $ref: '#/components/schemas/Uuid' }
+        pin: { type: string, pattern: '^[0-9]{4,6}$' }
+    Preferencias:
+      type: object
+      properties:
+        modo_oscuro: { type: boolean }
+        idioma: { type: string, enum: [es] }
+    UsuarioResumen:
+      type: object
+      required: [id, email, nombres]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        email: { type: string, format: email }
+        nombres: { type: string }
+        apellidos: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        avatar_url: { type: string, nullable: true }
+    RolResumen:
+      type: object
+      required: [id, codigo, nombre]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string }
+        nombre: { type: string }
+    EmpleadoPerfil:
+      type: object
+      required: [id, rol, es_propietario]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        cargo: { type: string, nullable: true }
+        es_propietario: { type: boolean }
+        rol: { $ref: '#/components/schemas/RolResumen' }
+    Perfil:
+      type: object
+      required: [usuario, empresa, empleado, permisos, sucursales, preferencias]
+      properties:
+        usuario: { $ref: '#/components/schemas/UsuarioResumen' }
+        empresa: { $ref: '#/components/schemas/EmpresaAcceso' }
+        empleado: { $ref: '#/components/schemas/EmpleadoPerfil' }
+        permisos:
+          type: array
+          items: { type: string, example: ventas.crear }
+        sucursales:
+          type: array
+          items: { $ref: '#/components/schemas/Sucursal' }
+        sucursal_predeterminada_id: { $ref: '#/components/schemas/Uuid' }
+        preferencias: { $ref: '#/components/schemas/Preferencias' }
+    Permiso:
+      type: object
+      required: [codigo, modulo, accion, descripcion]
+      properties:
+        codigo: { type: string }
+        modulo: { type: string }
+        accion: { type: string }
+        descripcion: { type: string }
+    Rol:
+      type: object
+      required: [id, codigo, nombre, es_sistema, activo, permisos]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string }
+        nombre: { type: string }
+        descripcion: { type: string, nullable: true }
+        es_sistema: { type: boolean }
+        activo: { type: boolean }
+        permisos:
+          type: array
+          items: { type: string }
+        empleados: { type: integer }
+    RolInput:
+      type: object
+      properties:
+        codigo: { type: string, pattern: '^[A-Z0-9_]{3,30}$' }
+        nombre: { type: string, minLength: 2, maxLength: 60 }
+        descripcion: { type: string, maxLength: 200 }
+        activo: { type: boolean }
+        permisos:
+          type: array
+          items: { type: string }
+    Empleado:
+      type: object
+      required: [id, usuario, rol, activo, todas_sucursales, sucursales, es_propietario, tiene_pin]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        usuario: { $ref: '#/components/schemas/UsuarioResumen' }
+        rol: { $ref: '#/components/schemas/RolResumen' }
+        cargo: { type: string, nullable: true }
+        es_propietario: { type: boolean }
+        todas_sucursales: { type: boolean }
+        sucursales:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        sucursal_predeterminada_id: { $ref: '#/components/schemas/Uuid' }
+        tiene_pin: { type: boolean }
+        activo: { type: boolean }
+    EmpleadoCrear:
+      type: object
+      required: [email, nombres, rol_id]
+      properties:
+        email: { type: string, format: email }
+        nombres: { type: string, minLength: 2, maxLength: 80 }
+        apellidos: { type: string, maxLength: 80 }
+        telefono: { type: string, maxLength: 20 }
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Solo si el usuario aún no existe; si se omite se envía invitación
+        rol_id: { $ref: '#/components/schemas/Uuid' }
+        cargo: { type: string, maxLength: 60 }
+        todas_sucursales: { type: boolean, default: false }
+        sucursales:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        sucursal_predeterminada_id: { $ref: '#/components/schemas/Uuid' }
+        pin: { type: string, pattern: '^[0-9]{4,6}$' }
+    EmpleadoActualizar:
+      type: object
+      properties:
+        rol_id: { $ref: '#/components/schemas/Uuid' }
+        cargo: { type: string, maxLength: 60 }
+        todas_sucursales: { type: boolean }
+        sucursales:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        sucursal_predeterminada_id: { $ref: '#/components/schemas/Uuid' }
+        pin: { type: string, pattern: '^[0-9]{4,6}$' }
+        activo: { type: boolean }
+
+    # ------------------------------------------------------------ Contexto
+    Empresa:
+      type: object
+      required: [id, razon_social, nombre_comercial, moneda, simbolo_moneda, configuracion, cuentas_cobro, total_sucursales]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        ruc: { type: string, nullable: true }
+        razon_social: { type: string }
+        nombre_comercial: { type: string }
+        rubro: { type: string, nullable: true }
+        descripcion: { type: string, nullable: true }
+        logo_url: { type: string, nullable: true }
+        moneda: { type: string, example: PEN }
+        simbolo_moneda: { type: string, example: S/ }
+        whatsapp: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        sitio_web: { type: string, nullable: true }
+        direccion_fiscal: { type: string, nullable: true }
+        total_sucursales: { type: integer }
+        configuracion: { $ref: '#/components/schemas/Configuracion' }
+        cuentas_cobro:
+          type: array
+          items: { $ref: '#/components/schemas/CuentaCobro' }
+    Configuracion:
+      type: object
+      required: [modo_operacion, requiere_caja_abierta, permitir_stock_negativo, tipo_comprobante_defecto,
+                 usar_nombre_corto, usar_variantes, facturador_habilitado, igv_porcentaje, monto_boleta_identificar]
+      properties:
+        modo_operacion: { type: string, enum: [CON_CAJA, LIBRE] }
+        requiere_caja_abierta: { type: boolean }
+        permitir_stock_negativo: { type: boolean }
+        tipo_comprobante_defecto: { $ref: '#/components/schemas/TipoComprobante' }
+        usar_nombre_corto: { type: boolean }
+        usar_variantes: { type: boolean }
+        facturador_habilitado: { type: boolean }
+        igv_porcentaje: { $ref: '#/components/schemas/Decimal' }
+        icbper_monto: { $ref: '#/components/schemas/Dinero' }
+        monto_boleta_identificar: { $ref: '#/components/schemas/Dinero' }
+        dias_alerta_vencimiento: { type: integer }
+        ticket_nota_pie: { type: string, nullable: true }
+        ticket_mostrar_terminos: { type: boolean }
+        ticket_terminos: { type: string, nullable: true }
+    CuentaCobro:
+      type: object
+      required: [id, tipo, entidad, titular]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { type: string, enum: [BANCARIA, BILLETERA] }
+        entidad: { type: string, example: BCP }
+        titular: { type: string }
+        numero_cuenta: { type: string, nullable: true }
+        cci: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        qr_url: { type: string, nullable: true }
+    Sucursal:
+      type: object
+      required: [id, codigo, nombre, es_principal, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string }
+        nombre: { type: string }
+        direccion: { type: string, nullable: true }
+        ubigeo: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        es_principal: { type: boolean }
+        activo: { type: boolean }
+    MetodoPago:
+      type: object
+      required: [id, codigo, nombre, tipo, requiere_referencia, permite_vuelto, habilitado]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string }
+        nombre: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoMetodoPago' }
+        requiere_referencia: { type: boolean }
+        permite_vuelto: { type: boolean }
+        habilitado: { type: boolean, description: Habilitado en la sucursal activa }
+        orden: { type: integer }
+    Serie:
+      type: object
+      required: [id, tipo_comprobante, serie, correlativo_actual, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo_comprobante: { type: string, enum: [TICKET, BOLETA, FACTURA, NOTA_CREDITO, NOTA_DEBITO] }
+        serie: { type: string, example: B001 }
+        correlativo_actual: { type: integer }
+        caja_id: { $ref: '#/components/schemas/Uuid' }
+        activo: { type: boolean }
+    DispositivoRegistro:
+      type: object
+      required: [identificador, nombre, plataforma]
+      properties:
+        identificador: { type: string, minLength: 8, maxLength: 120, description: Huella estable generada por la app }
+        nombre: { type: string, maxLength: 60, example: Tablet caja 1 }
+        plataforma: { type: string, enum: [ANDROID, IOS, WINDOWS, MACOS, LINUX, WEB] }
+        version_app: { type: string, maxLength: 20 }
+        caja_id: { $ref: '#/components/schemas/Uuid' }
+    Dispositivo:
+      type: object
+      required: [id, nombre, plataforma, sucursal_id, series]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+        plataforma: { type: string }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        caja_id: { $ref: '#/components/schemas/Uuid' }
+        series:
+          type: array
+          description: Series ligadas a la caja del dispositivo; el POS offline numera con ellas
+          items: { $ref: '#/components/schemas/Serie' }
+
+    # ------------------------------------------------------------ Catálogo
+    Categoria:
+      type: object
+      required: [id, nombre, favorito, orden, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+        descripcion: { type: string, nullable: true }
+        color: { type: string, nullable: true }
+        icono: { type: string, nullable: true }
+        favorito: { type: boolean }
+        orden: { type: integer }
+        activo: { type: boolean }
+        total_productos: { type: integer }
+    CategoriaInput:
+      type: object
+      properties:
+        nombre: { type: string, minLength: 2, maxLength: 60 }
+        descripcion: { type: string, maxLength: 300 }
+        color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        icono: { type: string, maxLength: 40 }
+        favorito: { type: boolean }
+        orden: { type: integer, minimum: 0 }
+        activo: { type: boolean }
+    Marca:
+      type: object
+      required: [id, nombre, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+        descripcion: { type: string, nullable: true }
+        logo_url: { type: string, nullable: true }
+        activo: { type: boolean }
+    MarcaInput:
+      type: object
+      properties:
+        nombre: { type: string, minLength: 2, maxLength: 60 }
+        descripcion: { type: string, maxLength: 300 }
+        logo_url: { type: string, format: uri }
+        activo: { type: boolean }
+    Atributo:
+      type: object
+      required: [id, nombre, orden, activo, valores]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string, example: Sabor }
+        orden: { type: integer }
+        activo: { type: boolean }
+        valores:
+          type: array
+          items: { $ref: '#/components/schemas/AtributoValor' }
+    AtributoValor:
+      type: object
+      required: [id, valor, orden]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        valor: { type: string, example: Chocolate }
+        color: { type: string, nullable: true }
+        orden: { type: integer }
+    AtributoInput:
+      type: object
+      properties:
+        nombre: { type: string, minLength: 2, maxLength: 40 }
+        orden: { type: integer, minimum: 0 }
+        activo: { type: boolean }
+        valores:
+          type: array
+          items:
+            type: object
+            required: [valor]
+            properties:
+              id: { $ref: '#/components/schemas/Uuid' }
+              valor: { type: string, minLength: 1, maxLength: 40 }
+              color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+              orden: { type: integer, minimum: 0 }
+        valores_eliminar:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+    Sku:
+      type: object
+      required: [id, codigo, nombre, unidad_base, es_compartido, controla_lotes, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string, example: WHEY-GS-CHOC }
+        nombre: { type: string }
+        unidad_base: { type: string, example: NIU }
+        es_compartido: { type: boolean }
+        controla_lotes: { type: boolean }
+        activo: { type: boolean }
+        variantes_vinculadas: { type: integer }
+    SkuInput:
+      type: object
+      properties:
+        codigo: { type: string, pattern: '^[A-Z0-9][A-Z0-9._-]{1,39}$' }
+        nombre: { type: string, minLength: 2, maxLength: 120 }
+        unidad_base: { type: string, maxLength: 3 }
+        es_compartido: { type: boolean }
+        controla_lotes: { type: boolean }
+        activo: { type: boolean }
+    Imagen:
+      type: object
+      required: [id, url, origen, orden]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        url: { type: string }
+        origen: { type: string, enum: [URL_EXTERNA, R2] }
+        orden: { type: integer, minimum: 1, maximum: 5 }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+    ImagenUrlInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri, maxLength: 500 }
+        orden: { type: integer, minimum: 1, maximum: 5 }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+    StockResumen:
+      type: object
+      required: [disponible, estado]
+      properties:
+        disponible: { $ref: '#/components/schemas/Cantidad' }
+        estado: { $ref: '#/components/schemas/EstadoStock' }
+    Variante:
+      type: object
+      required: [id, precio_venta, factor_sku, es_principal, activo, codigos_barra, atributos]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string, nullable: true }
+        nombre: { type: string, nullable: true, example: Chocolate · 5 lb }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        factor_sku: { $ref: '#/components/schemas/Decimal' }
+        precio_venta: { $ref: '#/components/schemas/Dinero' }
+        precio_sucursal:
+          allOf: [{ $ref: '#/components/schemas/Dinero' }]
+          description: Precio vigente en la sucursal activa (override o precio_venta)
+        precio_minimo: { $ref: '#/components/schemas/Dinero' }
+        costo_referencial:
+          allOf: [{ $ref: '#/components/schemas/Decimal' }]
+          description: Solo con permiso productos.ver_costos
+        margen_porcentaje:
+          allOf: [{ $ref: '#/components/schemas/Decimal' }]
+          description: Solo con permiso productos.ver_costos
+        codigos_barra:
+          type: array
+          items: { type: string }
+        atributos:
+          type: array
+          items: { $ref: '#/components/schemas/VarianteAtributo' }
+        componentes:
+          type: array
+          description: Solo combos
+          items: { $ref: '#/components/schemas/ComponenteCombo' }
+        stock: { $ref: '#/components/schemas/StockResumen' }
+        es_principal: { type: boolean }
+        activo: { type: boolean }
+    VarianteAtributo:
+      type: object
+      required: [atributo_id, atributo, valor_id, valor]
+      properties:
+        atributo_id: { $ref: '#/components/schemas/Uuid' }
+        atributo: { type: string }
+        valor_id: { $ref: '#/components/schemas/Uuid' }
+        valor: { type: string }
+    ComponenteCombo:
+      type: object
+      required: [variante_id, descripcion, cantidad]
+      properties:
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        descripcion: { type: string }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+    Producto:
+      type: object
+      required: [id, tipo, nombre, unidad_medida, afectacion_igv, aplica_icbper, tiene_variantes, activo, imagenes, variantes]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { $ref: '#/components/schemas/TipoProducto' }
+        nombre: { type: string }
+        nombre_corto: { type: string, nullable: true }
+        descripcion: { type: string, nullable: true }
+        categoria: { $ref: '#/components/schemas/Referencia' }
+        marca: { $ref: '#/components/schemas/Referencia' }
+        unidad_medida: { type: string }
+        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+        aplica_icbper: { type: boolean }
+        tiene_variantes: { type: boolean }
+        activo: { type: boolean }
+        imagenes:
+          type: array
+          items: { $ref: '#/components/schemas/Imagen' }
+        variantes:
+          type: array
+          items: { $ref: '#/components/schemas/Variante' }
+        created_at: { $ref: '#/components/schemas/FechaHora' }
+        updated_at: { $ref: '#/components/schemas/FechaHora' }
+    VarianteInput:
+      type: object
+      required: [precio_venta]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        codigo: { type: string, maxLength: 40 }
+        nombre: { type: string, maxLength: 80 }
+        atributo_valor_ids:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        precio_venta: { $ref: '#/components/schemas/Dinero' }
+        precio_minimo: { $ref: '#/components/schemas/Dinero' }
+        costo_referencial: { $ref: '#/components/schemas/Decimal' }
+        codigos_barra:
+          type: array
+          maxItems: 10
+          items: { type: string, pattern: '^[0-9A-Za-z._/+-]{1,64}$' }
+        sku_id:
+          $ref: '#/components/schemas/Uuid'
+        factor_sku:
+          allOf: [{ $ref: '#/components/schemas/Decimal' }]
+          description: Unidades base del SKU que consume una unidad de esta variante (por defecto 1)
+        controla_lotes:
+          type: boolean
+          description: Si no se indica sku_id, el servidor crea un SKU propio con esta opción
+        componentes:
+          type: array
+          description: Obligatorio en combos
+          items:
+            type: object
+            required: [variante_id, cantidad]
+            properties:
+              variante_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
+        precios_sucursal:
+          type: array
+          items:
+            type: object
+            required: [sucursal_id, precio_venta]
+            properties:
+              sucursal_id: { $ref: '#/components/schemas/Uuid' }
+              precio_venta: { $ref: '#/components/schemas/Dinero' }
+        inventario_inicial:
+          type: array
+          items: { $ref: '#/components/schemas/InventarioInicial' }
+        es_principal: { type: boolean }
+        activo: { type: boolean }
+    InventarioInicial:
+      type: object
+      required: [sucursal_id, cantidad]
+      properties:
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        cantidad:
+          allOf: [{ $ref: '#/components/schemas/Cantidad' }]
+          description: En unidades de la variante (se convierte a unidad base con factor_sku)
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        stock_minimo: { $ref: '#/components/schemas/Cantidad' }
+        lote: { $ref: '#/components/schemas/LoteInput' }
+    LoteInput:
+      type: object
+      required: [codigo]
+      properties:
+        codigo: { type: string, minLength: 1, maxLength: 40 }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        fecha_fabricacion: { $ref: '#/components/schemas/Fecha' }
+    ProductoCrear:
+      type: object
+      required: [nombre, variantes]
+      properties:
+        tipo: { $ref: '#/components/schemas/TipoProducto' }
+        nombre: { type: string, minLength: 2, maxLength: 150 }
+        nombre_corto: { type: string, maxLength: 40 }
+        descripcion: { type: string, maxLength: 2000 }
+        categoria_id: { $ref: '#/components/schemas/Uuid' }
+        marca_id: { $ref: '#/components/schemas/Uuid' }
+        unidad_medida: { type: string, maxLength: 3, default: NIU }
+        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+        aplica_icbper: { type: boolean }
+        variantes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/VarianteInput' }
+        imagenes:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ImagenUrlInput' }
+    ProductoActualizar:
+      type: object
+      properties:
+        nombre: { type: string, minLength: 2, maxLength: 150 }
+        nombre_corto: { type: string, maxLength: 40 }
+        descripcion: { type: string, maxLength: 2000 }
+        categoria_id: { $ref: '#/components/schemas/Uuid' }
+        marca_id: { $ref: '#/components/schemas/Uuid' }
+        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+        aplica_icbper: { type: boolean }
+        activo: { type: boolean }
+        variantes:
+          type: array
+          description: Con id se actualiza; sin id se crea. Las omitidas no cambian.
+          items: { $ref: '#/components/schemas/VarianteInput' }
+        variantes_eliminar:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+    ProductosKpis:
+      type: object
+      required: [total, activos, inactivos, sin_stock, stock_bajo]
+      properties:
+        total: { type: integer }
+        activos: { type: integer }
+        inactivos: { type: integer }
+        sin_stock: { type: integer }
+        stock_bajo: { type: integer }
+    VarianteEscaneada:
+      type: object
+      required: [producto, variante]
+      properties:
+        producto: { $ref: '#/components/schemas/ProductoResumen' }
+        variante: { $ref: '#/components/schemas/Variante' }
+    ProductoResumen:
+      type: object
+      required: [id, nombre, tipo, afectacion_igv, unidad_medida, aplica_icbper]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+        nombre_corto: { type: string, nullable: true }
+        tipo: { $ref: '#/components/schemas/TipoProducto' }
+        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+        aplica_icbper: { type: boolean }
+        unidad_medida: { type: string }
+        imagen_url: { type: string, nullable: true }
+    Proveedor:
+      type: object
+      required: [id, tipo_documento, razon_social, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+        numero_documento: { type: string, nullable: true }
+        razon_social: { type: string }
+        nombre_comercial: { type: string, nullable: true }
+        contacto: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        direccion: { type: string, nullable: true }
+        ubigeo: { type: string, nullable: true }
+        activo: { type: boolean }
+    ProveedorInput:
+      type: object
+      properties:
+        tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+        numero_documento: { type: string, maxLength: 15 }
+        razon_social: { type: string, minLength: 2, maxLength: 200 }
+        nombre_comercial: { type: string, maxLength: 200 }
+        contacto: { type: string, maxLength: 100 }
+        email: { type: string, format: email }
+        telefono: { type: string, maxLength: 20 }
+        direccion: { type: string, maxLength: 300 }
+        ubigeo: { type: string, pattern: '^[0-9]{6}$' }
+        activo: { type: boolean }
+
+    # ------------------------------------------------------------ Inventario
+    StockVariante:
+      type: object
+      required: [variante_id, producto_id, producto, disponible, cantidad_base, stock_minimo, estado_stock]
+      properties:
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        producto_id: { $ref: '#/components/schemas/Uuid' }
+        producto: { type: string }
+        variante: { type: string, nullable: true }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string, nullable: true }
+        disponible:
+          allOf: [{ $ref: '#/components/schemas/Cantidad' }]
+          description: Unidades de la variante vendibles ahora (0 si el saldo es negativo)
+        cantidad_base:
+          allOf: [{ $ref: '#/components/schemas/Decimal' }]
+          description: Saldo del SKU en su unidad base (puede ser negativo por ventas offline)
+        stock_minimo: { $ref: '#/components/schemas/Cantidad' }
+        costo_promedio:
+          allOf: [{ $ref: '#/components/schemas/Decimal' }]
+          description: Por unidad de la variante. Solo con permiso productos.ver_costos
+        estado_stock: { $ref: '#/components/schemas/EstadoStock' }
+    StockConfig:
+      type: object
+      properties:
+        stock_minimo: { $ref: '#/components/schemas/Cantidad' }
+        stock_maximo: { $ref: '#/components/schemas/Cantidad' }
+        ubicacion: { type: string, maxLength: 40 }
+    MovimientoKardex:
+      type: object
+      description: Los campos de costo solo se incluyen con el permiso productos.ver_costos
+      required: [id, secuencia, fecha, tipo, saldo_cantidad]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        secuencia: { type: string }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        tipo:
+          type: string
+          enum: [STOCK_INICIAL, COMPRA, DEVOLUCION_VENTA, TRANSFERENCIA_ENTRADA, AJUSTE_ENTRADA, VENTA,
+                 DEVOLUCION_COMPRA, TRANSFERENCIA_SALIDA, AJUSTE_SALIDA, MERMA, VENCIMIENTO, CONSUMO_INTERNO,
+                 ANULACION_COMPRA]
+        lote: { type: string, nullable: true }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        entrada: { $ref: '#/components/schemas/Cantidad' }
+        salida: { $ref: '#/components/schemas/Cantidad' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        costo_total: { $ref: '#/components/schemas/Decimal' }
+        saldo_cantidad: { $ref: '#/components/schemas/Decimal' }
+        saldo_costo_promedio: { $ref: '#/components/schemas/Decimal' }
+        saldo_valorizado: { $ref: '#/components/schemas/Decimal' }
+        documento_tipo: { type: string, nullable: true, enum: [VENTA, DEVOLUCION, COMPRA, TRANSFERENCIA, AJUSTE, null] }
+        documento: { type: string, nullable: true, example: T001-123 }
+        usuario: { type: string, nullable: true }
+        observacion: { type: string, nullable: true }
+    LotePorVencer:
+      type: object
+      required: [lote_id, lote, fecha_vencimiento, dias_restantes, sku_id, sku, nombre, cantidad, estado]
+      properties:
+        lote_id: { $ref: '#/components/schemas/Uuid' }
+        lote: { type: string }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        dias_restantes: { type: integer }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string }
+        nombre: { type: string }
+        cantidad: { $ref: '#/components/schemas/Decimal' }
+        estado: { type: string, enum: [VENCIDO, POR_VENCER, VIGENTE] }
+    Reposicion:
+      type: object
+      required: [sku_id, sku, nombre, cantidad, stock_minimo, cantidad_sugerida]
+      properties:
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string }
+        nombre: { type: string }
+        unidad_base: { type: string }
+        cantidad: { $ref: '#/components/schemas/Decimal' }
+        stock_minimo: { $ref: '#/components/schemas/Cantidad' }
+        stock_maximo: { $ref: '#/components/schemas/Cantidad' }
+        cantidad_sugerida: { $ref: '#/components/schemas/Decimal' }
+    TipoAjuste: { type: string, enum: [STOCK_INICIAL, CONTEO_FISICO, AJUSTE, MERMA, VENCIMIENTO, CONSUMO_INTERNO] }
+    Ajuste:
+      type: object
+      required: [id, numero, tipo, estado, sucursal_id, created_at, detalles]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero: { type: integer }
+        tipo: { $ref: '#/components/schemas/TipoAjuste' }
+        estado: { type: string, enum: [BORRADOR, APLICADO, ANULADO] }
+        motivo: { type: string, nullable: true }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        usuario: { type: string }
+        aplicado_en: { $ref: '#/components/schemas/FechaHora' }
+        created_at: { $ref: '#/components/schemas/FechaHora' }
+        detalles:
+          type: array
+          items: { $ref: '#/components/schemas/AjusteDetalle' }
+    AjusteDetalle:
+      type: object
+      required: [id, sku_id, sku, diferencia]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string }
+        lote: { type: string, nullable: true }
+        cantidad_sistema: { $ref: '#/components/schemas/Decimal' }
+        cantidad_fisica: { $ref: '#/components/schemas/Decimal' }
+        diferencia: { $ref: '#/components/schemas/Decimal' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        observacion: { type: string, nullable: true }
+    AjusteCrear:
+      type: object
+      required: [tipo, detalles]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { $ref: '#/components/schemas/TipoAjuste' }
+        motivo: { type: string, maxLength: 300 }
+        aplicar: { type: boolean, default: true }
+        detalles:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            required: [sku_id]
+            description: Enviar `cantidad_fisica` (conteo; el servidor calcula la diferencia) o `diferencia` (+ entra, − sale)
+            properties:
+              sku_id: { $ref: '#/components/schemas/Uuid' }
+              lote_id: { $ref: '#/components/schemas/Uuid' }
+              lote: { $ref: '#/components/schemas/LoteInput' }
+              cantidad_fisica: { $ref: '#/components/schemas/Cantidad' }
+              diferencia: { $ref: '#/components/schemas/Decimal' }
+              costo_unitario: { $ref: '#/components/schemas/Decimal' }
+              observacion: { type: string, maxLength: 200 }
+    Transferencia:
+      type: object
+      required: [id, numero, sucursal_origen, sucursal_destino, estado, created_at, detalles]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero: { type: integer }
+        sucursal_origen: { $ref: '#/components/schemas/Referencia' }
+        sucursal_destino: { $ref: '#/components/schemas/Referencia' }
+        estado: { $ref: '#/components/schemas/EstadoTransferencia' }
+        creado_por: { type: string }
+        enviado_en: { $ref: '#/components/schemas/FechaHora' }
+        recibido_en: { $ref: '#/components/schemas/FechaHora' }
+        observaciones: { type: string, nullable: true }
+        created_at: { $ref: '#/components/schemas/FechaHora' }
+        detalles:
+          type: array
+          items: { $ref: '#/components/schemas/TransferenciaDetalle' }
+    TransferenciaDetalle:
+      type: object
+      required: [id, sku_id, sku, nombre, cantidad_enviada]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string }
+        nombre: { type: string }
+        lote: { type: string, nullable: true }
+        cantidad_enviada: { $ref: '#/components/schemas/Decimal' }
+        cantidad_recibida: { $ref: '#/components/schemas/Decimal' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+    TransferenciaCrear:
+      type: object
+      required: [sucursal_destino_id, detalles]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sucursal_destino_id: { $ref: '#/components/schemas/Uuid' }
+        observaciones: { type: string, maxLength: 300 }
+        despachar: { type: boolean, default: false }
+        detalles:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            required: [sku_id, cantidad]
+            properties:
+              sku_id: { $ref: '#/components/schemas/Uuid' }
+              lote_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
+    TransferenciaRecibir:
+      type: object
+      properties:
+        recibidos:
+          type: array
+          description: Omitir para recibir todo lo enviado
+          items:
+            type: object
+            required: [detalle_id, cantidad_recibida]
+            properties:
+              detalle_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad_recibida: { $ref: '#/components/schemas/Cantidad' }
+
+    # ------------------------------------------------------------ Compras
+    Compra:
+      type: object
+      required: [id, sucursal_id, tipo_documento, fecha_emision, moneda, subtotal, igv, total, estado, detalles]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        proveedor: { $ref: '#/components/schemas/Referencia' }
+        tipo_documento: { type: string, enum: [FACTURA, BOLETA, NOTA_VENTA, GUIA_REMISION, SIN_DOCUMENTO] }
+        serie: { type: string, nullable: true }
+        numero: { type: string, nullable: true }
+        fecha_emision: { $ref: '#/components/schemas/Fecha' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        moneda: { type: string }
+        tipo_cambio: { $ref: '#/components/schemas/Decimal' }
+        condicion_pago: { type: string, enum: [CONTADO, CREDITO] }
+        subtotal: { $ref: '#/components/schemas/Dinero' }
+        igv: { $ref: '#/components/schemas/Dinero' }
+        otros_cargos: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        monto_pagado: { $ref: '#/components/schemas/Dinero' }
+        estado: { type: string, enum: [BORRADOR, REGISTRADA, ANULADA] }
+        origen: { type: string, enum: [MANUAL, ESCANEO, OCR] }
+        archivo_url: { type: string, nullable: true }
+        observaciones: { type: string, nullable: true }
+        registrada_en: { $ref: '#/components/schemas/FechaHora' }
+        detalles:
+          type: array
+          items: { $ref: '#/components/schemas/CompraDetalle' }
+    CompraDetalle:
+      type: object
+      required: [id, item, variante_id, descripcion, cantidad, costo_unitario, subtotal, igv, total]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        item: { type: integer }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        descripcion: { type: string }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        descuento: { $ref: '#/components/schemas/Dinero' }
+        subtotal: { $ref: '#/components/schemas/Dinero' }
+        igv: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        lote: { type: string, nullable: true }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+    CompraCrear:
+      type: object
+      required: [tipo_documento, fecha_emision, detalles]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        proveedor_id: { $ref: '#/components/schemas/Uuid' }
+        tipo_documento: { type: string, enum: [FACTURA, BOLETA, NOTA_VENTA, GUIA_REMISION, SIN_DOCUMENTO] }
+        serie: { type: string, maxLength: 4 }
+        numero: { type: string, maxLength: 20 }
+        fecha_emision: { $ref: '#/components/schemas/Fecha' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        moneda: { type: string, enum: [PEN, USD], default: PEN }
+        tipo_cambio: { $ref: '#/components/schemas/Decimal' }
+        condicion_pago: { type: string, enum: [CONTADO, CREDITO], default: CONTADO }
+        otros_cargos: { $ref: '#/components/schemas/Dinero' }
+        origen: { type: string, enum: [MANUAL, ESCANEO, OCR], default: MANUAL }
+        archivo_url: { type: string, format: uri }
+        datos_ocr:
+          type: object
+          additionalProperties: true
+          description: Resultado crudo del OCR/IA para trazabilidad
+        observaciones: { type: string, maxLength: 500 }
+        registrar: { type: boolean, default: true, description: Si es false queda en BORRADOR }
+        detalles:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            required: [variante_id, cantidad, costo_unitario]
+            properties:
+              variante_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
+              costo_unitario:
+                allOf: [{ $ref: '#/components/schemas/Decimal' }]
+                description: Sin IGV, por unidad de la variante comprada
+              descuento: { $ref: '#/components/schemas/Dinero' }
+              codigo_lote: { type: string, maxLength: 40 }
+              fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+              actualizar_costo: { type: boolean, default: true }
+              precio_venta_sugerido: { $ref: '#/components/schemas/Dinero' }
+
+    # ------------------------------------------------------------ Ventas
+    ClienteSnapshot:
+      type: object
+      required: [tipo_documento, numero_documento, nombre]
+      description: Datos del adquiriente cuando no se usa un cliente registrado
+      properties:
+        tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+        numero_documento: { type: string, maxLength: 15 }
+        nombre: { type: string, maxLength: 200 }
+        direccion: { type: string, maxLength: 300 }
+        guardar: { type: boolean, default: true, description: Crea o actualiza el cliente en el CRM }
+    LineaVentaInput:
+      type: object
+      required: [cantidad, precio_unitario]
+      properties:
+        variante_id:
+          $ref: '#/components/schemas/Uuid'
+        descripcion:
+          type: string
+          maxLength: 250
+          description: Obligatoria para producto libre (sin variante_id)
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        precio_unitario:
+          allOf: [{ $ref: '#/components/schemas/PrecioUnitario' }]
+          description: Con IGV. Distinto al de lista exige ventas.precio_libre
+        descuento:
+          allOf: [{ $ref: '#/components/schemas/Dinero' }]
+          description: Descuento total de la línea con IGV (exige ventas.descuento)
+        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+        unidad_medida: { type: string, maxLength: 3 }
+    PagoInput:
+      type: object
+      required: [metodo_pago_id, monto]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+        monto:
+          allOf: [{ $ref: '#/components/schemas/Dinero' }]
+          description: Importe aplicado a la venta (sin vuelto)
+        monto_recibido:
+          allOf: [{ $ref: '#/components/schemas/Dinero' }]
+          description: Solo efectivo; el vuelto es monto_recibido − monto
+        referencia: { type: string, maxLength: 60, description: N.º de operación Yape/Plin/voucher }
+    VentaCrear:
+      type: object
+      required: [id, tipo_comprobante, lineas, pagos, total_esperado]
+      properties:
+        id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: UUIDv7 generado por el POS; llave de idempotencia
+        tipo_comprobante: { $ref: '#/components/schemas/TipoComprobante' }
+        serie_id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: Opcional online (el servidor elige la serie de la caja); obligatorio offline
+        numero:
+          type: integer
+          minimum: 1
+          maximum: 99999999
+          description: Solo ventas offline (numeración local de la serie de la caja)
+        turno_caja_id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: Si se omite se usa el turno abierto de la caja del dispositivo
+        cliente_id: { $ref: '#/components/schemas/Uuid' }
+        cliente: { $ref: '#/components/schemas/ClienteSnapshot' }
+        vendedor_id: { $ref: '#/components/schemas/Uuid' }
+        origen: { type: string, enum: [POS, FACTURADOR], default: POS }
+        es_offline: { type: boolean, default: false }
+        fecha_emision:
+          allOf: [{ $ref: '#/components/schemas/FechaHora' }]
+          description: Solo offline; online la fija el servidor
+        descuento_global: { $ref: '#/components/schemas/Dinero' }
+        observaciones: { type: string, maxLength: 500 }
+        lineas:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/LineaVentaInput' }
+        pagos:
+          type: array
+          maxItems: 10
+          description: Pago mixto = varios elementos. Vacío o menor al total solo con ventas.credito y cliente
+          items: { $ref: '#/components/schemas/PagoInput' }
+        total_esperado:
+          allOf: [{ $ref: '#/components/schemas/Dinero' }]
+          description: Total calculado por el POS; debe coincidir con el del servidor
+    LineaVenta:
+      type: object
+      required: [id, item, descripcion, unidad_medida, cantidad, precio_unitario, descuento, valor_venta, igv, total]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        item: { type: integer }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        producto_id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string, nullable: true }
+        descripcion: { type: string }
+        unidad_medida: { type: string }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        precio_unitario: { $ref: '#/components/schemas/PrecioUnitario' }
+        descuento: { $ref: '#/components/schemas/Dinero' }
+        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+        valor_venta: { $ref: '#/components/schemas/Dinero' }
+        igv: { $ref: '#/components/schemas/Dinero' }
+        icbper: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        cantidad_devuelta: { $ref: '#/components/schemas/Cantidad' }
+    Pago:
+      type: object
+      required: [id, metodo_pago_id, metodo, tipo, monto, vuelto, fecha]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+        metodo: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoMetodoPago' }
+        monto: { $ref: '#/components/schemas/Dinero' }
+        monto_recibido: { $ref: '#/components/schemas/Dinero' }
+        vuelto: { $ref: '#/components/schemas/Dinero' }
+        referencia: { type: string, nullable: true }
+        turno_caja_id: { $ref: '#/components/schemas/Uuid' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+    ComprobanteResumen:
+      type: object
+      required: [id, tipo_documento, serie, numero, estado]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo_documento: { type: string, enum: ['01', '03', '07', '08'] }
+        serie: { type: string }
+        numero: { type: integer }
+        estado: { type: string, enum: [PENDIENTE, ENVIADO, ACEPTADO, OBSERVADO, RECHAZADO, ERROR, POR_ANULAR, ANULADO] }
+        sunat_codigo: { type: string, nullable: true }
+        sunat_mensaje: { type: string, nullable: true }
+        hash: { type: string, nullable: true }
+        pdf_url: { type: string, nullable: true }
+        xml_url: { type: string, nullable: true }
+        cdr_url: { type: string, nullable: true }
+    Venta:
+      type: object
+      required: [id, numero_completo, tipo_comprobante, estado, estado_pago, origen, es_offline, fecha_emision,
+                 fecha_negocio, sucursal, usuario, moneda, op_gravadas, op_exoneradas, op_inafectas, descuento_items,
+                 descuento_global, igv, icbper, total, total_pagado, vuelto, saldo_pendiente, lineas, pagos, devoluciones]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero_completo: { type: string, example: B001-000123 }
+        tipo_comprobante: { $ref: '#/components/schemas/TipoComprobante' }
+        serie: { type: string }
+        numero: { type: integer }
+        estado: { $ref: '#/components/schemas/EstadoVenta' }
+        estado_pago: { $ref: '#/components/schemas/EstadoPago' }
+        origen: { type: string, enum: [POS, FACTURADOR, WEB, API] }
+        es_offline: { type: boolean }
+        fecha_emision: { $ref: '#/components/schemas/FechaHora' }
+        fecha_negocio: { $ref: '#/components/schemas/Fecha' }
+        sucursal: { $ref: '#/components/schemas/Referencia' }
+        caja_id: { $ref: '#/components/schemas/Uuid' }
+        turno_caja_id: { $ref: '#/components/schemas/Uuid' }
+        usuario: { $ref: '#/components/schemas/Referencia' }
+        vendedor: { $ref: '#/components/schemas/Referencia' }
+        cliente:
+          type: object
+          nullable: true
+          properties:
+            id: { $ref: '#/components/schemas/Uuid' }
+            tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+            numero_documento: { type: string, nullable: true }
+            nombre: { type: string }
+        moneda: { type: string }
+        op_gravadas: { $ref: '#/components/schemas/Dinero' }
+        op_exoneradas: { $ref: '#/components/schemas/Dinero' }
+        op_inafectas: { $ref: '#/components/schemas/Dinero' }
+        descuento_items: { $ref: '#/components/schemas/Dinero' }
+        descuento_global: { $ref: '#/components/schemas/Dinero' }
+        igv: { $ref: '#/components/schemas/Dinero' }
+        icbper: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        total_pagado: { $ref: '#/components/schemas/Dinero' }
+        vuelto: { $ref: '#/components/schemas/Dinero' }
+        saldo_pendiente: { $ref: '#/components/schemas/Dinero' }
+        lineas:
+          type: array
+          items: { $ref: '#/components/schemas/LineaVenta' }
+        pagos:
+          type: array
+          items: { $ref: '#/components/schemas/Pago' }
+        devoluciones:
+          type: array
+          items: { $ref: '#/components/schemas/Devolucion' }
+        comprobante: { $ref: '#/components/schemas/ComprobanteResumen' }
+        anulada_en: { $ref: '#/components/schemas/FechaHora' }
+        motivo_anulacion: { type: string, nullable: true }
+        observaciones: { type: string, nullable: true }
+    VentaResumen:
+      type: object
+      required: [id, numero_completo, tipo_comprobante, fecha_emision, total, estado, estado_pago, usuario, cantidad_items]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero_completo: { type: string }
+        tipo_comprobante: { $ref: '#/components/schemas/TipoComprobante' }
+        fecha_emision: { $ref: '#/components/schemas/FechaHora' }
+        cliente_nombre: { type: string, nullable: true }
+        total: { $ref: '#/components/schemas/Dinero' }
+        saldo_pendiente: { $ref: '#/components/schemas/Dinero' }
+        estado: { $ref: '#/components/schemas/EstadoVenta' }
+        estado_pago: { $ref: '#/components/schemas/EstadoPago' }
+        comprobante_estado: { type: string, nullable: true }
+        usuario: { type: string }
+        cantidad_items: { type: integer }
+        es_offline: { type: boolean }
+    VentasResumen:
+      type: object
+      required: [cantidad_ventas, ingresos, ticket_promedio, productos_vendidos, devoluciones, ventas_netas]
+      properties:
+        cantidad_ventas: { type: integer }
+        ingresos: { $ref: '#/components/schemas/Dinero' }
+        ticket_promedio: { $ref: '#/components/schemas/Dinero' }
+        productos_vendidos: { $ref: '#/components/schemas/Cantidad' }
+        devoluciones: { $ref: '#/components/schemas/Dinero' }
+        ventas_netas: { $ref: '#/components/schemas/Dinero' }
+        anuladas: { type: integer }
+    AnularVentaRequest:
+      type: object
+      required: [motivo]
+      properties:
+        motivo: { type: string, minLength: 3, maxLength: 300 }
+        motivo_codigo: { type: string, pattern: '^[0-9]{2}$', default: '01' }
+        reembolsar:
+          type: boolean
+          default: true
+          description: Registra el egreso de caja por lo cobrado en el turno abierto
+    DevolucionCrear:
+      type: object
+      required: [id, tipo, motivo, lineas]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { type: string, enum: [DEVOLUCION_TOTAL, DEVOLUCION_PARCIAL, DESCUENTO] }
+        motivo_codigo: { type: string, pattern: '^[0-9]{2}$', example: '07' }
+        motivo: { type: string, minLength: 3, maxLength: 300 }
+        reintegra_stock: { type: boolean, default: true }
+        lineas:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [venta_detalle_id, cantidad]
+            properties:
+              venta_detalle_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
+              monto:
+                allOf: [{ $ref: '#/components/schemas/Dinero' }]
+                description: Por defecto proporcional a la línea original
+        reembolso:
+          type: object
+          required: [metodo_pago_id, monto]
+          properties:
+            metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+            monto: { $ref: '#/components/schemas/Dinero' }
+    Devolucion:
+      type: object
+      required: [id, venta_id, tipo, motivo, reintegra_stock, total, monto_reembolsado, estado, fecha, lineas]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        venta_id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { type: string, enum: [ANULACION, DEVOLUCION_TOTAL, DEVOLUCION_PARCIAL, DESCUENTO] }
+        motivo_codigo: { type: string, nullable: true }
+        motivo: { type: string }
+        reintegra_stock: { type: boolean }
+        total: { $ref: '#/components/schemas/Dinero' }
+        monto_reembolsado: { $ref: '#/components/schemas/Dinero' }
+        estado: { type: string, enum: [REGISTRADA, ANULADA] }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        lineas:
+          type: array
+          items:
+            type: object
+            required: [venta_detalle_id, cantidad, monto]
+            properties:
+              venta_detalle_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
+              monto: { $ref: '#/components/schemas/Dinero' }
+        comprobante: { $ref: '#/components/schemas/ComprobanteResumen' }
+    WhatsappRequest:
+      type: object
+      required: [telefono]
+      properties:
+        telefono: { type: string, pattern: '^\+?[0-9]{9,15}$', example: '+51966000000' }
+    EnvioWhatsapp:
+      type: object
+      required: [id, telefono, estado, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        telefono: { type: string }
+        estado: { type: string, enum: [PENDIENTE, ENVIADO, ENTREGADO, LEIDO, FALLIDO] }
+        created_at: { $ref: '#/components/schemas/FechaHora' }
+
+    # ------------------------------------------------------------ Clientes
+    Cliente:
+      type: object
+      required: [id, tipo_documento, nombre_razon_social, fuente_datos, activo, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+        numero_documento: { type: string, nullable: true }
+        nombre_razon_social: { type: string }
+        nombre_comercial: { type: string, nullable: true }
+        direccion: { type: string, nullable: true }
+        ubigeo: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        fecha_nacimiento: { $ref: '#/components/schemas/Fecha' }
+        estado_contribuyente: { type: string, nullable: true }
+        condicion_domicilio: { type: string, nullable: true }
+        fuente_datos: { type: string, enum: [MANUAL, RENIEC, SUNAT] }
+        limite_credito: { $ref: '#/components/schemas/Dinero' }
+        notas: { type: string, nullable: true }
+        activo: { type: boolean }
+        metricas:
+          type: object
+          properties:
+            compras: { type: integer }
+            total_comprado: { $ref: '#/components/schemas/Dinero' }
+            ultima_compra: { $ref: '#/components/schemas/FechaHora' }
+            deuda: { $ref: '#/components/schemas/Dinero' }
+            es_recurrente: { type: boolean }
+        created_at: { $ref: '#/components/schemas/FechaHora' }
+    ClienteInput:
+      type: object
+      properties:
+        id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: Opcional; el POS offline envía su propio UUIDv7
+        tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+        numero_documento: { type: string, maxLength: 15 }
+        nombre_razon_social: { type: string, minLength: 2, maxLength: 200 }
+        nombre_comercial: { type: string, maxLength: 200 }
+        direccion: { type: string, maxLength: 300 }
+        ubigeo: { type: string, pattern: '^[0-9]{6}$' }
+        telefono: { type: string, maxLength: 20 }
+        email: { type: string, format: email }
+        fecha_nacimiento: { $ref: '#/components/schemas/Fecha' }
+        fuente_datos: { type: string, enum: [MANUAL, RENIEC, SUNAT] }
+        limite_credito: { $ref: '#/components/schemas/Dinero' }
+        notas: { type: string, maxLength: 500 }
+        activo: { type: boolean }
+    ClientesKpis:
+      type: object
+      required: [total, nuevos_mes, con_deuda, recurrentes]
+      properties:
+        total: { type: integer }
+        nuevos_mes: { type: integer }
+        con_deuda: { type: integer }
+        recurrentes: { type: integer }
+    ConsultaDocumento:
+      type: object
+      required: [tipo, numero, nombre_razon_social, fuente, desde_cache, consultado_en]
+      properties:
+        tipo: { type: string, enum: [DNI, RUC] }
+        numero: { type: string }
+        nombre_razon_social: { type: string }
+        nombres: { type: string, nullable: true }
+        apellido_paterno: { type: string, nullable: true }
+        apellido_materno: { type: string, nullable: true }
+        direccion: { type: string, nullable: true }
+        ubigeo: { type: string, nullable: true }
+        estado_contribuyente: { type: string, nullable: true, example: ACTIVO }
+        condicion_domicilio: { type: string, nullable: true, example: HABIDO }
+        fuente: { type: string, enum: [RENIEC, SUNAT] }
+        desde_cache: { type: boolean }
+        consultado_en: { $ref: '#/components/schemas/FechaHora' }
+
+    # ------------------------------------------------------------ Caja
+    Caja:
+      type: object
+      required: [id, sucursal_id, codigo, nombre, activo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string }
+        nombre: { type: string }
+        activo: { type: boolean }
+        turno_abierto: { $ref: '#/components/schemas/Turno' }
+    CajaInput:
+      type: object
+      properties:
+        codigo: { type: string, pattern: '^[A-Z0-9]{1,10}$' }
+        nombre: { type: string, minLength: 2, maxLength: 60 }
+        activo: { type: boolean }
+    CajasKpis:
+      type: object
+      required: [cajas_totales, aperturas_hoy, efectivo_hoy, efectivo_mes]
+      properties:
+        cajas_totales: { type: integer }
+        aperturas_hoy: { type: integer }
+        efectivo_hoy: { $ref: '#/components/schemas/Dinero' }
+        efectivo_mes: { $ref: '#/components/schemas/Dinero' }
+    Jornada:
+      type: object
+      required: [id, sucursal, fecha_operacion, estado, monto_inicial, abierta_por, abierta_en, duracion_segundos,
+                 cantidad_ventas, total_ventas]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sucursal: { $ref: '#/components/schemas/Referencia' }
+        fecha_operacion: { $ref: '#/components/schemas/Fecha' }
+        estado: { type: string, enum: [ABIERTA, CERRADA] }
+        monto_inicial: { $ref: '#/components/schemas/Dinero' }
+        abierta_por: { $ref: '#/components/schemas/Referencia' }
+        abierta_en: { $ref: '#/components/schemas/FechaHora' }
+        cerrada_por: { $ref: '#/components/schemas/Referencia' }
+        cerrada_en: { $ref: '#/components/schemas/FechaHora' }
+        duracion_segundos: { type: integer }
+        cantidad_ventas: { type: integer }
+        total_ventas: { $ref: '#/components/schemas/Dinero' }
+        total_ingresos: { $ref: '#/components/schemas/Dinero' }
+        total_egresos: { $ref: '#/components/schemas/Dinero' }
+    JornadaAbrir:
+      type: object
+      required: [id]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        monto_inicial: { $ref: '#/components/schemas/Dinero' }
+        fecha_operacion:
+          allOf: [{ $ref: '#/components/schemas/Fecha' }]
+          description: Por defecto la fecha actual en America/Lima
+    Turno:
+      type: object
+      required: [id, caja, estado, monto_inicial, abierto_por, abierto_en]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        caja: { $ref: '#/components/schemas/Referencia' }
+        jornada_id: { $ref: '#/components/schemas/Uuid' }
+        estado: { type: string, enum: [ABIERTO, CERRADO] }
+        monto_inicial: { $ref: '#/components/schemas/Dinero' }
+        abierto_por: { $ref: '#/components/schemas/Referencia' }
+        abierto_en: { $ref: '#/components/schemas/FechaHora' }
+        cerrado_por: { $ref: '#/components/schemas/Referencia' }
+        cerrado_en: { $ref: '#/components/schemas/FechaHora' }
+        tipo_cierre: { type: string, enum: [CIEGO, DECLARADO] }
+        monto_final: { $ref: '#/components/schemas/Dinero' }
+        monto_esperado: { $ref: '#/components/schemas/Dinero' }
+        diferencia: { $ref: '#/components/schemas/Dinero' }
+        arqueos:
+          type: array
+          items:
+            type: object
+            required: [metodo_pago_id, metodo, monto_esperado, monto_declarado, diferencia]
+            properties:
+              metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+              metodo: { type: string }
+              monto_esperado: { $ref: '#/components/schemas/Dinero' }
+              monto_declarado: { $ref: '#/components/schemas/Dinero' }
+              diferencia: { $ref: '#/components/schemas/Dinero' }
+    TurnoAbrir:
+      type: object
+      required: [id, caja_id]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        caja_id: { $ref: '#/components/schemas/Uuid' }
+        monto_inicial: { $ref: '#/components/schemas/Dinero' }
+    TurnoResumen:
+      type: object
+      required: [turno_id, metodos, esperado_efectivo]
+      properties:
+        turno_id: { $ref: '#/components/schemas/Uuid' }
+        esperado_efectivo: { $ref: '#/components/schemas/Dinero' }
+        metodos:
+          type: array
+          items:
+            type: object
+            required: [metodo_pago_id, metodo, tipo, monto_inicial, cobros, ingresos, egresos, esperado]
+            properties:
+              metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+              metodo: { type: string }
+              tipo: { $ref: '#/components/schemas/TipoMetodoPago' }
+              monto_inicial: { $ref: '#/components/schemas/Dinero' }
+              cobros: { $ref: '#/components/schemas/Dinero' }
+              ingresos: { $ref: '#/components/schemas/Dinero' }
+              egresos: { $ref: '#/components/schemas/Dinero' }
+              esperado: { $ref: '#/components/schemas/Dinero' }
+    TurnoCerrar:
+      type: object
+      required: [tipo_cierre, declarado]
+      properties:
+        tipo_cierre: { type: string, enum: [CIEGO, DECLARADO] }
+        declarado:
+          type: array
+          minItems: 1
+          description: El efectivo es obligatorio; los métodos digitales omitidos se dan por conciliados
+          items:
+            type: object
+            required: [metodo_pago_id, monto]
+            properties:
+              metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+              monto: { $ref: '#/components/schemas/Dinero' }
+        conteo_denominaciones:
+          type: object
+          description: 'Billetes y monedas contados, p. ej. {"200": 1, "50": 4, "0.50": 6}'
+          additionalProperties: { type: integer, minimum: 0 }
+        observaciones: { type: string, maxLength: 500 }
+    ConceptoCaja:
+      type: object
+      required: [id, tipo, nombre, es_sistema]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        codigo: { type: string, nullable: true }
+        nombre: { type: string }
+        es_sistema: { type: boolean }
+    MovimientoCaja:
+      type: object
+      required: [id, tipo, concepto, metodo_pago, monto, estado, usuario, fecha]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        turno_caja_id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        concepto: { $ref: '#/components/schemas/Referencia' }
+        metodo_pago: { $ref: '#/components/schemas/Referencia' }
+        monto: { $ref: '#/components/schemas/Dinero' }
+        descripcion: { type: string, nullable: true }
+        documento_ref: { type: string, nullable: true }
+        estado: { type: string, enum: [REGISTRADO, ANULADO] }
+        usuario: { $ref: '#/components/schemas/Referencia' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+    MovimientoCajaCrear:
+      type: object
+      required: [id, tipo, concepto_id, monto]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        concepto_id: { $ref: '#/components/schemas/Uuid' }
+        metodo_pago_id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: Por defecto efectivo
+        monto: { $ref: '#/components/schemas/Dinero' }
+        descripcion: { type: string, maxLength: 300 }
+        documento_ref: { type: string, maxLength: 40 }
+        turno_caja_id: { $ref: '#/components/schemas/Uuid' }
+        fecha:
+          allOf: [{ $ref: '#/components/schemas/FechaHora' }]
+          description: Solo operaciones offline
+
+    # ------------------------------------------------------------ Dashboard
+    Dashboard:
+      type: object
+      required: [fecha, sucursal_id, total_vendido, cantidad_ventas, ticket_promedio, cobros_por_metodo, tendencia,
+                 top_productos, reponer_pronto, sin_stock, clientes_nuevos]
+      properties:
+        fecha: { $ref: '#/components/schemas/Fecha' }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        jornada: { $ref: '#/components/schemas/Jornada' }
+        total_vendido: { $ref: '#/components/schemas/Dinero' }
+        cantidad_ventas: { type: integer }
+        ticket_promedio: { $ref: '#/components/schemas/Dinero' }
+        cobros_por_metodo:
+          type: array
+          items:
+            type: object
+            required: [metodo, tipo, total, operaciones]
+            properties:
+              metodo: { type: string }
+              tipo: { $ref: '#/components/schemas/TipoMetodoPago' }
+              total: { $ref: '#/components/schemas/Dinero' }
+              operaciones: { type: integer }
+        tendencia:
+          type: array
+          description: Últimos 7 días de negocio
+          items:
+            type: object
+            required: [fecha, total]
+            properties:
+              fecha: { $ref: '#/components/schemas/Fecha' }
+              total: { $ref: '#/components/schemas/Dinero' }
+        top_productos:
+          type: array
+          items:
+            type: object
+            required: [variante_id, descripcion, cantidad, total]
+            properties:
+              variante_id: { $ref: '#/components/schemas/Uuid' }
+              descripcion: { type: string }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
+              total: { $ref: '#/components/schemas/Dinero' }
+        reponer_pronto:
+          type: array
+          items: { $ref: '#/components/schemas/Reposicion' }
+        sin_stock: { type: integer }
+        clientes_nuevos: { type: integer }
+
+    # ------------------------------------------------------------ Paginación
+    PaginaEmpleados:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Empleado' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaSkus:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Sku' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaProductos:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Producto' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaProveedores:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Proveedor' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaStock:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/StockVariante' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaKardex:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/MovimientoKardex' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaAjustes:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Ajuste' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaTransferencias:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Transferencia' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaCompras:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Compra' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaVentas:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/VentaResumen' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaClientes:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Cliente' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaJornadas:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Jornada' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaTurnos:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Turno' } }
+        next_cursor: { type: string, nullable: true }
+    PaginaMovimientosCaja:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/MovimientoCaja' } }
+        next_cursor: { type: string, nullable: true }
+
+    # ------------------------------------------------------------ Sync
+    SyncEstado:
+      type: object
+      required: [hora_servidor, version_actual, zona_horaria]
+      properties:
+        hora_servidor: { $ref: '#/components/schemas/FechaHora' }
+        version_actual: { type: string, description: Último valor de seq_version_sync }
+        zona_horaria: { type: string, example: America/Lima }
+        dispositivo_id: { $ref: '#/components/schemas/Uuid' }
+    SyncPullResponse:
+      type: object
+      required: [cursor, has_more, hora_servidor, cambios, eliminaciones]
+      properties:
+        cursor:
+          type: string
+          description: Guardar y enviar en el siguiente pull (solo avanza hasta un punto seguro)
+        has_more: { type: boolean }
+        hora_servidor: { $ref: '#/components/schemas/FechaHora' }
+        cambios: { $ref: '#/components/schemas/SyncCambios' }
+        eliminaciones:
+          type: array
+          items:
+            type: object
+            required: [tabla, id]
+            properties:
+              tabla: { type: string, example: codigos_barra }
+              id: { $ref: '#/components/schemas/Uuid' }
+    SyncCambios:
+      type: object
+      description: |
+        Filas nuevas o modificadas por tabla, con las mismas columnas que la base de datos (snake_case).
+        Cada fila trae `id`, `version_sync`, `updated_at` y, si aplica, `deleted_at` (borrado lógico).
+        El POS las guarda tal cual en Drift (upsert por id).
+      properties:
+        empresa_configuracion: { $ref: '#/components/schemas/SyncFilas' }
+        sucursales: { $ref: '#/components/schemas/SyncFilas' }
+        cajas: { $ref: '#/components/schemas/SyncFilas' }
+        series: { $ref: '#/components/schemas/SyncFilas' }
+        metodos_pago: { $ref: '#/components/schemas/SyncFilas' }
+        sucursal_metodos_pago: { $ref: '#/components/schemas/SyncFilas' }
+        cuentas_cobro: { $ref: '#/components/schemas/SyncFilas' }
+        conceptos_caja: { $ref: '#/components/schemas/SyncFilas' }
+        roles: { $ref: '#/components/schemas/SyncFilas' }
+        rol_permisos: { $ref: '#/components/schemas/SyncFilas' }
+        empleados: { $ref: '#/components/schemas/SyncFilas' }
+        empleado_sucursales: { $ref: '#/components/schemas/SyncFilas' }
+        impresoras: { $ref: '#/components/schemas/SyncFilas' }
+        categorias: { $ref: '#/components/schemas/SyncFilas' }
+        marcas: { $ref: '#/components/schemas/SyncFilas' }
+        atributos: { $ref: '#/components/schemas/SyncFilas' }
+        atributo_valores: { $ref: '#/components/schemas/SyncFilas' }
+        skus: { $ref: '#/components/schemas/SyncFilas' }
+        productos: { $ref: '#/components/schemas/SyncFilas' }
+        producto_variantes: { $ref: '#/components/schemas/SyncFilas' }
+        variante_valores: { $ref: '#/components/schemas/SyncFilas' }
+        codigos_barra: { $ref: '#/components/schemas/SyncFilas' }
+        producto_imagenes: { $ref: '#/components/schemas/SyncFilas' }
+        combo_componentes: { $ref: '#/components/schemas/SyncFilas' }
+        variante_precios_sucursal: { $ref: '#/components/schemas/SyncFilas' }
+        clientes: { $ref: '#/components/schemas/SyncFilas' }
+        stock:
+          allOf: [{ $ref: '#/components/schemas/SyncFilas' }]
+          description: Solo filas de la sucursal del encabezado X-Sucursal-Id
+    SyncFilas:
+      type: array
+      items:
+        type: object
+        required: [id, version_sync]
+        properties:
+          id: { $ref: '#/components/schemas/Uuid' }
+          version_sync: { type: string }
+        additionalProperties: true
+    SyncPushRequest:
+      type: object
+      required: [lote_id, dispositivo_id, operaciones]
+      properties:
+        lote_id: { $ref: '#/components/schemas/Uuid' }
+        dispositivo_id: { $ref: '#/components/schemas/Uuid' }
+        operaciones:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: Se aplican en orden de `secuencia_local`; si una falla, las que dependen de ella se omiten
+          items: { $ref: '#/components/schemas/SyncOperacion' }
+    SyncOperacionBase:
+      type: object
+      required: [id, secuencia_local, tipo, creado_en]
+      properties:
+        id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: UUID de la operación (llave de idempotencia)
+        secuencia_local: { type: integer, format: int64, minimum: 1 }
+        tipo: { type: string }
+        creado_en: { $ref: '#/components/schemas/FechaHora' }
+        depende_de:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+    SyncOperacion:
+      oneOf:
+        - $ref: '#/components/schemas/OpVentaCrear'
+        - $ref: '#/components/schemas/OpVentaAnular'
+        - $ref: '#/components/schemas/OpVentaAbonar'
+        - $ref: '#/components/schemas/OpDevolucionCrear'
+        - $ref: '#/components/schemas/OpMovimientoCajaCrear'
+        - $ref: '#/components/schemas/OpClienteGuardar'
+        - $ref: '#/components/schemas/OpJornadaAbrir'
+        - $ref: '#/components/schemas/OpJornadaCerrar'
+        - $ref: '#/components/schemas/OpTurnoAbrir'
+        - $ref: '#/components/schemas/OpTurnoCerrar'
+      discriminator:
+        propertyName: tipo
+        mapping:
+          venta.crear: '#/components/schemas/OpVentaCrear'
+          venta.anular: '#/components/schemas/OpVentaAnular'
+          venta.abonar: '#/components/schemas/OpVentaAbonar'
+          devolucion.crear: '#/components/schemas/OpDevolucionCrear'
+          movimiento_caja.crear: '#/components/schemas/OpMovimientoCajaCrear'
+          cliente.guardar: '#/components/schemas/OpClienteGuardar'
+          jornada.abrir: '#/components/schemas/OpJornadaAbrir'
+          jornada.cerrar: '#/components/schemas/OpJornadaCerrar'
+          turno.abrir: '#/components/schemas/OpTurnoAbrir'
+          turno.cerrar: '#/components/schemas/OpTurnoCerrar'
+    OpVentaCrear:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos: { $ref: '#/components/schemas/VentaCrear' }
+    OpVentaAnular:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos:
+              allOf:
+                - $ref: '#/components/schemas/AnularVentaRequest'
+                - type: object
+                  required: [venta_id]
+                  properties:
+                    venta_id: { $ref: '#/components/schemas/Uuid' }
+    OpVentaAbonar:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos:
+              allOf:
+                - $ref: '#/components/schemas/PagoInput'
+                - type: object
+                  required: [venta_id, id]
+                  properties:
+                    venta_id: { $ref: '#/components/schemas/Uuid' }
+    OpDevolucionCrear:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos:
+              allOf:
+                - $ref: '#/components/schemas/DevolucionCrear'
+                - type: object
+                  required: [venta_id]
+                  properties:
+                    venta_id: { $ref: '#/components/schemas/Uuid' }
+    OpMovimientoCajaCrear:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos: { $ref: '#/components/schemas/MovimientoCajaCrear' }
+    OpClienteGuardar:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos:
+              allOf:
+                - $ref: '#/components/schemas/ClienteInput'
+                - type: object
+                  required: [id, tipo_documento, nombre_razon_social]
+    OpJornadaAbrir:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos: { $ref: '#/components/schemas/JornadaAbrir' }
+    OpJornadaCerrar:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos:
+              type: object
+              required: [jornada_id]
+              properties:
+                jornada_id: { $ref: '#/components/schemas/Uuid' }
+                observaciones: { type: string, maxLength: 500 }
+    OpTurnoAbrir:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos: { $ref: '#/components/schemas/TurnoAbrir' }
+    OpTurnoCerrar:
+      allOf:
+        - $ref: '#/components/schemas/SyncOperacionBase'
+        - type: object
+          required: [datos]
+          properties:
+            datos:
+              allOf:
+                - $ref: '#/components/schemas/TurnoCerrar'
+                - type: object
+                  required: [turno_id]
+                  properties:
+                    turno_id: { $ref: '#/components/schemas/Uuid' }
+    SyncPushResponse:
+      type: object
+      required: [lote_id, recibido_en, resultados]
+      properties:
+        lote_id: { $ref: '#/components/schemas/Uuid' }
+        recibido_en: { $ref: '#/components/schemas/FechaHora' }
+        resultados:
+          type: array
+          items:
+            type: object
+            required: [id, tipo, estado]
+            properties:
+              id: { $ref: '#/components/schemas/Uuid' }
+              tipo: { type: string }
+              estado:
+                type: string
+                enum: [APLICADA, DUPLICADA, RECHAZADA, CONFLICTO, OMITIDA]
+                description: |
+                  APLICADA nueva; DUPLICADA ya se había aplicado (no reintentar); RECHAZADA error definitivo;
+                  CONFLICTO requiere intervención (p. ej. cliente duplicado); OMITIDA dependía de otra que falló.
+              entidad_id: { $ref: '#/components/schemas/Uuid' }
+              error: { $ref: '#/components/schemas/Problem' }

@@ -1,0 +1,78 @@
+// Package arranque es la raíz de composición: conecta repositorios,
+// servicios de seguridad, casos de uso y el router HTTP. Lo usan cmd/api y
+// las pruebas de integración, así ambos ejecutan exactamente el mismo grafo.
+package arranque
+
+import (
+	"log/slog"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	authapp "culturafit/backend/internal/application/auth"
+	catalogoapp "culturafit/backend/internal/application/catalogo"
+	"culturafit/backend/internal/application/contexto"
+	inventarioapp "culturafit/backend/internal/application/inventario"
+	"culturafit/backend/internal/application/rbac"
+	"culturafit/backend/internal/infrastructure/config"
+	"culturafit/backend/internal/infrastructure/postgres"
+	"culturafit/backend/internal/infrastructure/security"
+	httpapi "culturafit/backend/internal/presentation/http"
+)
+
+type Opciones struct {
+	Config      config.Config
+	Pool        *pgxpool.Pool
+	Logger      *slog.Logger
+	SecretoJWT  []byte
+	CostoBcrypt int
+}
+
+func Construir(o Opciones) (*gin.Engine, error) {
+	if o.CostoBcrypt == 0 {
+		o.CostoBcrypt = 12
+	}
+	p := o.Pool
+	tx := postgres.NuevoTxManager(p)
+	usuarios := postgres.NuevoUsuarioRepo(p)
+	empleados := postgres.NuevoEmpleadoRepo(p)
+	sesiones := postgres.NuevoSesionRepo(p)
+	roles := postgres.NuevoRolRepo(p)
+	consultas := postgres.NuevoContextoRepo(p)
+	hasher := security.NuevoBcrypt(o.CostoBcrypt)
+
+	auth := authapp.NuevoServicio(authapp.Dependencias{
+		Tx: tx, Usuarios: usuarios, Empleados: empleados, Sesiones: sesiones, Roles: roles, Contexto: consultas,
+		Hasher:      hasher,
+		Tokens:      security.NuevoTokens(o.SecretoJWT, o.Config.AccessTTL),
+		Limitador:   security.NuevoLimitador(5, 15*time.Minute),
+		LimitadorIP: security.NuevoLimitador(50, 15*time.Minute),
+		AccesoTTL:   o.Config.AccessTTL,
+		RefreshTTL:  o.Config.RefreshTTL,
+	})
+	permisos := rbac.NuevoServicio(rbac.Dependencias{
+		Tx: tx, Roles: roles, Empleados: empleados, Usuarios: usuarios, Sesiones: sesiones,
+		Contexto: consultas, Hasher: hasher,
+	})
+
+	catalogoRepo := postgres.NuevoCatalogoRepo(p)
+	productos := postgres.NuevoProductoRepo(p)
+	inventarioRepo := postgres.NuevoInventarioRepo(p)
+
+	return httpapi.NuevoRouter(httpapi.Dependencias{
+		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{
+			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas}),
+		Inventario: inventarioapp.NuevoServicio(inventarioapp.Dependencias{
+			Tx: tx, Inventario: inventarioRepo, Catalogo: catalogoRepo, Productos: productos, Contexto: consultas}),
+		Logger:       o.Logger,
+		Version:      o.Config.Version,
+		Produccion:   o.Config.Produccion(),
+		CORSOrigenes: o.Config.CORSOrigenes,
+		BD:           p,
+		Autenticador: auth,
+		Auth:         auth,
+		RBAC:         permisos,
+		Contexto:     contexto.NuevoServicio(tx, consultas, empleados),
+	})
+}

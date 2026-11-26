@@ -1,0 +1,20 @@
+# Dependencias y artefactos
+node_modules/
+package-lock.json
+/backend/bin/
+*.exe
+coverage.out
+
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+
+# Bases de datos locales de prueba
+pgdata*/
+
+# Editores y sistema
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

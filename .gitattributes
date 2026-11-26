@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.sql text eol=lf
+*.go text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.ps1 text eol=crlf

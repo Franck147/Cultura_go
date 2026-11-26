@@ -1,0 +1,13 @@
+{
+  "name": "culturafit-db-tests",
+  "private": true,
+  "type": "module",
+  "description": "Levanta un PostgreSQL 17 embebido, aplica migraciones y seeds, y corre la prueba de humo y la de concurrencia.",
+  "scripts": {
+    "validar": "node validar.mjs"
+  },
+  "devDependencies": {
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "^8.13.0"
+  }
+}

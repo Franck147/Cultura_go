@@ -1,0 +1,504 @@
+// Package inventario implementa los casos de uso de stock, Kardex, ajustes,
+// transferencias entre sucursales y compras.
+package inventario
+
+import (
+	"context"
+	"time"
+
+	"culturafit/backend/internal/application"
+	"culturafit/backend/internal/application/contexto"
+	"culturafit/backend/internal/domain/catalogo"
+	domain "culturafit/backend/internal/domain/inventario"
+	"culturafit/backend/internal/domain/shared"
+)
+
+const permisoVerCostos = "productos.ver_costos"
+
+type Dependencias struct {
+	Tx         application.TxManager
+	Inventario domain.Repositorio
+	Catalogo   catalogo.Repositorio
+	Productos  catalogo.ProductoRepositorio
+	Contexto   contexto.Consultas
+}
+
+type Servicio struct{ d Dependencias }
+
+func NuevoServicio(d Dependencias) *Servicio { return &Servicio{d: d} }
+
+func actor(ctx context.Context) (shared.Actor, error) {
+	a, ok := application.ActorDesde(ctx)
+	if !ok || !a.Autenticado() {
+		return a, shared.NoAutenticado(shared.CodigoNoAutenticado, "Se requiere autenticación")
+	}
+	return a, nil
+}
+
+// enSucursal exige que el documento pertenezca a la sucursal activa del actor.
+func enSucursal(a shared.Actor, sucursalID shared.ID) error {
+	if a.SucursalID != sucursalID {
+		return shared.SinPermiso(shared.CodigoSucursalNoPermitida, "El documento pertenece a otra sucursal; cambie la sucursal activa")
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- Consultas
+
+func (s *Servicio) Stock(ctx context.Context, f domain.FiltroStock) (application.Pagina[domain.StockVariante], bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.StockVariante]{}, false, err
+	}
+	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Inventario.Stock(ctx, f)
+	return application.Pagina[domain.StockVariante]{Items: items, Siguiente: sig}, a.Tiene(permisoVerCostos), err
+}
+
+func (s *Servicio) ConfigurarStock(ctx context.Context, skuID shared.ID, minimo, maximo *shared.Decimal, ubicacion *string) (domain.StockConfig, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.StockConfig{}, err
+	}
+	var r domain.StockConfig
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		if _, err := s.d.Catalogo.SkuPorID(ctx, a.EmpresaID, skuID); err != nil {
+			return err
+		}
+		var err error
+		r, err = s.d.Inventario.ConfigurarStock(ctx, a.EmpresaID, a.SucursalID, skuID, minimo, maximo, ubicacion)
+		return err
+	})
+	return r, err
+}
+
+func (s *Servicio) Kardex(ctx context.Context, f domain.FiltroKardex) (application.Pagina[domain.MovimientoKardex], error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.MovimientoKardex]{}, err
+	}
+	if _, err := s.d.Catalogo.SkuPorID(ctx, a.EmpresaID, f.SkuID); err != nil {
+		return application.Pagina[domain.MovimientoKardex]{}, err
+	}
+	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Inventario.Kardex(ctx, f)
+	if !a.Tiene(permisoVerCostos) {
+		for i := range items {
+			items[i] = items[i].SinCostos()
+		}
+	}
+	return application.Pagina[domain.MovimientoKardex]{Items: items, Siguiente: sig}, err
+}
+
+func (s *Servicio) LotesPorVencer(ctx context.Context, dias *int) ([]domain.LotePorVencer, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.d.Inventario.LotesPorVencer(ctx, a.EmpresaID, a.SucursalID, dias)
+}
+
+func (s *Servicio) Reposicion(ctx context.Context) ([]domain.Reposicion, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.d.Inventario.Reposicion(ctx, a.EmpresaID, a.SucursalID)
+}
+
+// ---------------------------------------------------------------- Ajustes
+
+type LoteCmd struct {
+	Codigo      string
+	Vencimiento *time.Time
+	Fabricacion *time.Time
+}
+
+type DetalleAjusteCmd struct {
+	SkuID          shared.ID
+	LoteID         *shared.ID
+	Lote           *LoteCmd
+	CantidadFisica *shared.Decimal
+	Diferencia     *shared.Decimal
+	CostoUnitario  *shared.Decimal
+	Observacion    string
+}
+
+type AjusteCmd struct {
+	ID       *shared.ID
+	Tipo     domain.TipoAjuste
+	Motivo   string
+	Aplicar  bool
+	Detalles []DetalleAjusteCmd
+}
+
+// CrearAjuste: con `cantidad_fisica` (conteo) calcula la diferencia contra el
+// saldo actual (del lote si se indica). Las líneas sin diferencia se omiten.
+func (s *Servicio) CrearAjuste(ctx context.Context, cmd AjusteCmd) (domain.Ajuste, bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Ajuste{}, false, err
+	}
+	if cmd.ID != nil {
+		if previo, err := s.d.Inventario.Ajuste(ctx, a.EmpresaID, *cmd.ID); err == nil {
+			return previo, true, nil
+		}
+	}
+	aj := domain.Ajuste{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, SucursalID: a.SucursalID, Tipo: cmd.Tipo,
+		Motivo: cmd.Motivo, UsuarioID: a.UsuarioID}
+	if cmd.ID != nil {
+		aj.ID = *cmd.ID
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		for _, dc := range cmd.Detalles {
+			sku, err := s.d.Catalogo.SkuPorID(ctx, a.EmpresaID, dc.SkuID)
+			if err != nil {
+				return referencia(err, "detalles.sku_id")
+			}
+			d := domain.DetalleAjuste{ID: shared.NuevoID(), SkuID: sku.ID, LoteID: dc.LoteID, CostoUnitario: dc.CostoUnitario,
+				Observacion: dc.Observacion}
+			if dc.Lote != nil {
+				id, err := s.d.Inventario.AsegurarLote(ctx, a.EmpresaID, sku.ID, dc.Lote.Codigo, dc.Lote.Vencimiento, dc.Lote.Fabricacion)
+				if err != nil {
+					return err
+				}
+				d.LoteID = &id
+			}
+			switch {
+			case dc.CantidadFisica != nil:
+				saldo, err := s.d.Inventario.Saldo(ctx, a.SucursalID, sku.ID, d.LoteID)
+				if err != nil {
+					return err
+				}
+				d.CantidadSistema, d.CantidadFisica = &saldo, dc.CantidadFisica
+				d.Diferencia = dc.CantidadFisica.Sub(saldo)
+			case dc.Diferencia != nil:
+				d.Diferencia = *dc.Diferencia
+			default:
+				return shared.Validacion("Cada línea necesita cantidad_fisica o diferencia", campo("detalles", "sin cantidad"))
+			}
+			if d.Diferencia.IsZero() {
+				continue
+			}
+			if err := cmd.Tipo.Admite(d.Diferencia); err != nil {
+				return err
+			}
+			if sku.ControlaLotes && d.Diferencia.IsPositive() && d.LoteID == nil {
+				return shared.Validacion("El SKU "+sku.Codigo+" controla lotes: las entradas necesitan lote", campo("detalles.lote", "obligatorio"))
+			}
+			aj.Detalles = append(aj.Detalles, d)
+		}
+		if err := aj.Validar(); err != nil {
+			return err
+		}
+		if err := s.d.Inventario.CrearAjuste(ctx, aj); err != nil {
+			return err
+		}
+		if cmd.Aplicar {
+			return s.d.Inventario.AplicarAjuste(ctx, aj.ID, a.UsuarioID)
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Ajuste{}, false, err
+	}
+	r, err := s.d.Inventario.Ajuste(ctx, a.EmpresaID, aj.ID)
+	return r, false, err
+}
+
+func (s *Servicio) AplicarAjuste(ctx context.Context, id shared.ID) (domain.Ajuste, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Ajuste{}, err
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		aj, err := s.d.Inventario.Ajuste(ctx, a.EmpresaID, id)
+		if err != nil {
+			return err
+		}
+		if err := enSucursal(a, aj.SucursalID); err != nil {
+			return err
+		}
+		return s.d.Inventario.AplicarAjuste(ctx, id, a.UsuarioID)
+	})
+	if err != nil {
+		return domain.Ajuste{}, err
+	}
+	return s.d.Inventario.Ajuste(ctx, a.EmpresaID, id)
+}
+
+func (s *Servicio) Ajuste(ctx context.Context, id shared.ID) (domain.Ajuste, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Ajuste{}, err
+	}
+	return s.d.Inventario.Ajuste(ctx, a.EmpresaID, id)
+}
+
+func (s *Servicio) Ajustes(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Ajuste], error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.Ajuste]{}, err
+	}
+	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Inventario.Ajustes(ctx, f)
+	return application.Pagina[domain.Ajuste]{Items: items, Siguiente: sig}, err
+}
+
+// ---------------------------------------------------------------- Transferencias
+
+type DetalleTransferenciaCmd struct {
+	SkuID    shared.ID
+	LoteID   *shared.ID
+	Cantidad shared.Decimal
+}
+
+type TransferenciaCmd struct {
+	ID                *shared.ID
+	SucursalDestinoID shared.ID
+	Observaciones     string
+	Despachar         bool
+	Detalles          []DetalleTransferenciaCmd
+}
+
+func (s *Servicio) CrearTransferencia(ctx context.Context, cmd TransferenciaCmd) (domain.Transferencia, bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Transferencia{}, false, err
+	}
+	if cmd.ID != nil {
+		if previo, err := s.d.Inventario.Transferencia(ctx, a.EmpresaID, *cmd.ID); err == nil {
+			return previo, true, nil
+		}
+	}
+	if cmd.SucursalDestinoID == a.SucursalID {
+		return domain.Transferencia{}, false, shared.ReglaNegocio(shared.CodigoReglaNegocio, "El destino debe ser otra sucursal")
+	}
+	t := domain.Transferencia{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, SucursalOrigenID: a.SucursalID,
+		SucursalDestinoID: cmd.SucursalDestinoID, CreadoPorID: a.UsuarioID, Observaciones: cmd.Observaciones}
+	if cmd.ID != nil {
+		t.ID = *cmd.ID
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		destino, err := s.d.Contexto.Sucursales(ctx, a.EmpresaID, []shared.ID{cmd.SucursalDestinoID})
+		if err != nil {
+			return err
+		}
+		if len(destino) == 0 || !destino[0].Activo {
+			return shared.Validacion("Sucursal de destino inválida", campo("sucursal_destino_id", "no existe o está inactiva"))
+		}
+		for _, dc := range cmd.Detalles {
+			if _, err := s.d.Catalogo.SkuPorID(ctx, a.EmpresaID, dc.SkuID); err != nil {
+				return referencia(err, "detalles.sku_id")
+			}
+			t.Detalles = append(t.Detalles, domain.DetalleTransferencia{ID: shared.NuevoID(), SkuID: dc.SkuID, LoteID: dc.LoteID,
+				CantidadEnviada: dc.Cantidad})
+		}
+		if err := s.d.Inventario.CrearTransferencia(ctx, t); err != nil {
+			return err
+		}
+		if cmd.Despachar {
+			return s.d.Inventario.DespacharTransferencia(ctx, t.ID, a.UsuarioID)
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Transferencia{}, false, err
+	}
+	r, err := s.d.Inventario.Transferencia(ctx, a.EmpresaID, t.ID)
+	return r, false, err
+}
+
+func (s *Servicio) DespacharTransferencia(ctx context.Context, id shared.ID) (domain.Transferencia, error) {
+	return s.operarTransferencia(ctx, id, func(ctx context.Context, a shared.Actor, t domain.Transferencia) error {
+		if err := enSucursal(a, t.SucursalOrigenID); err != nil {
+			return err
+		}
+		return s.d.Inventario.DespacharTransferencia(ctx, id, a.UsuarioID)
+	})
+}
+
+// RecibirTransferencia: solo la sucursal de destino recibe. `recibidos` nil = todo.
+func (s *Servicio) RecibirTransferencia(ctx context.Context, id shared.ID, recibidos map[shared.ID]shared.Decimal) (domain.Transferencia, error) {
+	return s.operarTransferencia(ctx, id, func(ctx context.Context, a shared.Actor, t domain.Transferencia) error {
+		if err := enSucursal(a, t.SucursalDestinoID); err != nil {
+			return err
+		}
+		for detalle := range recibidos {
+			encontrado := false
+			for _, d := range t.Detalles {
+				encontrado = encontrado || d.ID == detalle
+			}
+			if !encontrado {
+				return shared.Validacion("Detalle ajeno a la transferencia", campo("recibidos.detalle_id", detalle.String()))
+			}
+		}
+		return s.d.Inventario.RecibirTransferencia(ctx, id, a.UsuarioID, recibidos)
+	})
+}
+
+func (s *Servicio) operarTransferencia(ctx context.Context, id shared.ID,
+	fn func(context.Context, shared.Actor, domain.Transferencia) error) (domain.Transferencia, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Transferencia{}, err
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		t, err := s.d.Inventario.Transferencia(ctx, a.EmpresaID, id)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, a, t)
+	})
+	if err != nil {
+		return domain.Transferencia{}, err
+	}
+	return s.d.Inventario.Transferencia(ctx, a.EmpresaID, id)
+}
+
+func (s *Servicio) Transferencia(ctx context.Context, id shared.ID) (domain.Transferencia, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Transferencia{}, err
+	}
+	return s.d.Inventario.Transferencia(ctx, a.EmpresaID, id)
+}
+
+func (s *Servicio) Transferencias(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Transferencia], error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.Transferencia]{}, err
+	}
+	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Inventario.Transferencias(ctx, f)
+	return application.Pagina[domain.Transferencia]{Items: items, Siguiente: sig}, err
+}
+
+// ---------------------------------------------------------------- Compras
+
+type CompraCmd struct {
+	Compra    domain.Compra
+	Registrar bool
+}
+
+func (s *Servicio) CrearCompra(ctx context.Context, cmd CompraCmd) (domain.Compra, bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Compra{}, false, err
+	}
+	c := cmd.Compra
+	if c.ID != (shared.ID{}) {
+		if previo, err := s.d.Inventario.Compra(ctx, a.EmpresaID, c.ID); err == nil {
+			return previo, true, nil
+		}
+	} else {
+		c.ID = shared.NuevoID()
+	}
+	c.EmpresaID, c.SucursalID, c.UsuarioID = a.EmpresaID, a.SucursalID, a.UsuarioID
+
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		if c.ProveedorID != nil {
+			if _, err := s.d.Catalogo.ProveedorPorID(ctx, a.EmpresaID, *c.ProveedorID); err != nil {
+				return referencia(err, "proveedor_id")
+			}
+		}
+		ids := make([]shared.ID, len(c.Detalles))
+		for i, d := range c.Detalles {
+			ids[i] = d.VarianteID
+		}
+		descs, err := s.d.Productos.Descripciones(ctx, a.EmpresaID, ids)
+		if err != nil {
+			return err
+		}
+		for i := range c.Detalles {
+			d, ok := descs[c.Detalles[i].VarianteID]
+			if !ok {
+				return shared.Validacion("Variante inexistente", campo("detalles.variante_id", c.Detalles[i].VarianteID.String()))
+			}
+			if d.Tipo == catalogo.TipoCombo {
+				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "Los combos no se compran: compre sus componentes")
+			}
+			c.Detalles[i].ID = shared.NuevoID()
+			c.Detalles[i].Descripcion = d.Descripcion
+		}
+		empresa, err := s.d.Contexto.Empresa(ctx, a.EmpresaID)
+		if err != nil {
+			return err
+		}
+		if err := c.Calcular(empresa.Configuracion.IGVPorcentaje); err != nil {
+			return err
+		}
+		if err := s.d.Inventario.CrearCompra(ctx, c); err != nil {
+			return err
+		}
+		if cmd.Registrar {
+			return s.d.Inventario.RegistrarCompra(ctx, c.ID, a.UsuarioID)
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Compra{}, false, err
+	}
+	r, err := s.d.Inventario.Compra(ctx, a.EmpresaID, c.ID)
+	return r, false, err
+}
+
+func (s *Servicio) RegistrarCompra(ctx context.Context, id shared.ID) (domain.Compra, error) {
+	return s.operarCompra(ctx, id, func(ctx context.Context, a shared.Actor) error {
+		return s.d.Inventario.RegistrarCompra(ctx, id, a.UsuarioID)
+	})
+}
+
+func (s *Servicio) AnularCompra(ctx context.Context, id shared.ID, motivo string) (domain.Compra, error) {
+	return s.operarCompra(ctx, id, func(ctx context.Context, a shared.Actor) error {
+		return s.d.Inventario.AnularCompra(ctx, id, a.UsuarioID, motivo)
+	})
+}
+
+func (s *Servicio) operarCompra(ctx context.Context, id shared.ID, fn func(context.Context, shared.Actor) error) (domain.Compra, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Compra{}, err
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		c, err := s.d.Inventario.Compra(ctx, a.EmpresaID, id)
+		if err != nil {
+			return err
+		}
+		if err := enSucursal(a, c.SucursalID); err != nil {
+			return err
+		}
+		return fn(ctx, a)
+	})
+	if err != nil {
+		return domain.Compra{}, err
+	}
+	return s.d.Inventario.Compra(ctx, a.EmpresaID, id)
+}
+
+func (s *Servicio) Compra(ctx context.Context, id shared.ID) (domain.Compra, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Compra{}, err
+	}
+	return s.d.Inventario.Compra(ctx, a.EmpresaID, id)
+}
+
+func (s *Servicio) Compras(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Compra], error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.Compra]{}, err
+	}
+	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Inventario.Compras(ctx, f)
+	return application.Pagina[domain.Compra]{Items: items, Siguiente: sig}, err
+}
+
+func campo(c, m string) shared.ErrorCampo { return shared.ErrorCampo{Campo: c, Mensaje: m} }
+
+func referencia(err error, c string) error {
+	if shared.Como(err).Tipo == shared.TipoNoEncontrado {
+		return shared.Validacion("Referencia inexistente", campo(c, "no pertenece a la empresa"))
+	}
+	return err
+}
