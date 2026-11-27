@@ -1,0 +1,240 @@
+# Cultura Fit · recorrido de la API local (Ventas y Caja)
+#
+# Requiere la extensión "REST Client" de VS Code (humao.rest-client) y la API corriendo:
+#   powershell -ExecutionPolicy Bypass -File .\backend\scripts\local.ps1
+#
+# Ejecuta las peticiones EN ORDEN con "Send Request" (encima de cada una). Las siguientes
+# toman el token, la sucursal y los ids de las respuestas anteriores (# @name ...).
+# El access token dura 15 minutos: si recibes 401, vuelve a ejecutar el login (1).
+# Credenciales de DEMOSTRACIÓN (database/seeds/002_demo_cultura_fit.sql), solo desarrollo.
+
+@base = http://localhost:8080/api/v1
+@token = {{login.response.body.$.tokens.access_token}}
+@sucursal = {{login.response.body.$.perfil.sucursales[0].id}}
+@efectivo = {{metodosPago.response.body.$.data[0].id}}
+@yape = {{metodosPago.response.body.$.data[1].id}}
+@creatina = {{creatina.response.body.$.variante.id}}
+@turno = {{turnosAbiertos.response.body.$.data[0].id}}
+
+### 0. Estado del servicio (público)
+GET {{base}}/health
+
+### 1. Login del administrador (todos los permisos; Sucursal 1)
+# @name login
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@culturafit.test",
+  "password": "CulturaFit#2026"
+}
+
+### 2. Métodos de pago de la sucursal (0 = Efectivo, 1 = Yape)
+# @name metodosPago
+GET {{base}}/metodos-pago
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 3. Escanear un producto por código (Platinum Creatine 400 g · S/ 119.00)
+# @name creatina
+GET {{base}}/variantes/codigo/MT-PLAT-CREA-400
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 4. Cajas de la sucursal (con su turno abierto, si hay)
+# @name cajas
+GET {{base}}/cajas
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 5. Conceptos de ingreso y egreso de caja (0 = Fondo / caja chica)
+# @name conceptos
+GET {{base}}/conceptos-caja
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+# ------------------------------------------------------------------ Apertura
+
+### 6. Abrir la jornada del día (409 DUPLICADO si ya hay una abierta: sigue con la 7)
+POST {{base}}/jornadas
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "monto_inicial": "0.00"
+}
+
+### 7. Jornada abierta de la sucursal
+# @name jornadaActual
+GET {{base}}/jornadas/actual
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 8. Abrir turno en la Caja 1 con S/ 100 de sencillo (409 si ya está abierto: sigue con la 9)
+POST {{base}}/turnos
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "caja_id": "{{cajas.response.body.$.data[0].id}}",
+  "monto_inicial": "100.00"
+}
+
+### 9. Turno abierto (lo usan las peticiones de cierre)
+# @name turnosAbiertos
+GET {{base}}/turnos?estado=ABIERTO
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+# ------------------------------------------------------------------ Ventas
+
+### 10. Error a propósito: el total del POS no cuadra (422 TOTAL_NO_CUADRA)
+POST {{base}}/ventas
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "tipo_comprobante": "TICKET",
+  "lineas": [{ "variante_id": "{{creatina}}", "cantidad": "2", "precio_unitario": "119.00" }],
+  "pagos": [{ "metodo_pago_id": "{{efectivo}}", "monto": "238.00" }],
+  "total_esperado": "230.00"
+}
+
+### 11. Ticket: 2 creatinas, paga S/ 250 en efectivo (vuelto 12.00)
+# @name venta
+POST {{base}}/ventas
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "tipo_comprobante": "TICKET",
+  "lineas": [{ "variante_id": "{{creatina}}", "cantidad": "2", "precio_unitario": "119.00" }],
+  "pagos": [{ "metodo_pago_id": "{{efectivo}}", "monto": "238.00", "monto_recibido": "250.00" }],
+  "total_esperado": "238.00"
+}
+
+### 12. Boleta con cliente (se guarda en el CRM) y pago mixto efectivo + Yape
+# @name boleta
+POST {{base}}/ventas
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "tipo_comprobante": "BOLETA",
+  "cliente": { "tipo_documento": "1", "numero_documento": "87654321", "nombre": "Cliente de prueba" },
+  "lineas": [{ "variante_id": "{{creatina}}", "cantidad": "1", "precio_unitario": "119.00" }],
+  "pagos": [
+    { "metodo_pago_id": "{{efectivo}}", "monto": "19.00" },
+    { "metodo_pago_id": "{{yape}}", "monto": "100.00", "referencia": "OP-000123" }
+  ],
+  "total_esperado": "119.00"
+}
+
+### 13. Detalle del ticket (líneas con IGV, pagos, devoluciones)
+GET {{base}}/ventas/{{venta.response.body.$.id}}
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 14. Historial de hoy (filtros: estado, tipo_comprobante, cliente_id, usuario_id, con_saldo, q, desde, hasta)
+GET {{base}}/ventas?limit=20
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 15. KPIs del historial (por defecto, hoy)
+GET {{base}}/ventas/resumen
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 16. Devolución de 1 creatina del ticket, con reembolso en efectivo
+POST {{base}}/ventas/{{venta.response.body.$.id}}/devoluciones
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "tipo": "DEVOLUCION_PARCIAL",
+  "motivo_codigo": "07",
+  "motivo": "Envase dañado",
+  "lineas": [{ "venta_detalle_id": "{{venta.response.body.$.lineas[0].id}}", "cantidad": "1" }],
+  "reembolso": { "metodo_pago_id": "{{efectivo}}", "monto": "119.00" }
+}
+
+### 17. Anular la boleta (reingresa el stock y registra el egreso por lo cobrado)
+POST {{base}}/ventas/{{boleta.response.body.$.id}}/anular
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "motivo": "Cliente desistió de la compra"
+}
+
+# ------------------------------------------------------------------ Caja
+
+### 18. Ingreso de S/ 50 al turno (fondo de caja; método por defecto: efectivo)
+POST {{base}}/movimientos-caja
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "tipo": "INGRESO",
+  "concepto_id": "{{conceptos.response.body.$.data[0].id}}",
+  "monto": "50.00",
+  "descripcion": "Sencillo adicional"
+}
+
+### 19. Movimientos del turno (incluye los reembolsos de la devolución y la anulación)
+GET {{base}}/movimientos-caja?turno_id={{turno}}
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 20. Esperado por método de pago (el cajero no lo ve hasta cerrar: cierre ciego)
+# @name resumenTurno
+GET {{base}}/turnos/{{turno}}/resumen
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+### 21. Cerrar el turno declarando el efectivo contado (aquí, exactamente el esperado → diferencia 0.00)
+POST {{base}}/turnos/{{turno}}/cerrar
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "tipo_cierre": "CIEGO",
+  "declarado": [{ "metodo_pago_id": "{{efectivo}}", "monto": "{{resumenTurno.response.body.$.esperado_efectivo}}" }],
+  "observaciones": "Cierre de prueba"
+}
+
+### 22. Cerrar la jornada (consolida ventas, ingresos y egresos del día)
+POST {{base}}/jornadas/{{jornadaActual.response.body.$.id}}/cerrar
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+Content-Type: application/json
+
+{
+  "observaciones": "Fin del día"
+}
+
+### 23. KPIs de cajas y jornadas
+GET {{base}}/cajas/kpis
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}
+
+###
+GET {{base}}/jornadas?limit=10
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}

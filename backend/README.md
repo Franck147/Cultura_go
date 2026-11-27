@@ -162,6 +162,8 @@ go run ./cmd/api
 
 `-seeds catalogos` es necesario también en producción (permisos y catálogos SUNAT); `demo` solo en desarrollo. El migrador usa un advisory lock (dos despliegues no migran a la vez) y se niega a continuar si una migración ya aplicada fue editada.
 
+En Windows, [`scripts/local.ps1`](scripts/local.ps1) inicia un PostgreSQL 17 local (por defecto en `%USERPROFILE%\sdk\pgsql17`) y la API en `http://localhost:8080`; `-Migrar` aplica migraciones y seeds demo y `-Detener` apaga PostgreSQL. Para probar a mano, [`api.http`](api.http) recorre login, apertura de jornada y turno, ventas, devolución, anulación, movimientos y cierre de caja con la extensión REST Client de VS Code.
+
 Variables de entorno: ver [`.env.example`](.env.example). `JWT_SECRET` es obligatoria en producción (≥ 32 caracteres).
 
 ## Pruebas
