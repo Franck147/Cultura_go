@@ -10,6 +10,7 @@ import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { uuidv7 } from "@/lib/uuid";
 import { fechaHora, soles } from "@/lib/formato";
+import { PaginaAnimada } from "@/components/animacion";
 import { Campo, FormularioAccion, Modal, aDinero, campo } from "@/components/formulario";
 import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 
@@ -31,7 +32,7 @@ export default function PaginaClientes() {
     ok(api.GET("/clientes", { params: { query: { q: busqueda || undefined, con_deuda: conDeuda || undefined, limit: 25, cursor } } })));
 
   return (
-    <>
+    <PaginaAnimada>
       <Encabezado titulo="Clientes" descripcion="Cartera de la empresa con sus compras y saldos (compartida entre sucursales)"
         acciones={tienePermiso(sesion, "clientes.crear") && <Boton onClick={() => setDialogo({})}><Plus className="size-4" /> Nuevo cliente</Boton>} />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -77,7 +78,7 @@ export default function PaginaClientes() {
                     <td className={estiloTabla.td}>{c.telefono ?? "—"}{c.email && <p className="text-xs text-tenue">{c.email}</p>}</td>
                     <td className={`${estiloTabla.td} text-right tabular-nums`}>{c.metricas?.compras ?? 0}</td>
                     <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(c.metricas?.total_comprado)}</td>
-                    <td className={`${estiloTabla.td} text-right tabular-nums ${Number(c.metricas?.deuda ?? 0) > 0 ? "font-medium text-red-700" : ""}`}>{soles(c.metricas?.deuda)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums ${Number(c.metricas?.deuda ?? 0) > 0 ? "font-medium text-red-700 dark:text-red-400" : ""}`}>{soles(c.metricas?.deuda)}</td>
                     <td className={estiloTabla.td}>{fechaHora(c.metricas?.ultima_compra)}</td>
                   </tr>
                 ))}
@@ -89,7 +90,7 @@ export default function PaginaClientes() {
       </Tarjeta>
 
       {dialogo && <FormCliente cliente={dialogo.cliente} onCerrar={() => setDialogo(null)} />}
-    </>
+    </PaginaAnimada>
   );
 }
 

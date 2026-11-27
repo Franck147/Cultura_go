@@ -28,7 +28,7 @@ const TIPOS_AJUSTE: { valor: TipoAjuste; texto: string; ayuda: string }[] = [
 ];
 
 function Quitar({ onClick }: { onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="rounded p-1 text-tenue hover:bg-fondo hover:text-red-700" aria-label="Quitar línea"><Trash2 className="size-4" /></button>;
+  return <button type="button" onClick={onClick} className="rounded p-1 text-tenue hover:bg-fondo hover:text-red-700 dark:hover:text-red-400" aria-label="Quitar línea"><Trash2 className="size-4" /></button>;
 }
 
 function etiqueta(v: StockVariante) {

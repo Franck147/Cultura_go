@@ -9,6 +9,7 @@ import { AbrirJornada, AbrirTurno, AnularMovimiento, CerrarJornada, CerrarTurno,
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { duracion, fecha, fechaHora, soles } from "@/lib/formato";
+import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
 import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 
 const PESTANAS = [
@@ -26,7 +27,7 @@ type Dialogo =
   | { tipo: "abrir-turno"; caja: Caja } | { tipo: "cerrar-turno"; turno: Turno } | { tipo: "movimiento"; turno: Turno }
   | { tipo: "anular"; movimiento: Movimiento };
 
-const botonChico = "inline-flex items-center gap-1.5 rounded-md border border-borde px-2.5 py-1.5 text-xs font-medium hover:bg-fondo";
+const botonChico = "inline-flex items-center gap-1.5 rounded-md border border-borde px-2.5 py-1.5 text-xs font-medium hover:bg-superficie-alt";
 
 export default function PaginaCaja() {
   const { id, cabecera, sesion } = useSucursal();
@@ -51,14 +52,14 @@ export default function PaginaCaja() {
   });
 
   return (
-    <>
+    <PaginaAnimada>
       <Encabezado titulo="Caja" descripcion="Cajas registradoras, jornadas, turnos con arqueo y movimientos de efectivo" acciones={<>
         {puede("cajas.gestionar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "caja" })}><Plus className="size-4" /> Nueva caja</Boton>}
         {jornada.data === null && puede("jornadas.abrir") && <Boton onClick={() => setDialogo({ tipo: "abrir-jornada" })}><CalendarCheck className="size-4" /> Abrir jornada</Boton>}
         {jornada.data && puede("jornadas.cerrar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "cerrar-jornada" })}><CalendarX className="size-4" /> Cerrar jornada</Boton>}
       </>} />
       {jornada.data !== undefined && (
-        <p className={`mb-4 rounded-lg px-4 py-2.5 text-sm ${jornada.data ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}>
+        <p className={`mb-4 rounded-lg px-4 py-2.5 text-sm ${jornada.data ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"}`}>
           {jornada.data ? <>Jornada del {fecha(jornada.data.fecha_operacion)} abierta por {jornada.data.abierta_por.nombre} desde {fechaHora(jornada.data.abierta_en)}.</> : "No hay jornada abierta: ábrela para poder abrir turnos y vender."}
         </p>
       )}
@@ -69,14 +70,7 @@ export default function PaginaCaja() {
         <Kpi etiqueta="Efectivo del mes" valor={kpis.data ? soles(kpis.data.efectivo_mes) : "…"} />
       </div>
 
-      <div className="mb-4 flex gap-1 border-b border-borde" role="tablist">
-        {PESTANAS.map((p) => (
-          <button key={p.id} role="tab" aria-selected={pestana === p.id} onClick={() => setPestana(p.id)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${pestana === p.id ? "border-marca text-marca" : "border-transparent text-tenue hover:text-tinta"}`}>
-            {p.etiqueta}
-          </button>
-        ))}
-      </div>
+      <PestanasAnimadas pestanas={PESTANAS} activa={pestana} onCambiar={setPestana} idGrupo="caja" />
 
       {pestana === "turnos" && <CajasYTurnos onDialogo={setDialogo} />}
       {pestana === "jornadas" && <Jornadas />}
@@ -89,14 +83,14 @@ export default function PaginaCaja() {
       {dialogo?.tipo === "cerrar-turno" && <CerrarTurno turno={dialogo.turno} onCerrar={cerrar} />}
       {dialogo?.tipo === "movimiento" && <NuevoMovimiento turno={dialogo.turno} onCerrar={cerrar} />}
       {dialogo?.tipo === "anular" && <AnularMovimiento movimiento={dialogo.movimiento} onCerrar={cerrar} />}
-    </>
+    </PaginaAnimada>
   );
 }
 
 function Diferencia({ valor }: { valor?: string }) {
   if (valor === undefined) return <span className="text-tenue">—</span>;
   const n = Number(valor);
-  return <span className={`tabular-nums font-medium ${n < 0 ? "text-red-700" : n > 0 ? "text-amber-700" : "text-emerald-700"}`}>{n > 0 ? "+" : ""}{soles(valor)}</span>;
+  return <span className={`tabular-nums font-medium ${n < 0 ? "text-red-700 dark:text-red-400" : n > 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"}`}>{n > 0 ? "+" : ""}{soles(valor)}</span>;
 }
 
 function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
@@ -245,9 +239,9 @@ function Movimientos({ onAnular }: { onAnular: (m: Movimiento) => void }) {
                   <td className={estiloTabla.td}>{m.descripcion ?? "—"}{m.documento_ref && <span className="text-xs text-tenue"> · {m.documento_ref}</span>}</td>
                   <td className={estiloTabla.td}>{m.metodo_pago.nombre}</td>
                   <td className={estiloTabla.td}>{m.usuario.nombre}</td>
-                  <td className={`${estiloTabla.td} text-right tabular-nums font-medium ${m.tipo === "EGRESO" ? "text-red-700" : "text-emerald-700"}`}>{m.tipo === "EGRESO" ? "− " : "+ "}{soles(m.monto)}</td>
+                  <td className={`${estiloTabla.td} text-right tabular-nums font-medium ${m.tipo === "EGRESO" ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>{m.tipo === "EGRESO" ? "− " : "+ "}{soles(m.monto)}</td>
                   <td className={estiloTabla.td} title={m.motivo_anulacion ?? undefined}>{m.estado === "ANULADO" ? <Insignia tono="rojo">Anulado</Insignia> : <Insignia tono="verde">Registrado</Insignia>}</td>
-                  {puedeAnular && <td className={estiloTabla.td}>{m.estado === "REGISTRADO" && !m.concepto.nombre.startsWith("Devolución") && <button className="text-xs font-medium text-red-700 hover:underline" onClick={() => onAnular(m)}>Anular</button>}</td>}
+                  {puedeAnular && <td className={estiloTabla.td}>{m.estado === "REGISTRADO" && !m.concepto.nombre.startsWith("Devolución") && <button className="text-xs font-medium text-red-700 dark:text-red-400 hover:underline" onClick={() => onAnular(m)}>Anular</button>}</td>}
                 </tr>
               ))}
             </tbody>

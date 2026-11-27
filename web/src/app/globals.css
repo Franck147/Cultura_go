@@ -1,25 +1,44 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Paleta Cultura Fit: neutros cálidos y verde energía */
 :root {
   --fondo: #f6f7f5;
   --superficie: #ffffff;
+  --superficie-alt: #f0f2ee;
   --borde: #e4e6e1;
   --tinta: #18201a;
   --tenue: #66706a;
   --marca: #0f8a5f;
   --marca-oscuro: #0b6e4b;
+  --marca-suave: #e7f5ef;
   --barra: #0f1a14;
+}
+
+.dark {
+  --fondo: #0b110d;
+  --superficie: #131c17;
+  --superficie-alt: #1a2620;
+  --borde: #24332b;
+  --tinta: #eef3ef;
+  --tenue: #95a59c;
+  --marca: #16a36e;
+  --marca-oscuro: #0f8a5f;
+  --marca-suave: #122d22;
+  --barra: #080d0a;
 }
 
 @theme inline {
   --color-fondo: var(--fondo);
   --color-superficie: var(--superficie);
+  --color-superficie-alt: var(--superficie-alt);
   --color-borde: var(--borde);
   --color-tinta: var(--tinta);
   --color-tenue: var(--tenue);
   --color-marca: var(--marca);
   --color-marca-oscuro: var(--marca-oscuro);
+  --color-marca-suave: var(--marca-suave);
   --color-barra: var(--barra);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -29,4 +48,27 @@ body {
   background: var(--fondo);
   color: var(--tinta);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.solo-impresion {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .ocultar-impresion {
+    display: none !important;
+  }
+  .solo-impresion {
+    display: block !important;
+  }
+  .ticket-80mm {
+    width: 76mm;
+    margin: 0 auto;
+    font-size: 11px;
+    line-height: 1.35;
+  }
 }

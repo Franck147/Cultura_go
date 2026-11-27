@@ -121,7 +121,7 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
     return (
       <Modal titulo="Turno cerrado" onCerrar={onCerrar}>
         <div className="space-y-4 text-sm">
-          <div className={`rounded-lg p-4 text-center ${dif === 0 ? "bg-emerald-50 text-emerald-900" : dif < 0 ? "bg-red-50 text-red-900" : "bg-amber-50 text-amber-900"}`}>
+          <div className={`rounded-lg p-4 text-center ${dif === 0 ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200" : dif < 0 ? "bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"}`}>
             <p className="text-xs uppercase tracking-wide">Diferencia en efectivo</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums">{dif > 0 ? "+" : ""}{soles(resultado.diferencia)}</p>
             <p className="mt-1 text-xs">{dif === 0 ? "La caja cuadra" : dif < 0 ? "Falta dinero" : "Sobra dinero"}</p>
@@ -164,10 +164,10 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
 
 // ---------------------------------------------------------------- Movimientos
 
-export function NuevoMovimiento({ turno, onCerrar }: { turno: Turno; onCerrar: () => void }) {
+export function NuevoMovimiento({ turno, onCerrar, tipoInicial = "INGRESO" }: { turno: Turno; onCerrar: () => void; tipoInicial?: "INGRESO" | "EGRESO" }) {
   const { id: sucursalId, cabecera, sesion } = useSucursal();
   const puedeEgreso = tienePermiso(sesion, "caja.egreso");
-  const [tipo, setTipo] = useState<"INGRESO" | "EGRESO">("INGRESO");
+  const [tipo, setTipo] = useState<"INGRESO" | "EGRESO">(tipoInicial === "EGRESO" && puedeEgreso ? "EGRESO" : "INGRESO");
   const [conceptoId, setConceptoId] = useState("");
   const [metodoId, setMetodoId] = useState("");
   const [monto, setMonto] = useState("");
@@ -196,7 +196,7 @@ export function NuevoMovimiento({ turno, onCerrar }: { turno: Turno; onCerrar: (
           {(["INGRESO", "EGRESO"] as const).map((t) => (
             <button key={t} type="button" role="radio" aria-checked={tipo === t} disabled={t === "EGRESO" && !puedeEgreso}
               onClick={() => { setTipo(t); setConceptoId(""); }}
-              className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40 ${tipo === t ? (t === "INGRESO" ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-red-600 bg-red-50 text-red-800") : "border-borde"}`}>
+              className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40 ${tipo === t ? (t === "INGRESO" ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200" : "border-red-600 bg-red-50 text-red-800 dark:bg-red-950/60 dark:text-red-200") : "border-borde"}`}>
               {t === "INGRESO" ? "Ingreso" : "Egreso"}
             </button>
           ))}

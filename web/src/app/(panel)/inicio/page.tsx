@@ -1,15 +1,34 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CalendarClock, PackageX, Receipt, TrendingUp, UserPlus } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Building2,
+  CalendarCheck,
+  CalendarClock,
+  CalendarX,
+  PackageX,
+  Receipt,
+  ShoppingBag,
+  TrendingUp,
+  UserPlus,
+} from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
+import type { components } from "@/lib/api/esquema";
 import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, duracion, fechaHora, soles } from "@/lib/formato";
+import { ContenedorLista, ItemLista, PaginaAnimada } from "@/components/animacion";
 import { Barras, Columnas } from "@/components/graficos";
-import { Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import { Boton, Cargando, Encabezado, ImagenSegura, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import { AbrirJornada, CerrarJornada, NuevoMovimiento } from "../caja/acciones";
 import { InsigniaVenta } from "../ventas/insignias";
+
+type Turno = components["schemas"]["Turno"];
 
 const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 
@@ -17,11 +36,23 @@ export default function PaginaInicio() {
   const { id, cabecera, sesion } = useSucursal();
   const puede = (p: string) => tienePermiso(sesion, p);
   const sucursal = sesion?.perfil.sucursales.find((s) => s.id === id);
+  const [modalJornada, setModalJornada] = useState<"abrir" | "cerrar" | null>(null);
+  const [modalMovimiento, setModalMovimiento] = useState<"INGRESO" | "EGRESO" | null>(null);
 
+  const empresa = useQuery({
+    queryKey: ["empresa"],
+    enabled: !!sesion,
+    queryFn: () => ok(api.GET("/empresa")),
+  });
   const dash = useQuery({
     queryKey: ["dashboard", id],
     enabled: puede("dashboard.ver"),
     queryFn: () => ok(api.GET("/dashboard", { params: { header: cabecera } })),
+  });
+  const cajas = useQuery({
+    queryKey: ["cajas", id],
+    enabled: puede("caja.ingreso") || puede("caja.egreso"),
+    queryFn: () => ok(api.GET("/cajas", { params: { header: cabecera } })),
   });
   const ultimas = useQuery({
     queryKey: ["ventas-ultimas", id],
@@ -30,76 +61,213 @@ export default function PaginaInicio() {
   });
 
   if (!puede("dashboard.ver")) {
-    return <><Encabezado titulo="Inicio" /><Vacio texto="Tu rol no tiene acceso al panel de inicio" /></>;
+    return (
+      <PaginaAnimada>
+        <Encabezado titulo="Inicio" />
+        <Vacio texto="Tu rol no tiene acceso al panel de inicio" />
+      </PaginaAnimada>
+    );
   }
-  if (dash.isPending) return <><Encabezado titulo="Inicio" /><Cargando /></>;
-  if (dash.error) return <><Encabezado titulo="Inicio" /><MensajeError error={dash.error} /></>;
+  if (dash.isPending) return <PaginaAnimada><Encabezado titulo="Inicio" /><Cargando /></PaginaAnimada>;
+  if (dash.error) return <PaginaAnimada><Encabezado titulo="Inicio" /><MensajeError error={dash.error} /></PaginaAnimada>;
 
   const d = dash.data;
   const j = d.jornada;
+  const emp = empresa.data;
+  const turnoActivo: Turno | undefined = cajas.data?.data.find((c) => c.turno_abierto)?.turno_abierto;
+
   const tendencia = d.tendencia.map((p) => {
     const f = new Date(`${String(p.fecha).slice(0, 10)}T12:00:00`);
-    return { etiqueta: `${DIAS[f.getDay()]} ${f.getDate()}`, detalle: f.toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "short" }), valor: Number(p.total) };
+    return {
+      etiqueta: `${DIAS[f.getDay()]} ${f.getDate()}`,
+      detalle: f.toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "short" }),
+      valor: Number(p.total),
+    };
   });
   const semana = tendencia.reduce((s, p) => s + p.valor, 0);
+  const logoUrl = emp?.logo_url ?? sesion?.perfil.empresa.logo_url;
+  const nombreEmpresa = emp?.nombre_comercial ?? sesion?.perfil.empresa.nombre_comercial ?? "Cultura Fit";
 
   return (
-    <>
-      <Encabezado titulo="Inicio" descripcion={`Resumen de hoy en ${sucursal?.nombre ?? "la sucursal"}`} />
+    <PaginaAnimada>
+      <Encabezado
+        titulo="Inicio"
+        descripcion={`Resumen operativo en ${sucursal?.nombre ?? "la sucursal"}`}
+        acciones={
+          <div className="flex flex-wrap items-center gap-2">
+            {puede("caja.ingreso") && turnoActivo && (
+              <Boton variante="secundario" onClick={() => setModalMovimiento("INGRESO")}>
+                <ArrowDownLeft className="size-4 text-emerald-600 dark:text-emerald-400" /> Ingreso
+              </Boton>
+            )}
+            {puede("caja.egreso") && turnoActivo && (
+              <Boton variante="secundario" onClick={() => setModalMovimiento("EGRESO")}>
+                <ArrowUpRight className="size-4 text-red-600 dark:text-red-400" /> Egreso
+              </Boton>
+            )}
+            {puede("ventas.crear") && (
+              <Link
+                href="/vender"
+                className="inline-flex items-center gap-2 rounded-lg bg-marca px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-marca-oscuro"
+              >
+                <ShoppingBag className="size-4" /> Nueva venta
+              </Link>
+            )}
+          </div>
+        }
+      />
 
-      <div className={`mb-6 flex flex-wrap items-center gap-3 rounded-xl border px-5 py-4 text-sm ${j?.estado === "ABIERTA" ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-        <CalendarClock className={`size-5 ${j?.estado === "ABIERTA" ? "text-emerald-700" : "text-amber-700"}`} aria-hidden />
-        {j?.estado === "ABIERTA" ? (
-          <span><strong>Jornada abierta</strong> desde {fechaHora(j.abierta_en)} por {j.abierta_por.nombre} · {duracion(j.duracion_segundos)}</span>
-        ) : j ? (
-          <span><strong>Jornada cerrada</strong> a las {fechaHora(j.cerrada_en)} · {j.cantidad_ventas} ventas por {soles(j.total_ventas)}</span>
-        ) : (
-          <span><strong>Sin jornada hoy.</strong> Ábrela desde <Link href="/caja" className="font-medium underline">Caja</Link> o desde el POS.</span>
-        )}
+      <div className="mb-6 grid gap-4 lg:grid-cols-12">
+        <div className="flex items-center gap-4 rounded-xl border border-borde bg-superficie p-4 shadow-sm lg:col-span-5">
+          {logoUrl ? (
+            <ImagenSegura url={logoUrl} alt={nombreEmpresa} className="size-12 rounded-xl" />
+          ) : (
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-marca-suave text-base font-semibold text-marca">
+              {nombreEmpresa.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="truncate font-semibold text-tinta">{nombreEmpresa}</p>
+              <Insignia tono="verde">PEN · S/</Insignia>
+            </div>
+            <p className="truncate text-xs text-tenue">
+              {emp?.rubro ?? "Suplementos deportivos"} · {sucursal?.nombre ?? "Sucursal"}
+            </p>
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-tenue">
+              <Building2 className="size-3.5" aria-hidden />
+              {sesion?.perfil.sucursales.length ?? 1}{" "}
+              {(sesion?.perfil.sucursales.length ?? 1) === 1 ? "sede activa" : "sedes disponibles"}
+            </p>
+          </div>
+        </div>
+
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-4 text-sm lg:col-span-7 ${
+            j?.estado === "ABIERTA"
+              ? "border-emerald-200 bg-emerald-50/90 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-100"
+              : "border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <CalendarClock
+              className={`mt-0.5 size-5 shrink-0 ${
+                j?.estado === "ABIERTA" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
+              }`}
+              aria-hidden
+            />
+            <div>
+              {j?.estado === "ABIERTA" ? (
+                <>
+                  <p className="font-semibold">Jornada abierta · {sucursal?.nombre}</p>
+                  <p className="text-xs opacity-85">
+                    Desde {fechaHora(j.abierta_en)} por {j.abierta_por.nombre} · {duracion(j.duracion_segundos)} · Inicial {soles(j.monto_inicial)}
+                  </p>
+                </>
+              ) : j ? (
+                <>
+                  <p className="font-semibold">Jornada cerrada · {sucursal?.nombre}</p>
+                  <p className="text-xs opacity-85">
+                    Cerrada a las {fechaHora(j.cerrada_en)} · {j.cantidad_ventas} ventas por {soles(j.total_ventas)}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold">Sin jornada hoy · {sucursal?.nombre}</p>
+                  <p className="text-xs opacity-85">Ábrela para habilitar turnos y registrar ventas en caja.</p>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {!j && puede("jornadas.abrir") && (
+              <Boton onClick={() => setModalJornada("abrir")}>
+                <CalendarCheck className="size-4" /> Abrir jornada
+              </Boton>
+            )}
+            {j?.estado === "ABIERTA" && puede("jornadas.cerrar") && (
+              <Boton variante="secundario" onClick={() => setModalJornada("cerrar")}>
+                <CalendarX className="size-4" /> Cerrar jornada
+              </Boton>
+            )}
+            {!turnoActivo && (puede("caja.ingreso") || puede("caja.egreso")) && (
+              <Link href="/caja" className="text-xs font-medium underline">
+                Ir a Caja
+              </Link>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi etiqueta="Vendido hoy" icono={<TrendingUp className="size-4" />} valor={soles(d.total_vendido)} detalle={`${d.cantidad_ventas} ventas`} />
-        <Kpi etiqueta="Ticket promedio" icono={<Receipt className="size-4" />} valor={soles(d.ticket_promedio)} detalle={`Semana: ${soles(semana)}`} />
-        <Kpi etiqueta="Clientes nuevos" icono={<UserPlus className="size-4" />} valor={d.clientes_nuevos} detalle="Registrados hoy en la sucursal" />
-        <Kpi etiqueta="Sin stock" icono={<PackageX className="size-4" />} valor={d.sin_stock} detalle={`${d.reponer_pronto.length} por reponer`} />
-      </div>
+      <ContenedorLista className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <ItemLista>
+          <Kpi etiqueta="Vendido hoy" icono={<TrendingUp className="size-4" />} valor={soles(d.total_vendido)} detalle={`${d.cantidad_ventas} ventas`} />
+        </ItemLista>
+        <ItemLista>
+          <Kpi etiqueta="Ticket promedio" icono={<Receipt className="size-4" />} valor={soles(d.ticket_promedio)} detalle={`Semana: ${soles(semana)}`} />
+        </ItemLista>
+        <ItemLista>
+          <Kpi etiqueta="Clientes nuevos" icono={<UserPlus className="size-4" />} valor={d.clientes_nuevos} detalle="Registrados hoy en la sucursal" />
+        </ItemLista>
+        <ItemLista>
+          <Kpi etiqueta="Sin stock" icono={<PackageX className="size-4" />} valor={d.sin_stock} detalle={`${d.reponer_pronto.length} por reponer`} />
+        </ItemLista>
+      </ContenedorLista>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
-        <Tarjeta titulo="Ventas de los últimos 7 días" className="xl:col-span-2">
+        <Tarjeta titulo="Tendencia de ventas (7 días)" className="xl:col-span-2">
           <Columnas datos={tendencia} titulo="Total vendido por día, últimos 7 días" />
         </Tarjeta>
         <Tarjeta titulo="Cómo te pagan hoy">
-          {d.cobros_por_metodo.length === 0 ? <Vacio texto="Aún no hay cobros hoy" /> : (
-            <Barras datos={d.cobros_por_metodo.map((c) => ({ etiqueta: c.metodo, valor: Number(c.total), nota: `${c.operaciones} ${c.operaciones === 1 ? "operación" : "operaciones"}` }))} />
+          {d.cobros_por_metodo.length === 0 ? (
+            <Vacio texto="Aún no hay cobros hoy" />
+          ) : (
+            <Barras
+              datos={d.cobros_por_metodo.map((c) => ({
+                etiqueta: c.metodo,
+                valor: Number(c.total),
+                nota: `${c.operaciones} ${c.operaciones === 1 ? "operación" : "operaciones"}`,
+              }))}
+            />
           )}
         </Tarjeta>
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
-        <Tarjeta titulo="Más vendidos hoy">
-          {d.top_productos.length === 0 ? <Vacio texto="Sin ventas hoy" /> : (
+        <Tarjeta titulo="Top productos hoy">
+          {d.top_productos.length === 0 ? (
+            <Vacio texto="Sin ventas hoy" />
+          ) : (
             <ol className="space-y-3 text-sm">
               {d.top_productos.map((t, i) => (
                 <li key={t.variante_id} className="flex items-center justify-between gap-3">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-fondo text-xs font-medium text-tenue">{i + 1}</span>
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-superficie-alt text-xs font-medium text-tenue">
+                      {i + 1}
+                    </span>
                     <span className="truncate">{t.descripcion}</span>
                   </span>
-                  <span className="shrink-0 text-right tabular-nums"><span className="font-medium">{soles(t.total)}</span><span className="block text-xs text-tenue">{cantidad(t.cantidad)} und.</span></span>
+                  <span className="shrink-0 text-right tabular-nums">
+                    <span className="font-medium">{soles(t.total)}</span>
+                    <span className="block text-xs text-tenue">{cantidad(t.cantidad)} und.</span>
+                  </span>
                 </li>
               ))}
             </ol>
           )}
         </Tarjeta>
         <Tarjeta titulo="Reponer pronto">
-          {d.reponer_pronto.length === 0 ? <Vacio texto="Nada por reponer" /> : (
+          {d.reponer_pronto.length === 0 ? (
+            <Vacio texto="Nada por reponer" />
+          ) : (
             <ul className="space-y-3">
               {d.reponer_pronto.map((r) => (
                 <li key={r.sku_id} className="flex items-center justify-between gap-3 text-sm">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{r.nombre}</p>
-                    <p className="text-xs text-tenue">Hay {cantidad(r.cantidad)} · mínimo {cantidad(r.stock_minimo)}</p>
+                    <p className="text-xs text-tenue">
+                      Hay {cantidad(r.cantidad)} · mínimo {cantidad(r.stock_minimo)}
+                    </p>
                   </div>
                   <Insignia tono={Number(r.cantidad) <= 0 ? "rojo" : "ambar"}>Pedir {cantidad(r.cantidad_sugerida)}</Insignia>
                 </li>
@@ -108,8 +276,21 @@ export default function PaginaInicio() {
           )}
         </Tarjeta>
         {puede("ventas.ver") && (
-          <Tarjeta titulo="Últimas ventas" acciones={<Link href="/ventas" className="flex items-center gap-1 text-xs font-medium text-marca hover:underline">Ver todas <ArrowRight className="size-3" /></Link>}>
-            {ultimas.isPending ? <Cargando /> : ultimas.error ? <MensajeError error={ultimas.error} /> : ultimas.data.data.length === 0 ? <Vacio texto="Aún no hay ventas" /> : (
+          <Tarjeta
+            titulo="Últimas ventas"
+            acciones={
+              <Link href="/ventas" className="flex items-center gap-1 text-xs font-medium text-marca hover:underline">
+                Ver todas <ArrowRight className="size-3" />
+              </Link>
+            }
+          >
+            {ultimas.isPending ? (
+              <Cargando />
+            ) : ultimas.error ? (
+              <MensajeError error={ultimas.error} />
+            ) : ultimas.data.data.length === 0 ? (
+              <Vacio texto="Aún no hay ventas" />
+            ) : (
               <div className={estiloTabla.contenedor}>
                 <table className="w-full text-left text-sm">
                   <tbody>
@@ -117,7 +298,9 @@ export default function PaginaInicio() {
                       <tr key={v.id} className={estiloTabla.fila}>
                         <td className={`${estiloTabla.td} font-mono text-xs`}>{v.numero_completo}</td>
                         <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(v.total)}</td>
-                        <td className={estiloTabla.td}><InsigniaVenta estado={v.estado} pago={v.estado_pago} /></td>
+                        <td className={estiloTabla.td}>
+                          <InsigniaVenta estado={v.estado} pago={v.estado_pago} />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -127,6 +310,12 @@ export default function PaginaInicio() {
           </Tarjeta>
         )}
       </div>
-    </>
+
+      {modalJornada === "abrir" && <AbrirJornada onCerrar={() => setModalJornada(null)} />}
+      {modalJornada === "cerrar" && j && <CerrarJornada jornada={j} onCerrar={() => setModalJornada(null)} />}
+      {modalMovimiento && turnoActivo && (
+        <NuevoMovimiento turno={turnoActivo} tipoInicial={modalMovimiento} onCerrar={() => setModalMovimiento(null)} />
+      )}
+    </PaginaAnimada>
   );
 }

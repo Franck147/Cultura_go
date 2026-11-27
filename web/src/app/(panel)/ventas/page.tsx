@@ -1,22 +1,24 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
+import { Ban, Banknote, MessageCircle, Printer, Search, ShoppingBag, Undo2, X } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
-import { cantidad, fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
-import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
-import { InsigniaVenta } from "./insignias";
-import { AnularVenta, DevolverVenta } from "./acciones";
 import { tienePermiso } from "@/lib/sesion";
-import { Ban, Undo2 } from "lucide-react";
+import { cantidad, fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
+import { PaginaAnimada, PanelLateral } from "@/components/animacion";
+import { TicketImpresion, enlaceWhatsAppTicket } from "@/components/ticket-impresion";
+import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { InsigniaVenta } from "./insignias";
+import { AnularVenta, DevolverVenta, RegistrarAbono } from "./acciones";
 
 type Estado = components["schemas"]["EstadoVenta"];
 
 export default function PaginaVentas() {
-  const { id, cabecera } = useSucursal();
+  const { id, cabecera, sesion } = useSucursal();
   const [desde, setDesde] = useState(hoyLima());
   const [hasta, setHasta] = useState(hoyLima());
   const [estado, setEstado] = useState<Estado | "">("");
@@ -35,8 +37,21 @@ export default function PaginaVentas() {
   );
 
   return (
-    <>
-      <Encabezado titulo="Ventas" descripcion="Historial de tickets de la sucursal activa" />
+    <PaginaAnimada>
+      <Encabezado
+        titulo="Ventas"
+        descripcion="Historial de tickets, abonos y devoluciones de la sucursal activa"
+        acciones={
+          tienePermiso(sesion, "ventas.crear") && (
+            <Link
+              href="/vender"
+              className="inline-flex items-center gap-2 rounded-lg bg-marca px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-marca-oscuro"
+            >
+              <ShoppingBag className="size-4" /> Nueva venta
+            </Link>
+          )
+        }
+      />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi etiqueta="Ventas" valor={resumen.data?.cantidad_ventas ?? "…"} detalle={resumen.data ? `${resumen.data.anuladas ?? 0} anuladas` : undefined} />
@@ -92,40 +107,42 @@ export default function PaginaVentas() {
                 ))}
               </tbody>
             </table>
-            {lista.hasNextPage && (
-              <div className="flex justify-center p-4">
-                <Boton variante="secundario" onClick={() => lista.fetchNextPage()} disabled={lista.isFetchingNextPage}>
-                  {lista.isFetchingNextPage ? "Cargando…" : "Cargar más"}
-                </Boton>
-              </div>
-            )}
+            <PaginacionCargarMas visible={lista.hasNextPage} cargando={lista.isFetchingNextPage} onClick={() => lista.fetchNextPage()} />
           </div>
         )}
       </Tarjeta>
 
-      {seleccion && <DetalleVenta id={seleccion} onCerrar={() => setSeleccion(null)} />}
-    </>
+      <DetalleVenta id={seleccion} onCerrar={() => setSeleccion(null)} />
+    </PaginaAnimada>
   );
 }
 
-function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
+function DetalleVenta({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
   const { sesion } = useSucursal();
-  const [accion, setAccion] = useState<"anular" | "devolver" | null>(null);
+  const [accion, setAccion] = useState<"anular" | "devolver" | "abono" | null>(null);
+  const empresa = useQuery({ queryKey: ["empresa"], enabled: !!id, queryFn: () => ok(api.GET("/empresa")) });
   const venta = useQuery({
     queryKey: ["venta", id],
-    queryFn: () => ok(api.GET("/ventas/{id}", { params: { path: { id } } })),
+    enabled: !!id,
+    queryFn: () => ok(api.GET("/ventas/{id}", { params: { path: { id: id! } } })),
   });
   const v = venta.data;
+
+  function cerrarTodo() {
+    setAccion(null);
+    onCerrar();
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Detalle de la venta">
-      <div className="absolute inset-0 bg-black/30" onClick={onCerrar} />
-      <aside className="relative h-full w-full max-w-xl overflow-y-auto bg-superficie shadow-xl">
+    <>
+      {v && <TicketImpresion venta={v} empresa={empresa.data} />}
+      <PanelLateral abierto={!!id} onCerrar={cerrarTodo} titulo="Detalle de la venta">
         <header className="sticky top-0 flex items-center justify-between border-b border-borde bg-superficie px-6 py-4">
           <div>
             <p className="text-xs text-tenue">Ticket de venta</p>
             <h2 className="font-mono text-lg font-semibold">{v?.numero_completo ?? "…"}</h2>
           </div>
-          <button onClick={onCerrar} className="rounded-md p-1.5 hover:bg-fondo" aria-label="Cerrar"><X className="size-5" /></button>
+          <button onClick={cerrarTodo} className="rounded-md p-1.5 hover:bg-superficie-alt" aria-label="Cerrar"><X className="size-5" /></button>
         </header>
         <div className="space-y-6 p-6 text-sm">
           {venta.isPending ? <Cargando /> : venta.error ? <MensajeError error={venta.error} /> : v && (
@@ -134,20 +151,40 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
                 <InsigniaVenta estado={v.estado} pago={v.estado_pago} />
                 {v.es_offline && <Insignia tono="azul">Registrada offline</Insignia>}
               </div>
-              {v.estado === "COMPLETADA" && (
-                <div className="flex flex-wrap gap-2">
-                  {tienePermiso(sesion, "ventas.devolucion") && v.lineas.some((l) => Number(l.cantidad) > Number(l.cantidad_devuelta ?? 0)) && (
-                    <Boton variante="secundario" onClick={() => setAccion("devolver")}><Undo2 className="size-4" /> Registrar devolución</Boton>
-                  )}
-                  {tienePermiso(sesion, "ventas.anular") && (
-                    <Boton variante="secundario" className="text-red-700" disabled={v.devoluciones.length > 0}
-                      title={v.devoluciones.length > 0 ? "Tiene devoluciones: registre una devolución por el saldo" : undefined}
-                      onClick={() => setAccion("anular")}><Ban className="size-4" /> Anular venta</Boton>
-                  )}
-                </div>
-              )}
+
+              <div className="flex flex-wrap gap-2">
+                {tienePermiso(sesion, "ventas.reimprimir") && (
+                  <Boton variante="secundario" onClick={() => window.print()}>
+                    <Printer className="size-4" /> Imprimir ticket
+                  </Boton>
+                )}
+                <a
+                  href={enlaceWhatsAppTicket(v, empresa.data?.nombre_comercial ?? sesion?.perfil.empresa.nombre_comercial ?? "Cultura Fit")}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-3.5 py-2 text-sm font-medium text-tinta hover:bg-superficie-alt"
+                >
+                  <MessageCircle className="size-4 text-emerald-600" /> WhatsApp
+                </a>
+                {v.estado === "COMPLETADA" && Number(v.saldo_pendiente) > 0 && tienePermiso(sesion, "ventas.credito") && (
+                  <Boton onClick={() => setAccion("abono")}>
+                    <Banknote className="size-4" /> Registrar abono
+                  </Boton>
+                )}
+                {v.estado === "COMPLETADA" && tienePermiso(sesion, "ventas.devolucion") && v.lineas.some((l) => Number(l.cantidad) > Number(l.cantidad_devuelta ?? 0)) && (
+                  <Boton variante="secundario" onClick={() => setAccion("devolver")}><Undo2 className="size-4" /> Registrar devolución</Boton>
+                )}
+                {v.estado === "COMPLETADA" && tienePermiso(sesion, "ventas.anular") && (
+                  <Boton variante="secundario" className="text-red-600 dark:text-red-400" disabled={v.devoluciones.length > 0}
+                    title={v.devoluciones.length > 0 ? "Tiene devoluciones: registre una devolución por el saldo" : undefined}
+                    onClick={() => setAccion("anular")}><Ban className="size-4" /> Anular venta</Boton>
+                )}
+              </div>
+
+              {accion === "abono" && <RegistrarAbono venta={v} onCerrar={() => setAccion(null)} />}
               {accion === "anular" && <AnularVenta venta={v} onCerrar={() => setAccion(null)} />}
               {accion === "devolver" && <DevolverVenta venta={v} onCerrar={() => setAccion(null)} />}
+
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
                 <Dato e="Emisión" v={fechaHora(v.fecha_emision)} />
                 <Dato e="Día de negocio" v={fecha(v.fecha_negocio)} />
@@ -177,7 +214,7 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
                 </ul>
               </section>
 
-              <section className="space-y-1.5 rounded-lg bg-fondo p-4 tabular-nums">
+              <section className="space-y-1.5 rounded-lg bg-superficie-alt p-4 tabular-nums">
                 <Linea e="Subtotal" v={soles(v.subtotal)} />
                 {Number(v.descuento_items) > 0 && <Linea e="Descuento en productos" v={`− ${soles(v.descuento_items)}`} />}
                 {Number(v.descuento_global) > 0 && <Linea e="Descuento global" v={`− ${soles(v.descuento_global)}`} />}
@@ -215,8 +252,8 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
             </>
           )}
         </div>
-      </aside>
-    </div>
+      </PanelLateral>
+    </>
   );
 }
 

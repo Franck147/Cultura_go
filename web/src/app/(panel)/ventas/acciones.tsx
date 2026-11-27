@@ -12,7 +12,65 @@ import { Campo, FormularioAccion, Modal, aCantidad, aDinero, campo } from "@/com
 
 type Venta = components["schemas"]["Venta"];
 
-const INVALIDAR = ["dashboard", "ventas", "venta", "ventas-resumen", "ventas-ultimas", "movimientos", "cajas", "turnos", "stock", "productos", "cajas-kpis"];
+const INVALIDAR = ["dashboard", "ventas", "venta", "ventas-resumen", "ventas-ultimas", "movimientos", "cajas", "turnos", "stock", "productos", "cajas-kpis", "clientes"];
+
+export function RegistrarAbono({ venta, onCerrar }: { venta: Venta; onCerrar: () => void }) {
+  const { id: sucursalId, cabecera } = useSucursal();
+  const [metodoId, setMetodoId] = useState("");
+  const [monto, setMonto] = useState(venta.saldo_pendiente);
+  const [referencia, setReferencia] = useState("");
+
+  const metodos = useQuery({
+    queryKey: ["metodos-sucursal", sucursalId],
+    enabled: !!sucursalId,
+    queryFn: () => ok(api.GET("/sucursales/{id}/metodos-pago", { params: { path: { id: sucursalId } } })),
+  });
+  const habilitados = (metodos.data?.data ?? []).filter((m) => m.habilitado && m.activo);
+  const seleccionado = habilitados.find((m) => m.id === (metodoId || habilitados[0]?.id));
+
+  const accion = useAccion(
+    () =>
+      ok(
+        api.POST("/ventas/{id}/pagos", {
+          params: { path: { id: venta.id }, header: cabecera },
+          body: {
+            id: uuidv7(),
+            metodo_pago_id: seleccionado!.id,
+            monto: aDinero(monto),
+            monto_recibido: seleccionado?.tipo === "EFECTIVO" ? aDinero(monto) : undefined,
+            referencia: referencia.trim() || undefined,
+          },
+        }),
+      ),
+    { invalidar: INVALIDAR, exito: `Abono registrado en ${venta.numero_completo}`, alTerminar: onCerrar },
+  );
+
+  return (
+    <Modal titulo={`Registrar abono · ${venta.numero_completo}`} descripcion={`Saldo pendiente: ${soles(venta.saldo_pendiente)}`} onCerrar={onCerrar}>
+      <FormularioAccion
+        onEnviar={() => { if (seleccionado) accion.mutate(undefined); }}
+        onCancelar={onCerrar}
+        enviando={accion.isPending || metodos.isPending}
+        error={accion.error}
+        textoEnviar="Registrar abono"
+      >
+        <Campo etiqueta="Método de pago">
+          <select value={seleccionado?.id ?? ""} onChange={(e) => setMetodoId(e.target.value)} className={campo}>
+            {habilitados.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+          </select>
+        </Campo>
+        <Campo etiqueta="Monto del abono (S/)" ayuda={`Máximo ${soles(venta.saldo_pendiente)}`}>
+          <input required inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={`${campo} tabular-nums`} />
+        </Campo>
+        {seleccionado && seleccionado.tipo !== "EFECTIVO" && (
+          <Campo etiqueta={seleccionado.requiere_referencia ? "N.º operación (requerido)" : "Referencia (opcional)"}>
+            <input required={seleccionado.requiere_referencia} value={referencia} onChange={(e) => setReferencia(e.target.value)} className={campo} />
+          </Campo>
+        )}
+      </FormularioAccion>
+    </Modal>
+  );
+}
 
 export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () => void }) {
   const { cabecera } = useSucursal();
@@ -42,11 +100,6 @@ export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () =>
   );
 }
 
-/**
- * Devolución parcial o total. El monto estimado replica el cálculo del
- * servidor (proporcional a la línea con el descuento global prorrateado); el
- * servidor tiene la última palabra.
- */
 export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () => void }) {
   const { id: sucursalId, cabecera } = useSucursal();
   const [cantidades, setCantidades] = useState<Record<string, string>>({});

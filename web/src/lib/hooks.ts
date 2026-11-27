@@ -1,9 +1,10 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useSesion } from "./sesion";
+import { api } from "./api/cliente";
+import { actualizarPreferenciasLocal, obtenerSesion, useSesion } from "./sesion";
+import { aplicarTema, useTema } from "./tema";
 
-/** Sucursal activa y la cabecera que exige el contrato en las operaciones por sucursal. */
 export function useSucursal() {
   const sesion = useSesion();
   const id = sesion?.sucursalId ?? "";
@@ -12,7 +13,6 @@ export function useSucursal() {
 
 type Pagina<T> = { data: T[]; next_cursor?: string | null };
 
-/** Listado paginado por cursor (next_cursor) con "Cargar más". */
 export function usePaginado<T>(clave: unknown[], cargar: (cursor?: string) => Promise<Pagina<T>>, habilitado = true) {
   const q = useInfiniteQuery({
     queryKey: clave,
@@ -22,4 +22,19 @@ export function usePaginado<T>(clave: unknown[], cargar: (cursor?: string) => Pr
     enabled: habilitado,
   });
   return { ...q, filas: q.data?.pages.flatMap((p) => p.data) ?? [] };
+}
+
+export function useAlternarTema() {
+  const tema = useTema();
+  const oscuro = tema === "oscuro";
+  function alternar(nuevo?: boolean) {
+    const destino = nuevo ?? !oscuro;
+    aplicarTema(destino);
+    const s = obtenerSesion();
+    if (s) {
+      actualizarPreferenciasLocal(destino);
+      void api.PATCH("/auth/me/preferencias", { body: { modo_oscuro: destino } }).catch(() => {});
+    }
+  }
+  return { oscuro, alternar };
 }

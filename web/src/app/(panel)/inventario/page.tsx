@@ -7,6 +7,7 @@ import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, fecha, fechaHora, soles } from "@/lib/formato";
+import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
 import { Boton, Cargando, Encabezado, Insignia, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla, type Tono } from "@/components/ui";
 import { PestanaStock } from "./stock";
 import { AnularCompra, NuevaCompra, NuevaTransferencia, NuevoAjuste, OperarTransferencia } from "./documentos";
@@ -38,21 +39,14 @@ export default function PaginaInventario() {
   ];
 
   return (
-    <>
+    <PaginaAnimada>
       <Encabezado titulo="Inventario" descripcion="Stock por variante en la sucursal activa (el saldo real sale del Kardex)" acciones={<>
         {puede("inventario.ajustar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "ajuste" })}><SlidersHorizontal className="size-4" /> Ajuste</Boton>}
         {puede("inventario.transferir") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "transferencia" })}><Truck className="size-4" /> Transferir</Boton>}
         {puede("compras.crear") && <Boton onClick={() => setDialogo({ tipo: "compra" })}><ShoppingCart className="size-4" /> Registrar compra</Boton>}
       </>} />
 
-      <div className="mb-4 flex gap-1 overflow-x-auto border-b border-borde" role="tablist">
-        {pestanas.map((p) => (
-          <button key={p.id} role="tab" aria-selected={pestana === p.id} onClick={() => setPestana(p.id)}
-            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${pestana === p.id ? "border-marca text-marca" : "border-transparent text-tenue hover:text-tinta"}`}>
-            {p.etiqueta}
-          </button>
-        ))}
-      </div>
+      <PestanasAnimadas pestanas={pestanas} activa={pestana} onCambiar={setPestana} idGrupo="inventario" />
 
       {pestana === "stock" && <PestanaStock />}
       {pestana === "ajustes" && <PestanaAjustes />}
@@ -64,7 +58,7 @@ export default function PaginaInventario() {
       {dialogo?.tipo === "compra" && <NuevaCompra onCerrar={cerrar} />}
       {dialogo?.tipo === "operar" && <OperarTransferencia transferencia={dialogo.transferencia} operacion={dialogo.operacion} onCerrar={cerrar} />}
       {dialogo?.tipo === "anular-compra" && <AnularCompra compra={dialogo.compra} onCerrar={cerrar} />}
-    </>
+    </PaginaAnimada>
   );
 }
 
@@ -160,7 +154,7 @@ function PestanaCompras({ onAnular }: { onAnular: (c: Compra) => void }) {
                   <td className={estiloTabla.td}><ul className="text-xs">{c.detalles.slice(0, 3).map((d) => <li key={d.id}>{d.descripcion} · {cantidad(d.cantidad)}</li>)}</ul></td>
                   <td className={`${estiloTabla.td} text-right tabular-nums font-medium`}>{soles(c.total)}</td>
                   <td className={estiloTabla.td}><Insignia tono={c.estado === "REGISTRADA" ? "verde" : c.estado === "ANULADA" ? "rojo" : "gris"}>{c.estado.toLowerCase()}</Insignia></td>
-                  <td className={estiloTabla.td}>{c.estado === "REGISTRADA" && tienePermiso(sesion, "compras.anular") && <button className="text-xs font-medium text-red-700 hover:underline" onClick={() => onAnular(c)}>Anular</button>}</td>
+                  <td className={estiloTabla.td}>{c.estado === "REGISTRADA" && tienePermiso(sesion, "compras.anular") && <button className="text-xs font-medium text-red-700 dark:text-red-400 hover:underline" onClick={() => onAnular(c)}>Anular</button>}</td>
                 </tr>
               ))}
             </tbody>
