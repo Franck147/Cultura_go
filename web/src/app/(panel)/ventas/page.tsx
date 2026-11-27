@@ -9,6 +9,9 @@ import { usePaginado, useSucursal } from "@/lib/hooks";
 import { cantidad, fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
 import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { InsigniaVenta, TIPOS_COMPROBANTE } from "./insignias";
+import { AnularVenta, DevolverVenta } from "./acciones";
+import { tienePermiso } from "@/lib/sesion";
+import { Ban, Undo2 } from "lucide-react";
 
 type Estado = components["schemas"]["EstadoVenta"];
 type Tipo = components["schemas"]["TipoComprobante"];
@@ -114,6 +117,8 @@ export default function PaginaVentas() {
 }
 
 function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
+  const { sesion } = useSucursal();
+  const [accion, setAccion] = useState<"anular" | "devolver" | null>(null);
   const venta = useQuery({
     queryKey: ["venta", id],
     queryFn: () => ok(api.GET("/ventas/{id}", { params: { path: { id } } })),
@@ -138,6 +143,20 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
                 {v.es_offline && <Insignia tono="azul">Registrada offline</Insignia>}
                 {v.comprobante ? <Insignia tono="azul">SUNAT: {v.comprobante.estado}</Insignia> : v.tipo_comprobante !== "TICKET" && <Insignia>SUNAT pendiente de integrar</Insignia>}
               </div>
+              {v.estado === "COMPLETADA" && (
+                <div className="flex flex-wrap gap-2">
+                  {tienePermiso(sesion, "ventas.devolucion") && v.lineas.some((l) => Number(l.cantidad) > Number(l.cantidad_devuelta ?? 0)) && (
+                    <Boton variante="secundario" onClick={() => setAccion("devolver")}><Undo2 className="size-4" /> Registrar devolución</Boton>
+                  )}
+                  {tienePermiso(sesion, "ventas.anular") && (
+                    <Boton variante="secundario" className="text-red-700" disabled={v.devoluciones.length > 0}
+                      title={v.devoluciones.length > 0 ? "Tiene devoluciones: registre una devolución por el saldo" : undefined}
+                      onClick={() => setAccion("anular")}><Ban className="size-4" /> Anular venta</Boton>
+                  )}
+                </div>
+              )}
+              {accion === "anular" && <AnularVenta venta={v} onCerrar={() => setAccion(null)} />}
+              {accion === "devolver" && <DevolverVenta venta={v} onCerrar={() => setAccion(null)} />}
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
                 <Dato e="Emisión" v={fechaHora(v.fecha_emision)} />
                 <Dato e="Día de negocio" v={fecha(v.fecha_negocio)} />

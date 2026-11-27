@@ -2,13 +2,13 @@
 
 Panel administrativo en **Next.js 16** (App Router, React 19, Tailwind 4) que consume la API REST del backend Go.
 
-| Pantalla | Qué muestra | Permiso |
-|---|---|---|
-| **Inicio** | Jornada abierta, ventas e ingresos del día, efectivo, productos, últimas ventas y "reponer pronto" | cada widget según su permiso |
-| **Ventas** | KPIs por rango de fechas, historial con filtros (fecha, comprobante, estado, búsqueda) y detalle: líneas con IGV/ICBPER, pagos con vuelto, devoluciones | `ventas.ver` |
-| **Caja** | Cajas con su turno abierto (cierre ciego para quien no supervisa), turnos con esperado/contado/diferencia, jornadas y movimientos | `turnos.ver` |
-| **Productos** | Catálogo con variantes, precio de la sucursal y stock | `productos.ver` |
-| **Inventario** | Stock por variante (costo promedio solo con `productos.ver_costos`) y lotes por vencer | `inventario.ver` |
+| Pantalla | Consulta | Acciones | Permisos |
+|---|---|---|---|
+| **Inicio** | Jornada abierta, ventas e ingresos del día, efectivo, productos, últimas ventas y "reponer pronto" | — | cada widget según su permiso |
+| **Ventas** | KPIs por rango, historial con filtros y detalle (IGV/ICBPER, pagos, devoluciones) | **Anular** (con reembolso al turno) y **devolver** por unidades con reembolso estimado | `ventas.ver`, `ventas.anular`, `ventas.devolucion` |
+| **Caja** | Cajas y turnos (cierre ciego), jornadas, movimientos | **Abrir/cerrar jornada**, **abrir turno**, **ingreso/egreso**, **cerrar turno con arqueo** (ciego o declarado, con resultado y diferencia), **anular movimiento**, **crear/editar cajas** | `turnos.ver`, `jornadas.*`, `turnos.*`, `caja.*`, `cajas.gestionar` |
+| **Productos** | Catálogo con variantes, precio y stock | **Crear** (precio, códigos, inventario inicial con lote), **editar** precios/costos/datos, activar/desactivar, **eliminar** | `productos.*` |
+| **Inventario** | Stock, lotes por vencer, ajustes, transferencias y compras | **Ajuste** (conteo, merma, vencimiento, consumo, manual), **transferir** y **recibir** (parcial), **registrar/anular compra** con lote | `inventario.*`, `compras.*` |
 
 Todo opera sobre la **sucursal activa** (selector de la barra superior): cambiarla recarga los datos.
 
@@ -39,12 +39,12 @@ Abrir <http://localhost:3000> e ingresar con la cuenta demo `admin@culturafit.te
 | Sesión | Tokens, perfil y sucursal activa en `localStorage` (`src/lib/sesion.ts`), leídos con `useSyncExternalStore` |
 | Datos | TanStack Query; las claves incluyen la sucursal activa; listados con cursor (`next_cursor`) y "Cargar más" |
 | Renderizado | Las páginas del panel son Client Components (los datos dependen del token del navegador). Con Cache Components activo, la validación de navegación instantánea queda en `manual-warning` |
+| Escrituras | Los ids que crea el panel son UUIDv7 (`src/lib/uuid.ts`), como pide el contrato; cada acción invalida las consultas afectadas y muestra un aviso; los errores de la API (Problem Details) se muestran dentro del formulario |
 | Formatos | Soles con `es-PE` y fechas en hora de Lima (`src/lib/formato.ts`) |
 
 Tras editar el contrato: `npm run api:tipos` y `npm run build`.
 
 ## Pendiente
 
-- Acciones de escritura: crear/editar productos, ajustes, transferencias, compras, cajas y anulación/devolución desde el panel (la API ya las tiene).
 - Clientes, Dashboard consolidado y reportes (esperan sus endpoints en la API).
 - Tokens en `localStorage`: aceptable para la intranet de la tienda; para exponerlo en internet conviene mover la sesión a cookies `httpOnly` con un BFF (route handlers de Next).

@@ -4,7 +4,8 @@ const ZONA = "America/Lima";
 export function soles(valor?: string | number | null) {
   if (valor === undefined || valor === null || valor === "") return "—";
   const n = typeof valor === "number" ? valor : Number(valor);
-  return "S/ " + n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const texto = "S/ " + Math.abs(n).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n < 0 ? "−" + texto : texto;
 }
 
 export function cantidad(valor?: string | null) {

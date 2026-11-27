@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ImageOff, Search } from "lucide-react";
+import { ImageOff, Plus, Search } from "lucide-react";
+import { EditarProducto, NuevoProducto } from "./acciones";
+import { tienePermiso } from "@/lib/sesion";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
@@ -12,6 +14,7 @@ import { InsigniaStock } from "../inventario/insignias";
 
 type EstadoStock = components["schemas"]["EstadoStock"];
 type Variante = components["schemas"]["Variante"];
+type Producto = components["schemas"]["Producto"];
 
 function Miniatura({ url }: { url?: string }) {
   const [rota, setRota] = useState(false);
@@ -24,7 +27,10 @@ function Miniatura({ url }: { url?: string }) {
 }
 
 export default function PaginaProductos() {
-  const { id, cabecera } = useSucursal();
+  const { id, cabecera, sesion } = useSucursal();
+  const puedeEditar = tienePermiso(sesion, "productos.editar");
+  const [nuevo, setNuevo] = useState(false);
+  const [editando, setEditando] = useState<Producto | null>(null);
   const [texto, setTexto] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [estado, setEstado] = useState<EstadoStock | "">("");
@@ -39,7 +45,8 @@ export default function PaginaProductos() {
 
   return (
     <>
-      <Encabezado titulo="Productos" descripcion="Catálogo con precios y stock de la sucursal activa" />
+      <Encabezado titulo="Productos" descripcion="Catálogo con precios y stock de la sucursal activa"
+        acciones={tienePermiso(sesion, "productos.crear") && <Boton onClick={() => setNuevo(true)}><Plus className="size-4" /> Nuevo producto</Boton>} />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi etiqueta="Total" valor={kpis.data?.total ?? "…"} detalle={kpis.data ? `${kpis.data.inactivos} inactivos` : undefined} />
         <Kpi etiqueta="Activos" valor={kpis.data?.activos ?? "…"} />
@@ -74,7 +81,7 @@ export default function PaginaProductos() {
                 {lista.filas.map((p) => {
                   const principal: Variante | undefined = p.variantes.find((v) => v.es_principal) ?? p.variantes[0];
                   return (
-                    <tr key={p.id} className={estiloTabla.fila}>
+                    <tr key={p.id} className={`${estiloTabla.fila} ${puedeEditar ? "cursor-pointer" : ""}`} onClick={() => puedeEditar && setEditando(p)}>
                       <td className={estiloTabla.td}>
                         <div className="flex items-center gap-3">
                           <Miniatura url={p.imagenes[0]?.url} />
@@ -106,6 +113,8 @@ export default function PaginaProductos() {
           </div>
         )}
       </Tarjeta>
+      {nuevo && <NuevoProducto onCerrar={() => setNuevo(false)} />}
+      {editando && <EditarProducto producto={editando} onCerrar={() => setEditando(null)} />}
     </>
   );
 }

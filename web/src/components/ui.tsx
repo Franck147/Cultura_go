@@ -110,7 +110,7 @@ export function Vacio({ texto }: { texto: string }) {
 }
 
 export const estiloTabla = {
-  contenedor: "-mx-5 -mb-5 overflow-x-auto",
+  contenedor: "relative -mx-5 -mb-5 overflow-x-auto",
   tabla: "w-full min-w-[640px] text-left text-sm",
   th: "border-b border-borde bg-fondo px-5 py-2.5 text-xs font-medium uppercase tracking-wide text-tenue",
   td: "whitespace-nowrap border-b border-borde px-5 py-3 align-middle",

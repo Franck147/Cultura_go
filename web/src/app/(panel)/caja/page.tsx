@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { EyeOff } from "lucide-react";
-import { api, ok } from "@/lib/api/cliente";
+import { ArrowDownUp, CalendarCheck, CalendarX, EyeOff, Lock, Pencil, Plus, Unlock } from "lucide-react";
+import { api, ok, ErrorApi } from "@/lib/api/cliente";
+import type { components } from "@/lib/api/esquema";
+import { AbrirJornada, AbrirTurno, AnularMovimiento, CerrarJornada, CerrarTurno, FormCaja, NuevoMovimiento } from "./acciones";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { duracion, fecha, fechaHora, soles } from "@/lib/formato";
@@ -16,10 +18,33 @@ const PESTANAS = [
 ] as const;
 
 type Pestana = (typeof PESTANAS)[number]["id"];
+type Caja = components["schemas"]["Caja"];
+type Turno = components["schemas"]["Turno"];
+type Movimiento = components["schemas"]["MovimientoCaja"];
+type Dialogo =
+  | { tipo: "abrir-jornada" } | { tipo: "cerrar-jornada" } | { tipo: "caja"; caja?: Caja }
+  | { tipo: "abrir-turno"; caja: Caja } | { tipo: "cerrar-turno"; turno: Turno } | { tipo: "movimiento"; turno: Turno }
+  | { tipo: "anular"; movimiento: Movimiento };
+
+const botonChico = "inline-flex items-center gap-1.5 rounded-md border border-borde px-2.5 py-1.5 text-xs font-medium hover:bg-fondo";
 
 export default function PaginaCaja() {
-  const { id, cabecera } = useSucursal();
+  const { id, cabecera, sesion } = useSucursal();
+  const puede = (p: string) => tienePermiso(sesion, p);
   const [pestana, setPestana] = useState<Pestana>("turnos");
+  const [dialogo, setDialogo] = useState<Dialogo | null>(null);
+  const cerrar = () => setDialogo(null);
+  const jornada = useQuery({
+    queryKey: ["jornada-actual", id],
+    queryFn: async () => {
+      try {
+        return await ok(api.GET("/jornadas/actual", { params: { header: cabecera } }));
+      } catch (e) {
+        if (e instanceof ErrorApi && e.status === 404) return null;
+        throw e;
+      }
+    },
+  });
   const kpis = useQuery({
     queryKey: ["cajas-kpis", id],
     queryFn: () => ok(api.GET("/cajas/kpis", { params: { header: cabecera } })),
@@ -27,7 +52,16 @@ export default function PaginaCaja() {
 
   return (
     <>
-      <Encabezado titulo="Caja" descripcion="Cajas registradoras, jornadas, turnos con arqueo y movimientos de efectivo" />
+      <Encabezado titulo="Caja" descripcion="Cajas registradoras, jornadas, turnos con arqueo y movimientos de efectivo" acciones={<>
+        {puede("cajas.gestionar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "caja" })}><Plus className="size-4" /> Nueva caja</Boton>}
+        {jornada.data === null && puede("jornadas.abrir") && <Boton onClick={() => setDialogo({ tipo: "abrir-jornada" })}><CalendarCheck className="size-4" /> Abrir jornada</Boton>}
+        {jornada.data && puede("jornadas.cerrar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "cerrar-jornada" })}><CalendarX className="size-4" /> Cerrar jornada</Boton>}
+      </>} />
+      {jornada.data !== undefined && (
+        <p className={`mb-4 rounded-lg px-4 py-2.5 text-sm ${jornada.data ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}>
+          {jornada.data ? <>Jornada del {fecha(jornada.data.fecha_operacion)} abierta por {jornada.data.abierta_por.nombre} desde {fechaHora(jornada.data.abierta_en)}.</> : "No hay jornada abierta: ábrela para poder abrir turnos y vender."}
+        </p>
+      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi etiqueta="Cajas activas" valor={kpis.data?.cajas_totales ?? "…"} />
         <Kpi etiqueta="Aperturas de hoy" valor={kpis.data?.aperturas_hoy ?? "…"} />
@@ -44,9 +78,17 @@ export default function PaginaCaja() {
         ))}
       </div>
 
-      {pestana === "turnos" && <CajasYTurnos />}
+      {pestana === "turnos" && <CajasYTurnos onDialogo={setDialogo} />}
       {pestana === "jornadas" && <Jornadas />}
-      {pestana === "movimientos" && <Movimientos />}
+      {pestana === "movimientos" && <Movimientos onAnular={(movimiento) => setDialogo({ tipo: "anular", movimiento })} />}
+
+      {dialogo?.tipo === "abrir-jornada" && <AbrirJornada onCerrar={cerrar} />}
+      {dialogo?.tipo === "cerrar-jornada" && jornada.data && <CerrarJornada jornada={jornada.data} onCerrar={cerrar} />}
+      {dialogo?.tipo === "caja" && <FormCaja caja={dialogo.caja} onCerrar={cerrar} />}
+      {dialogo?.tipo === "abrir-turno" && <AbrirTurno caja={dialogo.caja} onCerrar={cerrar} />}
+      {dialogo?.tipo === "cerrar-turno" && <CerrarTurno turno={dialogo.turno} onCerrar={cerrar} />}
+      {dialogo?.tipo === "movimiento" && <NuevoMovimiento turno={dialogo.turno} onCerrar={cerrar} />}
+      {dialogo?.tipo === "anular" && <AnularMovimiento movimiento={dialogo.movimiento} onCerrar={cerrar} />}
     </>
   );
 }
@@ -57,7 +99,7 @@ function Diferencia({ valor }: { valor?: string }) {
   return <span className={`tabular-nums font-medium ${n < 0 ? "text-red-700" : n > 0 ? "text-amber-700" : "text-emerald-700"}`}>{n > 0 ? "+" : ""}{soles(valor)}</span>;
 }
 
-function CajasYTurnos() {
+function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
   const { id, cabecera, sesion } = useSucursal();
   const [estado, setEstado] = useState<"" | "ABIERTO" | "CERRADO">("");
   const cajas = useQuery({
@@ -68,6 +110,7 @@ function CajasYTurnos() {
     ok(api.GET("/turnos", { params: { header: cabecera, query: { estado: estado || undefined, limit: 20, cursor } } })),
   );
   const supervisa = tienePermiso(sesion, "jornadas.cerrar");
+  const puede = (p: string) => tienePermiso(sesion, p);
 
   return (
     <div className="space-y-6">
@@ -92,6 +135,12 @@ function CajasYTurnos() {
                 </div>
               </dl>
             )}
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-borde pt-3">
+              {c.activo && !c.turno_abierto && puede("turnos.abrir") && <button className={botonChico} onClick={() => onDialogo({ tipo: "abrir-turno", caja: c })}><Unlock className="size-3.5" /> Abrir turno</button>}
+              {c.turno_abierto && puede("caja.ingreso") && <button className={botonChico} onClick={() => onDialogo({ tipo: "movimiento", turno: c.turno_abierto! })}><ArrowDownUp className="size-3.5" /> Ingreso / egreso</button>}
+              {c.turno_abierto && puede("turnos.cerrar") && <button className={botonChico} onClick={() => onDialogo({ tipo: "cerrar-turno", turno: c.turno_abierto! })}><Lock className="size-3.5" /> Cerrar turno</button>}
+              {puede("cajas.gestionar") && <button className={`${botonChico} ml-auto`} onClick={() => onDialogo({ tipo: "caja", caja: c })} aria-label={`Editar ${c.nombre}`}><Pencil className="size-3.5" /></button>}
+            </div>
           </div>
         ))}
       </div>
@@ -168,8 +217,9 @@ function Jornadas() {
   );
 }
 
-function Movimientos() {
-  const { id, cabecera } = useSucursal();
+function Movimientos({ onAnular }: { onAnular: (m: Movimiento) => void }) {
+  const { id, cabecera, sesion } = useSucursal();
+  const puedeAnular = tienePermiso(sesion, "caja.anular_movimiento");
   const [tipo, setTipo] = useState<"" | "INGRESO" | "EGRESO">("");
   const movs = usePaginado(["movimientos", id, tipo], (cursor) =>
     ok(api.GET("/movimientos-caja", { params: { header: cabecera, query: { tipo: tipo || undefined, limit: 25, cursor } } })),
@@ -185,7 +235,7 @@ function Movimientos() {
           <table className={estiloTabla.tabla}>
             <thead><tr>
               <th className={estiloTabla.th}>Fecha</th><th className={estiloTabla.th}>Concepto</th><th className={estiloTabla.th}>Detalle</th><th className={estiloTabla.th}>Método</th>
-              <th className={estiloTabla.th}>Usuario</th><th className={`${estiloTabla.th} text-right`}>Monto</th><th className={estiloTabla.th}>Estado</th>
+              <th className={estiloTabla.th}>Usuario</th><th className={`${estiloTabla.th} text-right`}>Monto</th><th className={estiloTabla.th}>Estado</th>{puedeAnular && <th className={estiloTabla.th}><span className="sr-only">Acciones</span></th>}
             </tr></thead>
             <tbody>
               {movs.filas.map((m) => (
@@ -196,7 +246,8 @@ function Movimientos() {
                   <td className={estiloTabla.td}>{m.metodo_pago.nombre}</td>
                   <td className={estiloTabla.td}>{m.usuario.nombre}</td>
                   <td className={`${estiloTabla.td} text-right tabular-nums font-medium ${m.tipo === "EGRESO" ? "text-red-700" : "text-emerald-700"}`}>{m.tipo === "EGRESO" ? "− " : "+ "}{soles(m.monto)}</td>
-                  <td className={estiloTabla.td}>{m.estado === "ANULADO" ? <Insignia tono="rojo">Anulado</Insignia> : <Insignia tono="verde">Registrado</Insignia>}</td>
+                  <td className={estiloTabla.td} title={m.motivo_anulacion ?? undefined}>{m.estado === "ANULADO" ? <Insignia tono="rojo">Anulado</Insignia> : <Insignia tono="verde">Registrado</Insignia>}</td>
+                  {puedeAnular && <td className={estiloTabla.td}>{m.estado === "REGISTRADO" && !m.concepto.nombre.startsWith("Devolución") && <button className="text-xs font-medium text-red-700 hover:underline" onClick={() => onAnular(m)}>Anular</button>}</td>}
                 </tr>
               ))}
             </tbody>

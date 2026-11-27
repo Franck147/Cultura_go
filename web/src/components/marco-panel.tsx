@@ -8,6 +8,7 @@ import { Boxes, Dumbbell, LayoutDashboard, LogOut, Menu, Package, Receipt, Store
 import { api } from "@/lib/api/cliente";
 import { cambiarSucursal, cerrarSesionLocal, tienePermiso, useSesion } from "@/lib/sesion";
 import { Cargando } from "@/components/ui";
+import { Avisos } from "@/components/formulario";
 
 const MENU = [
   { href: "/inicio", etiqueta: "Inicio", icono: LayoutDashboard, permiso: null },
@@ -106,6 +107,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
         </header>
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
       </div>
+      <Avisos />
     </div>
   );
 }
