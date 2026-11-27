@@ -11,10 +11,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	authapp "culturafit/backend/internal/application/auth"
+	cajaapp "culturafit/backend/internal/application/caja"
 	catalogoapp "culturafit/backend/internal/application/catalogo"
 	"culturafit/backend/internal/application/contexto"
 	inventarioapp "culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
+	ventasapp "culturafit/backend/internal/application/ventas"
 	"culturafit/backend/internal/infrastructure/config"
 	"culturafit/backend/internal/infrastructure/postgres"
 	"culturafit/backend/internal/infrastructure/security"
@@ -59,8 +61,13 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	catalogoRepo := postgres.NuevoCatalogoRepo(p)
 	productos := postgres.NuevoProductoRepo(p)
 	inventarioRepo := postgres.NuevoInventarioRepo(p)
+	cajaRepo := postgres.NuevoCajaRepo(p)
+	caja := cajaapp.NuevoServicio(cajaapp.Dependencias{Tx: tx, Caja: cajaRepo, Contexto: consultas})
 
 	return httpapi.NuevoRouter(httpapi.Dependencias{
+		Caja: caja,
+		Ventas: ventasapp.NuevoServicio(ventasapp.Dependencias{
+			Tx: tx, Ventas: postgres.NuevoVentasRepo(p), Caja: caja, CajaRepo: cajaRepo, Contexto: consultas}),
 		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{
 			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas}),
 		Inventario: inventarioapp.NuevoServicio(inventarioapp.Dependencias{

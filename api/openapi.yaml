@@ -1703,6 +1703,8 @@ paths:
       tags: [Caja]
       operationId: actualizarCaja
       x-permiso: cajas.gestionar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       requestBody:
         required: true
         content:
@@ -1781,6 +1783,8 @@ paths:
       tags: [Caja]
       operationId: cerrarJornada
       x-permiso: jornadas.cerrar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       requestBody:
         content:
           application/json:
@@ -1865,6 +1869,9 @@ paths:
       tags: [Caja]
       operationId: resumenTurno
       summary: Esperado por método de pago (inicial + cobros + ingresos − egresos)
+      description: |
+        Cierre ciego: con el turno abierto solo lo consulta quien supervisa la caja (permiso `jornadas.cerrar`);
+        el cajero ve el esperado y la diferencia al cerrar.
       x-permiso: turnos.cerrar
       responses:
         default: { $ref: '#/components/responses/Error' }
@@ -1880,7 +1887,10 @@ paths:
     post:
       tags: [Caja]
       operationId: cerrarTurno
+      summary: Arqueo y cierre del turno (lo cierra quien lo abrió o un supervisor)
       x-permiso: turnos.cerrar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       requestBody:
         required: true
         content:
@@ -1952,6 +1962,8 @@ paths:
       tags: [Caja]
       operationId: anularMovimientoCaja
       x-permiso: caja.anular_movimiento
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       requestBody:
         required: true
         content:
@@ -3700,6 +3712,7 @@ components:
         descripcion: { type: string, nullable: true }
         documento_ref: { type: string, nullable: true }
         estado: { type: string, enum: [REGISTRADO, ANULADO] }
+        motivo_anulacion: { type: string, nullable: true }
         usuario: { $ref: '#/components/schemas/Referencia' }
         fecha: { $ref: '#/components/schemas/FechaHora' }
     MovimientoCajaCrear:

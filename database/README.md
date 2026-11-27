@@ -4,7 +4,7 @@ ERP + POS omnicanal multi-sucursal para suplementos deportivos. Esquema para **P
 
 ```
 database/
-├── migrations/          14 archivos, aplicar en orden (o con `go run ./cmd/migrate` desde backend/)
+├── migrations/          15 archivos, aplicar en orden (o con `go run ./cmd/migrate` desde backend/)
 │   ├── 001_base.sql                    extensiones, uuid_v7(), validación DNI/RUC, triggers genéricos
 │   ├── 002_plataforma.sql              catálogos SUNAT, ubigeo, planes, permisos, usuarios
 │   ├── 003_empresa.sql                 empresas, ajustes, sucursales, RBAC, cajas, dispositivos, impresoras, métodos de pago, series
@@ -18,7 +18,8 @@ database/
 │   ├── 011_sync_auditoria.sql          sincronización offline, auditoría, triggers transversales
 │   ├── 012_operaciones.sql             provisionamiento y funciones transaccionales
 │   ├── 013_vistas.sql                  vistas de dashboard y reportes
-│   └── 014_sesiones_rotacion.sql       refresh token anterior para reintentos del POS (Fase 3)
+│   ├── 014_sesiones_rotacion.sql       refresh token anterior para reintentos del POS (Fase 3)
+│   └── 015_caja_anulacion_motivo.sql   motivo al anular movimientos de caja (Fase 3)
 ├── seeds/
 │   ├── 001_catalogos.sql               catálogos SUNAT, permisos y matriz de 5 roles (producción)
 │   └── 002_demo_cultura_fit.sql        empresa demo, 3 sucursales, catálogo y stock (solo desarrollo)

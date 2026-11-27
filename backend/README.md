@@ -9,9 +9,10 @@ API REST del ERP/POS en Go con Clean Architecture.
 | **Contexto** (empresa, sucursales, métodos de pago, series, dispositivos POS) | ✔ Fase 3 |
 | **Catálogo** (categorías, marcas, atributos, SKUs, proveedores, productos con variantes/combos/precios por sucursal, escaneo de códigos) | ✔ Fase 3 |
 | **Inventario/Kardex** (stock, mínimos, Kardex, lotes por vencer, reposición, ajustes, transferencias) y **Compras** | ✔ Fase 3 |
-| Ventas/Caja, Clientes, Dashboard, Sync | Fase 3 · pendiente: responden `501 NO_IMPLEMENTADO` |
+| **Ventas/POS** (registrar online/offline, historial, KPIs, abonos, anulación, devoluciones) y **Caja** (cajas, jornadas, turnos con cierre ciego, movimientos, conceptos) | ✔ Fase 3 |
+| Clientes, Dashboard, Sync | Fase 3 · pendiente: responden `501 NO_IMPLEMENTADO` |
 
-67 de las 104 operaciones del contrato están implementadas. La subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2) responde 501 hasta integrar R2; las imágenes por URL externa ya funcionan.
+91 de las 104 operaciones del contrato están implementadas. Responden 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan) y, en Ventas, `descargarArchivoVenta` (PDF/XML/CDR), `enviarVentaWhatsapp` y `reintentarComprobante` (SUNAT vía APIsPERU).
 
 | Pieza | Elección | Motivo |
 |---|---|---|
@@ -107,6 +108,27 @@ En desarrollo, sin `JWT_SECRET` se usa un secreto aleatorio (las sesiones no sob
 | Ajustes, transferencias y compras aceptan `id` del cliente (idempotentes) | servicios |
 | Listados alfabéticos con cursor compuesto (clave normalizada + id): estables aunque se inserten productos entre páginas | `postgres/comun.go` |
 
+## Ventas y caja
+
+| Regla | Dónde |
+|---|---|
+| `POST /ventas` en **una transacción**: arma las líneas desde el catálogo (descripción, afectación, ICBPER, precio de lista o el de la sucursal), recalcula impuestos, resuelve cliente, turno, serie y número, inserta en `BORRADOR` (ventas + venta_detalles + venta_pagos) y confirma con `fn_confirmar_venta` (stock FEFO, factura → RUC, boleta > S/ 700 → documento, crédito → cliente) | `application/ventas.Registrar` |
+| Calculadora de impuestos pura: precios con IGV; por línea valor unitario y de venta, IGV e ICBPER (`cantidad × icbper_monto`); en cabecera gravadas/exoneradas/inafectas con el descuento global prorrateado (el último grupo absorbe el redondeo). Tasas de `empresa_configuracion`. Si no coincide con `total_esperado` → `422 TOTAL_NO_CUADRA` | `domain/ventas/impuestos.go` |
+| Idempotencia por `id` del POS: reenviar devuelve `200` con la venta existente (también en carrera: el `23505` de la llave primaria se resuelve releyendo). Igual en jornadas, turnos, movimientos, devoluciones y abonos (por `id` del pago) | servicios |
+| Numeración: online, la serie indicada o la de la caja del turno con `fn_siguiente_correlativo`; offline, `serie_id` + `numero` + `fecha_emision` obligatorios (la base acepta stock negativo y adelanta el correlativo). Un número offline repetido → `409 DUPLICADO`. `fecha_negocio` sale de `fecha_emision` en hora de Lima | `application/ventas.numerar` |
+| Turno de la operación: el indicado (de la sucursal y abierto, salvo offline) o el turno abierto de la caja del dispositivo (o de la única caja activa de la sucursal). Con `requiere_caja_abierta` y sin turno → `422 CAJA_CERRADA` | `application/caja.TurnoOperativo` |
+| Precio distinto al de lista o producto libre exigen `ventas.precio_libre`; descuentos (de línea o global), `ventas.descuento`; saldo pendiente, `ventas.credito` y cliente registrado; origen FACTURADOR, `facturador.emitir`. Online, Yape/Plin/tarjeta exigen referencia; el vuelto solo en efectivo; los pagos no exceden el total | `application/ventas`, `domain/ventas.AplicarPagos` |
+| Cliente: `cliente_id` o datos del adquiriente; con `guardar` (por defecto) y documento se crea o actualiza en el CRM. `vendedor_id` es el usuario de un empleado activo | `resolverCliente` |
+| Anulación total con `fn_anular_venta`: reingresa a los mismos lotes y costo y, si `reembolsar`, registra el egreso por método en el turno abierto. Ya anulada → `409 CF005`; con devoluciones → `422 CF004`. La NC o baja SUNAT llega con la integración | `application/ventas.Anular` |
+| Devolución parcial, total o rebaja (`DESCUENTO`, sin reintegrar stock): líneas de la venta sin exceder lo pendiente; monto proporcional (con el descuento global prorrateado) si no se indica; reembolso ≤ devolución y ≤ lo cobrado; egreso `DEVOLUCION_CLIENTE` en el turno y `fn_aplicar_inventario_devolucion` | `domain/ventas.PrepararDevolucion` |
+| Una jornada abierta por sucursal y un turno abierto por caja (índices únicos parciales y verificación previa con mensaje claro → `409 DUPLICADO`). El turno exige jornada abierta y caja activa de la sucursal | `application/caja` |
+| **Cierre ciego**: con el turno abierto solo quien supervisa la caja (`jornadas.cerrar`) ve `monto_esperado` y `/turnos/{id}/resumen` (el cajero recibe `403`). Al cerrar (`fn_cerrar_turno`) se devuelven esperado, contado, diferencia y arqueo por método; el efectivo es obligatorio y los métodos digitales omitidos se dan por conciliados. Cierra quien lo abrió o un supervisor | `domain/caja.Turno.ParaVer`, `ValidarDeclarado` |
+| Movimientos: concepto del mismo tipo; un egreso exige `caja.egreso` y, en efectivo, no supera el efectivo esperado del turno. Solo se anulan movimientos manuales de un turno abierto (los reembolsos se revierten con su documento) y con motivo (migración 015) | `domain/caja.Movimiento` |
+| Toda mutación opera sobre la sucursal activa (`X-Sucursal-Id`); el contrato la declara ahora también en `actualizarCaja`, `cerrarJornada`, `cerrarTurno` y `anularMovimientoCaja` → `403 SUCURSAL_NO_PERMITIDA` | `caja.EnSucursal` |
+| KPIs de cajas: efectivo = cobros en efectivo de ventas completadas + ingresos − egresos en efectivo, del día y del mes de negocio | `postgres.CajaRepo.Kpis` |
+
+Todavía no se emite el comprobante electrónico: `comprobantes_electronicos.payload` debe guardar exactamente lo enviado a APIsPERU, así que se crea con esa integración. Ventas y devoluciones ya exponen `comprobante` cuando exista.
+
 ## Contrato REST
 
 [`../api/openapi.yaml`](../api/openapi.yaml): 104 operaciones en 12 grupos (Sistema, Auth, RBAC, Contexto, Catálogo, Inventario, Compras, Ventas, Clientes, Caja, Dashboard, Sync).
@@ -153,9 +175,12 @@ La primera vez, `internal/e2e` descarga los binarios de PostgreSQL 17 (~30 MB, q
 | Prueba | Verifica |
 |---|---|
 | `internal/e2e` · Auth/RBAC (10 escenarios) | Contra PostgreSQL 17 real, con migraciones y seeds, y **cada respuesta validada contra el contrato**: login y perfil; bloqueo tras 5 fallos (429); rotación de refresh con reintento; logout que invalida el access token al instante; cajero limitado a su sucursal (403) y sin permisos de administración; registro de dispositivo con caja y series; cambio de cajero por PIN; roles y empleados (permisos desconocidos, duplicados, ADMINISTRADOR protegido, desactivación con efecto inmediato, autor en la auditoría); cambio de contraseña que cierra las otras sesiones; cambio de empresa con aislamiento entre empresas |
+| `internal/e2e` · Caja y ventas (2 escenarios) | **Caja:** cajas (permiso, duplicado, sucursal ajena, edición parcial); jornada única e idempotente; turno que exige jornada, caja de la sucursal y uno por caja; cierre ciego (el cajero no ve esperado ni resumen hasta cerrar; el supervisor sí); ingresos/egresos con concepto del tipo, tope de efectivo, filtros y paginación; anulación con motivo; cierre con diferencia −5.00 y arqueo; `CAJA_CERRADA` tras cerrar; consolidación de jornada y KPIs. **Ventas:** `CAJA_CERRADA` sin turno; IGV/ICBPER/exonerado (169.66 + 30.54 + 2.00 + 1.00) con vuelto; `TOTAL_NO_CUADRA`; FEFO por lote; reenvío idempotente sin doble descuento; permisos de precio libre y descuento; boleta con descuentos, producto libre y vendedor; boleta > S/ 700, factura sin RUC, stock insuficiente, referencia Yape, sobrepago; factura con cliente guardado y pago mixto; crédito con abono idempotente; venta offline con numeración local, continuidad de la serie y número repetido; filtros (incluido `cliente_id`), búsqueda y paginación; anulación con reembolso; devolución parcial idempotente; KPIs con rango; arqueo final en 0.00; jornada con 6 ventas; stock final e invariante del Kardex |
 | `internal/e2e` · Catálogo e inventario (5 escenarios) | Maestros (duplicados sin distinguir tildes, edición parcial, valores en uso no se borran, RUC inválido); producto con lote, precio por sucursal, margen e inventario inicial; escaneo por código de barras y código interno (pote 5 lb = 592 / 74 = 8); SKU compartido pote/servicio (2 potes = 120 servicios, costo base 0.9); combo con disponibilidad = mínimo de componentes; cajero sin costos; paginación sin repetidos que cuadra con los KPIs; edición con variante nueva y bloqueo de cambio de factor; conteo físico, idempotencia, merma, stock insuficiente; transferencia con recepción parcial y sucursal equivocada (403); Kardex con documento de origen y sin valorización para el cajero; lotes por vencer; compra con IGV, duplicado, borrador registrado en otra sucursal (403) y anulación; invariante stock = suma del Kardex al final |
 | `security_test.go` | JWT ida y vuelta, firma ajena, expiración, `alg=none`, refresh opaco, bcrypt, limitador |
 | `domain/auth` | Reglas de roles (ADMINISTRADOR protegido, permisos desconocidos) y de sucursales permitidas |
+| `domain/ventas` | Calculadora de IGV/ICBPER (gravado, exonerado, inafecto, descuento de línea y global prorrateado, cantidades fraccionarias, invariantes de cuadre), `TOTAL_NO_CUADRA`, pagos mixtos, crédito y sobrepago; devoluciones (prorrateo, total que cierra exacto, lo ya devuelto, reembolso, rebajas) |
+| `domain/caja` | Cierre ciego, declarado (efectivo obligatorio, métodos sin movimientos), movimientos válidos y anulables |
 | `domain/catalogo`, `domain/inventario` | Código SKU normalizado, reglas de producto/combos/variantes, margen, cálculo de compras con y sin IGV, coherencia de ajustes |
 | `TestContratoEsValido` | `openapi.yaml` es OpenAPI 3.0 válido |
 | `TestCodigoGeneradoAlDia` | `openapi.gen.go` corresponde al contrato actual |
@@ -172,8 +197,7 @@ Patrón a seguir (el de Auth/RBAC): puertos en `domain/<módulo>`, servicio en `
 
 | Módulo | Implementar | Ubicación |
 |---|---|---|
-| Ventas | calculadora de IGV (dominio puro), repo que inserta BORRADOR y llama `fn_confirmar_venta`, anulación, devoluciones | `domain/ventas/impuestos.go`, `infrastructure/postgres/ventas_repo.go` |
-| Caja | jornadas, turnos, `fn_resumen_turno`, `fn_cerrar_turno`, movimientos | `infrastructure/postgres/caja_repo.go` |
+| Comprobantes SUNAT | emitir boleta/factura al confirmar y NC/baja al anular o devolver (cola en `comprobantes_electronicos`), PDF ticket/A4 y WhatsApp; habilita `descargarArchivoVenta`, `enviarVentaWhatsapp` y `reintentarComprobante` | `infrastructure/apisperu`, `application/ventas` |
 | Clientes | CRUD con métricas (`v_clientes_metricas`) y consulta DNI/RUC con caché `consultas_documentos` | `infrastructure/postgres/clientes_repo.go`, `infrastructure/reniec` |
 | Dashboard | agregar las vistas de ventas, cobros, reposición y jornada | `application/dashboard` |
 | Sync | pull con ventana segura y push idempotente reutilizando los casos de uso | `application/sincronizacion/servicio.go` |

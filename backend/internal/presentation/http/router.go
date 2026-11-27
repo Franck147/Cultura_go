@@ -8,10 +8,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	authapp "culturafit/backend/internal/application/auth"
+	cajaapp "culturafit/backend/internal/application/caja"
 	"culturafit/backend/internal/application/catalogo"
 	"culturafit/backend/internal/application/contexto"
 	"culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
+	ventasapp "culturafit/backend/internal/application/ventas"
 	"culturafit/backend/internal/presentation/http/handlers"
 	"culturafit/backend/internal/presentation/http/middleware"
 	"culturafit/backend/internal/presentation/http/openapi"
@@ -37,6 +39,8 @@ type Dependencias struct {
 	Contexto   *contexto.Servicio
 	Catalogo   *catalogo.Servicio
 	Inventario *inventario.Servicio
+	Ventas     *ventasapp.Servicio
+	Caja       *cajaapp.Servicio
 }
 
 func NuevoRouter(d Dependencias) (*gin.Engine, error) {
@@ -162,6 +166,40 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.GET("/compras/:id", k.Obtener)
 		api.POST("/compras/:id/registrar", k.Registrar)
 		api.POST("/compras/:id/anular", k.Anular)
+	}
+
+	// descargarArchivoVenta, enviarVentaWhatsapp y reintentarComprobante quedan
+	// sin ruta (501) hasta integrar SUNAT (APIsPERU), PDF y WhatsApp.
+	if d.Ventas != nil {
+		h := handlers.Ventas{Svc: d.Ventas}
+		api.GET("/ventas", h.Listar)
+		api.POST("/ventas", h.Crear)
+		api.GET("/ventas/resumen", h.Resumen)
+		api.GET("/ventas/:id", h.Obtener)
+		api.POST("/ventas/:id/pagos", h.Abonar)
+		api.POST("/ventas/:id/anular", h.Anular)
+		api.POST("/ventas/:id/devoluciones", h.Devolver)
+	}
+
+	if d.Caja != nil {
+		h := handlers.Caja{Svc: d.Caja}
+		api.GET("/cajas", h.Cajas)
+		api.POST("/cajas", h.CrearCaja)
+		api.GET("/cajas/kpis", h.Kpis)
+		api.PATCH("/cajas/:id", h.ActualizarCaja)
+		api.GET("/jornadas", h.Jornadas)
+		api.POST("/jornadas", h.AbrirJornada)
+		api.GET("/jornadas/actual", h.JornadaActual)
+		api.POST("/jornadas/:id/cerrar", h.CerrarJornada)
+		api.GET("/turnos", h.Turnos)
+		api.POST("/turnos", h.AbrirTurno)
+		api.GET("/turnos/:id", h.Turno)
+		api.GET("/turnos/:id/resumen", h.ResumenTurno)
+		api.POST("/turnos/:id/cerrar", h.CerrarTurno)
+		api.GET("/movimientos-caja", h.Movimientos)
+		api.POST("/movimientos-caja", h.CrearMovimiento)
+		api.POST("/movimientos-caja/:id/anular", h.AnularMovimiento)
+		api.GET("/conceptos-caja", h.Conceptos)
 	}
 
 	return r, nil

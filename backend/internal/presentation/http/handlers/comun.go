@@ -63,6 +63,19 @@ func lista[T any](s []T) []T {
 	return s
 }
 
+// nuevo y agregar permiten llenar los structs anónimos que genera oapi-codegen
+// para objetos en línea del contrato (p. ej. Venta.cliente, Devolucion.lineas).
+func nuevo[T any](p **T) *T {
+	*p = new(T)
+	return *p
+}
+
+func agregar[T any](s *[]T) *T {
+	var cero T
+	*s = append(*s, cero)
+	return &(*s)[len(*s)-1]
+}
+
 func mapear[A, B any](xs []A, f func(A) B) []B {
 	r := make([]B, len(xs))
 	for i, x := range xs {

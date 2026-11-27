@@ -11,3 +11,5 @@ var Cero = decimal.Zero
 func RedondearMoneda(d Decimal) Decimal { return d.Round(2) }
 
 func DecimalDe(s string) (Decimal, error) { return decimal.NewFromString(s) }
+
+func DecimalEntero(n int) Decimal { return decimal.NewFromInt(int64(n)) }

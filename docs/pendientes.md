@@ -4,23 +4,22 @@ Estado al 26/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0�
 
 | Fase | Estado |
 |---|---|
-| 1 · Esquema PostgreSQL | ✔ Completa (14 migraciones, 70 tablas, Kardex, funciones transaccionales, pruebas) |
+| 1 · Esquema PostgreSQL | ✔ Completa (15 migraciones, 70 tablas, Kardex, funciones transaccionales, pruebas) |
 | 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 104 operaciones; `docs/sync-offline.md`) |
-| 3 · Backend Go | ◐ **67 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex y compras |
+| 3 · Backend Go | ◐ **91 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras y Ventas/Caja |
 | 4 · App Flutter (POS) | ✘ No iniciada |
 | Panel web administrativo | ✘ No iniciado |
 | Despliegue (VPS + Dokploy) | ✘ No iniciado |
 
 ---
 
-## 1. Backend · operaciones del contrato pendientes (37)
+## 1. Backend · operaciones del contrato pendientes (13)
 
 Hoy responden `501 NO_IMPLEMENTADO`.
 
 | Módulo | Operaciones | Notas |
 |---|---|---|
-| **Ventas / POS** (10) | crear venta, listar, resumen (KPIs), obtener, abono a crédito, anular, devolución, descargar PDF/XML/CDR, enviar por WhatsApp, reintentar SUNAT | Falta la calculadora de IGV/ICBPER (dominio), la numeración por serie, la idempotencia por `id` del POS y el flujo `BORRADOR → fn_confirmar_venta`. La base ya hace el descuento de stock FEFO, la anulación y las devoluciones |
-| **Caja** (17) | cajas (listar, crear, editar, KPIs), jornadas (listar, actual, abrir, cerrar), turnos (listar, abrir, obtener, resumen, cerrar), movimientos (listar, crear, anular), conceptos | La base ya tiene `fn_resumen_turno`, `fn_cerrar_turno` y `fn_cerrar_jornada` |
+| **Ventas** (3) | descargar PDF/XML/CDR, enviar por WhatsApp, reintentar SUNAT | Dependen de la integración SUNAT (APIsPERU), del PDF y de WhatsApp (§2). El resto de Ventas y toda Caja ya están implementados |
 | **Clientes** (6) | listar, crear, obtener, editar, KPIs, consulta DNI/RUC | La consulta necesita un proveedor externo (ver §2) |
 | **Dashboard** (1) | widgets de Inicio | Las vistas de la base ya existen (`v_ventas_diarias`, `v_cobros_por_metodo`, `v_reponer_pronto`…) |
 | **Sync offline** (3) | estado, pull, push | Protocolo definido en `docs/sync-offline.md` |
@@ -85,9 +84,11 @@ No iniciado. Falta decidir si será Next.js separado o servido por la API de Go.
 
 - Los mensajes de validación del contrato salen en inglés (kin-openapi).
 - El limitador de intentos de login vive en memoria: sirve con una sola instancia de la API.
-- `application/{ventas,caja,sincronizacion}/casos.go` son interfaces de la Fase 2 que se reemplazarán al implementar esos módulos.
+- `application/sincronizacion/casos.go` es la interfaz de la Fase 2 que se reemplazará al implementar Sync.
+- Ventas/Caja: no se emite aún el comprobante electrónico al confirmar, anular o devolver (llega con APIsPERU); una devolución de una venta al crédito no reduce su saldo pendiente; la exportación (catálogo 07 `40`) se acumula en `op_inafectas` porque la base no tiene columna propia.
+- Ventas/Caja: no hay prueba de concurrencia sobre la API (dos POS con el mismo `id` a la vez); la idempotencia en carrera se resuelve releyendo tras el `23505`, pero no está ejercitada.
 - Faltan pruebas de carga y de concurrencia sobre la API (la de la base ya existe).
 
 ## Orden sugerido
 
-1. Ventas/Caja (cierra el ciclo del POS) → 2. Clientes y Dashboard → 3. Sync → 4. Despliegue y CI → 5. SUNAT (APIsPERU) y PDF → 6. App Flutter → 7. Configuración y reportes → 8. Panel web.
+1. ~~Ventas/Caja~~ ✔ → 2. Clientes y Dashboard → 3. Sync → 4. Despliegue y CI → 5. SUNAT (APIsPERU) y PDF → 6. App Flutter → 7. Configuración y reportes → 8. Panel web.
