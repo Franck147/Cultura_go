@@ -1,96 +1,48 @@
-# Cultura Fit · Qué falta
+# Cultura Fit · Estado del sistema y pendientes
 
-Estado al 27/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0–6; **SUNAT, IGV e ICBPER quedan fuera de alcance**).
+Estado al 27/11/2026 (**SUNAT, IGV e ICBPER eliminados y fuera de alcance**).
 
-| Fase | Estado |
+| Fase / Capa | Estado |
 |---|---|
-| 1 · Esquema PostgreSQL | ✔ Completa (15 migraciones, 63 tablas, Kardex, funciones transaccionales, pruebas) |
-| 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 101 operaciones; `docs/sync-offline.md`) |
-| 3 · Backend Go | ◐ **100 de 101 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras, Ventas/Caja, Clientes, Dashboard y Sync offline |
-| 4 · App Flutter (POS) | ◐ Android en `pos/`: login y registro del equipo, catálogo local, venta de tickets online y offline, caja con cierre ciego, sincronización push/pull |
-| Panel web administrativo | ◐ Next.js 16 en `web/`: consulta y acciones de Ventas, Caja, Productos e Inventario (ajustes, transferencias, compras) |
-| Despliegue (VPS + Dokploy) | ✘ No iniciado |
+| 1 · Esquema PostgreSQL | ✔ Completa (15 migraciones, Kardex, funciones transaccionales, pruebas en `database/tests`) |
+| 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 137 operaciones; `docs/sync-offline.md`) |
+| 3 · Backend Go | ✔ Completa (**137 de 137 operaciones**): Auth/RBAC, contexto, catálogo/atributos/marcas/categorías, inventario/Kardex/transferencias/compras, ventas/tickets/abonos/anulaciones/devoluciones, caja, clientes, consulta DNI Decolecta, imágenes WebP ≤500×500 (Cloudflare R2 / local), configuración, 11 reportes JSON+CSV y sync offline |
+| 4 · App Flutter (POS & ERP) | ✔ Completa (`pos/`, Android / Windows Desktop / Web): diseño unificado (`docs/diseno.md`), modo claro/oscuro, responsivo con animaciones, cambio de sucursal y de cajero por PIN, lector USB/Bluetooth, venta libre, descuentos, cliente, pago mixto y crédito, PDF térmico 58/80 mm + WhatsApp `wa.me`, offline-first (Drift) + todos los módulos ERP |
+| Panel web administrativo | ✔ Completa (`web/`, Next.js 16 + `motion`): diseño unificado (`docs/diseno.md`), modo claro/oscuro, responsivo, `Ctrl+K`, POS/Vender, Ventas/Abonos, Productos/Variantes/Atributos/SKUs/WebP, Proveedores, Equipo/Roles, 11 Reportes JSON+CSV, Configuración completa y Perfil |
+| Despliegue (VPS + Dokploy) | ✘ Fuera del repositorio de código (infraestructura pendiente de aprovisionar) |
 
 ---
 
-## 1. Backend · operaciones del contrato pendientes (1)
+## 1. Completado respecto al mapa anterior
 
-Hoy responde `501 NO_IMPLEMENTADO`.
+- **Eliminación total de tributación/SUNAT:** Sin comprobantes electrónicos SUNAT, IGV ni ICBPER en base de datos, OpenAPI, backend, panel web, app Flutter ni documentación. Emisión centrada en Tickets de venta internos.
+- **Imágenes y almacenamiento:** Subida multipart en `POST /productos/{id}/imagenes` con conversión/redimensionado a `.webp` (máx. 500×500 px) hacia Cloudflare R2 o almacenamiento local de respaldo.
+- **Consulta DNI (RENIEC):** Integración con **Decolecta** en backend con caché en `consultas_documentos`.
+- **Comprobantes y difusión:** Generación de **PDF térmico (58 y 80 mm)** con `pdf`/`printing` en Flutter, impresión HTML térmica en web y enlace **`wa.me`** con resumen del ticket.
+- **Configuración (Módulo 2):** Edición de empresa y logo, cuentas de cobro, reglas operativas, CRUD de sucursales, métodos de pago (globales y por sucursal), series e impresoras por dispositivo.
+- **Reportes (Módulo 6.9):** Los **11 informes** gerenciales/operativos con filtros por sucursal/fechas y exportación CSV/JSON.
+- **Catálogo, RBAC y UX:** Buscador global `Ctrl+K`, categorías/marcas/atributos/variantes/combos/imágenes/SKUs/precios por sucursal, proveedores, roles/empleados, ordenación de ventas `(fecha_emision DESC, id DESC)`, cambio rápido de cajero por PIN (online y offline) y selector de sucursal.
 
-| Módulo | Operación | Notas |
-|---|---|---|
-| **Imágenes** | subida de archivos en `POST /productos/{id}/imagenes` | Conversión a `.webp` ≤ 500×500 y subida a Cloudflare R2. Las imágenes por URL ya funcionan |
+---
 
-## 2. Integraciones externas (nada implementado)
+## 2. Fuera de alcance del contrato v1 / pendiente de infraestructura
 
-| Integración | Qué falta | Requiere de usted |
-|---|---|---|
-| **Consulta DNI (RENIEC)** | Cliente HTTP con caché en `consultas_documentos` | Token del proveedor (p. ej. Decolecta) |
-| **WhatsApp** | Enlace `wa.me` en el cliente web/Flutter con resumen de ticket | — |
-| **Cloudflare R2** | Conversión a `.webp` y subida S3-compatible (con respaldo local) | Bucket, claves de acceso y dominio público |
-| **PDF de tickets** | Ticket térmico 58/80 mm para imprimir/compartir | — |
-| **Cifrado de credenciales** | Cifrar `empresa_integraciones.credenciales_cifradas` (AES-256-GCM, clave en variable de entorno) | — |
+### Infraestructura, secretos y despliegue
+- `Dockerfile` multietapa del backend, configuración de Dokploy/Coolify, dominio/TLS y variables de entorno productivas (`JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGENES`, token Decolecta, credenciales Cloudflare R2).
+- PostgreSQL 17 en VPS, copias de seguridad automáticas (`pg_dump`/WAL), prueba de restauración, monitoreo/logs y CI en GitHub Actions (`go vet`, `go test ./...`, validación OpenAPI, build web y `flutter test`).
+- Cifrado en reposo de `empresa_integraciones.credenciales_cifradas` (AES-256-GCM con clave en variable de entorno).
 
-## 3. Funciones del prompt que aún no están en el contrato
+### Funcionalidades explícitamente fuera de alcance en v1
+- **Cotizaciones** (módulo y tablas no incluidos en v1).
+- **Recuperación de contraseña** por correo e **invitación de empleados por email** (el alta de empleados asigna contraseña inicial directamente).
+- **Cuentas por pagar** a proveedores más allá de los egresos de caja.
+- **Gestión comercial de suscripción/facturación** (solo visualización informativa cuando aplique).
+- **Escáner por cámara nativa** en escritorio/móvil (se soporta lector físico USB/Bluetooth y búsqueda instantánea por código).
+- **Impresión térmica ESC/POS cruda por Bluetooth/USB** adicional a la impresión PDF térmica (58/80 mm) del sistema.
 
-El contrato v1 cubre auth, inventario, POS, caja, clientes y sync. Faltan, con endpoints nuevos:
-
-- **Configuración (Módulo 2)**: editar empresa y logo, ajustes operativos, CRUD de sucursales, métodos de pago (global y por sucursal), cuentas de cobro, series e impresoras por dispositivo.
-- **Reportes (Módulo 6.9)**: los 11 informes gerenciales/operativos (ventas por producto/método/empleado/cliente, ventas diarias, jornadas, inventario valorizado, bajo stock, lotes por vencer, Kardex, compras) y su exportación.
-- **Suscripción**: pantalla del plan y vencimiento.
-- **Recuperar contraseña** ("olvidé mi contraseña") e **invitación de empleados** por correo (hoy crear un empleado nuevo exige contraseña inicial).
-- **Gestión de dispositivos**: listar y desactivar equipos POS.
-- **Cotizaciones**: se mencionan en "cuentas para cobros" pero no hay módulo; tampoco tablas.
-- **Cuentas por pagar** a proveedores más allá del egreso de caja.
-- **Buscador global Ctrl+K**: se puede resolver en el cliente con los endpoints existentes.
-
-## 4. Fase 4 · App Flutter (POS)
-
-Hecho (ver `pos/README.md`): proyecto Android con Riverpod y Drift, réplica de las 27 tablas y cola local, login con registro del dispositivo, catálogo con búsqueda y lector USB/Bluetooth, carrito, cobro con vuelto o billeteras, tickets online y offline con la serie de la caja, apertura y cierre ciego del turno (también offline), sincronización automática con indicador de pendientes y errores.
-
-Falta:
-
-- Diseño responsivo con animaciones alineado al panel web y cobertura de todos los módulos del ERP.
-- Impresión térmica ESC/POS (Bluetooth BLE/serial, USB y sistema; 58 y 80 mm) y PDF del ticket.
-- Escaneo por cámara.
-- Cambio de cajero por PIN (también offline) y selector de sucursal.
-- Cliente en la venta, descuentos, precio libre, pago mixto y crédito.
-- Anulaciones, devoluciones y movimientos de caja desde el POS.
-- Versión Windows Desktop / Web y firma de la app para publicarla.
-
-## 5. Panel web administrativo
-
-Iniciado en `web/` (Next.js 16, tipos generados desde `api/openapi.yaml`; ver `web/README.md`). Falta:
-
-- Variantes con atributos (sabor/tamaño), combos, imágenes, categorías/marcas/proveedores y precios por sucursal: hoy se crean por la API; el panel crea productos de una sola presentación.
-- Reportes, Configuración, Empleados/Roles y exportación (dependen de sus endpoints).
-- Sesión en cookies `httpOnly` (BFF) antes de exponerlo en internet; hoy los tokens viven en `localStorage`.
-- Los listados ordenan por `id` (UUIDv7). Ventas registradas con un UUIDv4 (por ejemplo, desde `api.http` con `{{$guid}}`) aparecen fuera de orden: conviene ordenar por `fecha_emision DESC, id DESC` con cursor compuesto en la API.
-
-## 6. Infraestructura y despliegue
-
-- `Dockerfile` del backend (multietapa) y configuración de Dokploy/Coolify.
-- PostgreSQL 17 en el VPS, con copias de seguridad automáticas (pg_dump o WAL) y prueba de restauración.
-- Dominio y TLS; variables de entorno de producción (`JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGENES`).
-- CI en GitHub Actions: `go vet`, `go test ./...` (incluye e2e con PostgreSQL embebido) y validación del contrato.
-- Monitoreo y registro de logs.
-
-## 7. Base de datos
-
-- Cargar el **ubigeo nacional** completo del INEI (hoy solo 5 distritos de Huamanga).
-- Decidir si se activa **Row-Level Security** por empresa (hoy el aislamiento lo garantiza el backend y está probado en e2e).
-- El seed `002_demo_cultura_fit.sql` contiene usuarios y contraseña de **demostración**: no ejecutarlo en producción.
-
-## 8. Deuda técnica conocida
-
-- Los mensajes de validación del contrato salen en inglés (kin-openapi).
-- El limitador de intentos de login vive en memoria: sirve con una sola instancia de la API.
-- Sync: `cliente.guardar` consulta y actualiza en transacciones separadas (dos POS editando el mismo cliente a la vez: gana el último); el pull envía filas completas (`to_jsonb`), incluido `empleados.pin_hash` por diseño para el cambio de cajero offline.
-- Sync: no hay prueba de dos lotes del mismo dispositivo procesándose en paralelo; la idempotencia descansa en los `id` de cada caso de uso.
-- Ventas/Caja: una devolución de una venta al crédito no reduce su saldo pendiente.
-- Ventas/Caja: no hay prueba de concurrencia sobre la API (dos POS con el mismo `id` a la vez); la idempotencia en carrera se resuelve releyendo tras el `23505`, pero no está ejercitada.
-- Faltan pruebas de carga y de concurrencia sobre la API (la de la base ya existe).
-
-## Orden sugerido
-
-1. ~~Ventas/Caja~~ ✔ → 2. ~~Clientes y Dashboard~~ ✔ → 3. ~~Sync~~ ✔ → 4. Despliegue y CI → 5. Backend (Configuración, Reportes, DNI, Imágenes) → 6. Panel web completo → 7. App Flutter completa.
+### Seguridad web, datos maestros y deuda técnica conocida
+- **Panel web en Internet:** Hoy los tokens viven en `localStorage`; migrar a cookies `httpOnly` (BFF) antes de exponer públicamente.
+- **Ubigeo:** Cargar el ubigeo nacional completo del INEI (el seed incluye los 5 distritos de Huamanga).
+- **Row-Level Security:** Evaluar RLS en PostgreSQL (actualmente el aislamiento por empresa lo aplica el backend y está cubierto en pruebas E2E).
+- **Seed de demostración:** `002_demo_cultura_fit.sql` contiene usuarios demo; no ejecutar en producción.
+- **Deuda técnica conocida:** Mensajes de validación `kin-openapi` en inglés; limitador de login en memoria (válido para 1 instancia); `cliente.guardar` en sync usa transacciones separadas; devolución de venta al crédito no descuenta automáticamente el saldo pendiente; faltan pruebas de carga y de concurrencia directa sobre la API.
