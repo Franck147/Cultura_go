@@ -10,7 +10,7 @@ ERP + POS omnicanal multi-sucursal para la cadena de suplementos deportivos Cult
 | [`docs/sync-offline.md`](docs/sync-offline.md) | Protocolo de sincronización POS offline ↔ servidor | Fase 2 ✔ |
 | [`docs/pendientes.md`](docs/pendientes.md) | **Qué falta**: operaciones, integraciones, app, despliegue y deuda técnica | — |
 | `app/` | POS Flutter (Riverpod + Drift + escáner + impresión ESC/POS) | Fase 4 |
-| `web/` | Panel administrativo | Por definir |
+| [`web/`](web/README.md) | Panel administrativo en Next.js 16 (ventas, caja, productos, inventario) sobre la misma API | En curso: consulta ✔ · acciones de escritura pendientes |
 
 Arranque local rápido (requiere PostgreSQL con una base `culturafit` en UTF-8):
 

@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* Paleta Cultura Fit: neutros cálidos y verde energía */
+:root {
+  --fondo: #f6f7f5;
+  --superficie: #ffffff;
+  --borde: #e4e6e1;
+  --tinta: #18201a;
+  --tenue: #66706a;
+  --marca: #0f8a5f;
+  --marca-oscuro: #0b6e4b;
+  --barra: #0f1a14;
+}
+
+@theme inline {
+  --color-fondo: var(--fondo);
+  --color-superficie: var(--superficie);
+  --color-borde: var(--borde);
+  --color-tinta: var(--tinta);
+  --color-tenue: var(--tenue);
+  --color-marca: var(--marca);
+  --color-marca-oscuro: var(--marca-oscuro);
+  --color-barra: var(--barra);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--fondo);
+  color: var(--tinta);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}

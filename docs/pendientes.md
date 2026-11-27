@@ -8,7 +8,7 @@ Estado al 26/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0�
 | 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 104 operaciones; `docs/sync-offline.md`) |
 | 3 · Backend Go | ◐ **91 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras y Ventas/Caja |
 | 4 · App Flutter (POS) | ✘ No iniciada |
-| Panel web administrativo | ✘ No iniciado |
+| Panel web administrativo | ◐ Next.js 16 en `web/`: login, Inicio, Ventas (con detalle), Caja, Productos e Inventario en modo consulta |
 | Despliegue (VPS + Dokploy) | ✘ No iniciado |
 
 ---
@@ -64,7 +64,12 @@ Todo pendiente:
 
 ## 5. Panel web administrativo
 
-No iniciado. Falta decidir si será Next.js separado o servido por la API de Go. Consume el mismo contrato (CORS ya configurado).
+Iniciado en `web/` (Next.js 16, tipos generados desde `api/openapi.yaml`; ver `web/README.md`). Falta:
+
+- Acciones de escritura: productos, ajustes, transferencias, compras, cajas, anular y devolver ventas.
+- Clientes, Dashboard consolidado, reportes y exportación (dependen de sus endpoints).
+- Sesión en cookies `httpOnly` (BFF) antes de exponerlo en internet; hoy los tokens viven en `localStorage`.
+- Los listados ordenan por `id` (UUIDv7). Ventas registradas con un UUIDv4 (por ejemplo, desde `api.http` con `{{$guid}}`) aparecen fuera de orden: conviene ordenar por `fecha_emision` con cursor compuesto en la API.
 
 ## 6. Infraestructura y despliegue
 
