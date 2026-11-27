@@ -13,7 +13,7 @@
 @sucursal = {{login.response.body.$.perfil.sucursales[0].id}}
 @efectivo = {{metodosPago.response.body.$.data[0].id}}
 @yape = {{metodosPago.response.body.$.data[1].id}}
-@creatina = {{creatina.response.body.$.variante.id}}
+@creatina = {{escaneo.response.body.$.variante.id}}
 @turno = {{turnosAbiertos.response.body.$.data[0].id}}
 
 ### 0. Estado del servicio (público)
@@ -36,7 +36,7 @@ Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
 
 ### 3. Escanear un producto por código (Platinum Creatine 400 g · S/ 119.00)
-# @name creatina
+# @name escaneo
 GET {{base}}/variantes/codigo/MT-PLAT-CREA-400
 Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
