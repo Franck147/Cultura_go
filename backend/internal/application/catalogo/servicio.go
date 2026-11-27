@@ -25,6 +25,7 @@ type Dependencias struct {
 	Productos  domain.ProductoRepositorio
 	Inventario inventario.Repositorio
 	Contexto   contexto.Consultas
+	Almacen    application.AlmacenImagenes
 }
 
 type Servicio struct{ d Dependencias }
@@ -624,14 +625,75 @@ func (s *Servicio) AgregarImagenURL(ctx context.Context, productoID shared.ID, i
 	return res, err
 }
 
+func (s *Servicio) SubirImagen(ctx context.Context, productoID shared.ID, datos []byte, orden *int, varianteID *shared.ID) (domain.Imagen, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Imagen{}, err
+	}
+	if s.d.Almacen == nil {
+		return domain.Imagen{}, shared.NoImplementado("El almacenamiento de imágenes no está configurado")
+	}
+	p, err := s.d.Productos.PorID(ctx, a.EmpresaID, productoID, nil)
+	if err != nil {
+		return domain.Imagen{}, err
+	}
+	ocupados := map[int]bool{}
+	for _, i := range p.Imagenes {
+		ocupados[i.Orden] = true
+	}
+	ord := 0
+	if orden != nil {
+		ord = *orden
+	} else {
+		for o := 1; o <= 5 && ord == 0; o++ {
+			if !ocupados[o] {
+				ord = o
+			}
+		}
+	}
+	if ord == 0 {
+		return domain.Imagen{}, shared.ReglaNegocio(shared.CodigoReglaNegocio, "El producto ya tiene 5 imágenes")
+	}
+	if varianteID != nil {
+		if _, ok := p.Variante(*varianteID); !ok {
+			return domain.Imagen{}, shared.Validacion("La variante no pertenece al producto", campo("variante_id", "no pertenece"))
+		}
+	}
+	subida, err := s.d.Almacen.Guardar(ctx, "productos/"+a.EmpresaID.String(), datos)
+	if err != nil {
+		return domain.Imagen{}, err
+	}
+	res := domain.Imagen{
+		ID: shared.NuevoID(), ProductoID: productoID, VarianteID: varianteID,
+		Origen: subida.Origen, URL: subida.URL, R2Key: subida.Key,
+		MimeType: subida.MimeType, Ancho: subida.Ancho, Alto: subida.Alto, PesoBytes: subida.PesoBytes,
+		Orden: ord,
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		return s.d.Productos.AgregarImagen(ctx, a.EmpresaID, res)
+	})
+	if err != nil {
+		_ = s.d.Almacen.Eliminar(ctx, subida.Origen, subida.Key)
+		return domain.Imagen{}, err
+	}
+	return res, nil
+}
+
 func (s *Servicio) EliminarImagen(ctx context.Context, productoID, imagenID shared.ID) error {
 	a, err := actor(ctx)
 	if err != nil {
 		return err
 	}
-	return s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
-		return s.d.Productos.EliminarImagen(ctx, a.EmpresaID, productoID, imagenID)
+	var borrada domain.Imagen
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		var e error
+		borrada, e = s.d.Productos.EliminarImagen(ctx, a.EmpresaID, productoID, imagenID)
+		return e
 	})
+	if err == nil && s.d.Almacen != nil && borrada.R2Key != "" {
+		_ = s.d.Almacen.Eliminar(ctx, borrada.Origen, borrada.R2Key)
+	}
+	return err
 }
 
 // ---------------------------------------------------------------- Reglas internas

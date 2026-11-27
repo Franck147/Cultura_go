@@ -366,24 +366,25 @@ func (r *ProductoRepo) Eliminar(ctx context.Context, empresaID, id shared.ID) er
 
 func (r *ProductoRepo) AgregarImagen(ctx context.Context, empresaID shared.ID, img catalogo.Imagen) error {
 	var mime *string
-	if img.Origen == "R2" {
-		m := "image/webp"
-		mime = &m
+	var ancho, alto, peso *int
+	if img.Origen != "URL_EXTERNA" {
+		mime = &img.MimeType
+		ancho, alto, peso = &img.Ancho, &img.Alto, &img.PesoBytes
 	}
 	_, err := Conexion(ctx, r.pool).Exec(ctx,
-		`INSERT INTO producto_imagenes (id, empresa_id, producto_id, variante_id, origen, url, r2_key, mime_type, orden)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		img.ID, empresaID, img.ProductoID, img.VarianteID, img.Origen, img.URL, nuloSiVacio(img.R2Key), mime, img.Orden)
+		`INSERT INTO producto_imagenes (id, empresa_id, producto_id, variante_id, origen, url, r2_key, mime_type, ancho, alto, peso_bytes, orden)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		img.ID, empresaID, img.ProductoID, img.VarianteID, img.Origen, img.URL, nuloSiVacio(img.R2Key), mime, ancho, alto, peso, img.Orden)
 	return Traducir(err)
 }
 
-func (r *ProductoRepo) EliminarImagen(ctx context.Context, empresaID, productoID, imagenID shared.ID) error {
-	tag, err := Conexion(ctx, r.pool).Exec(ctx,
-		`DELETE FROM producto_imagenes WHERE id = $1 AND producto_id = $2 AND empresa_id = $3`, imagenID, productoID, empresaID)
-	if err == nil && tag.RowsAffected() == 0 {
-		return shared.NoEncontrado("imagen no encontrada")
-	}
-	return Traducir(err)
+func (r *ProductoRepo) EliminarImagen(ctx context.Context, empresaID, productoID, imagenID shared.ID) (catalogo.Imagen, error) {
+	var img catalogo.Imagen
+	err := Conexion(ctx, r.pool).QueryRow(ctx,
+		`DELETE FROM producto_imagenes WHERE id = $1 AND producto_id = $2 AND empresa_id = $3
+		 RETURNING origen, coalesce(r2_key, '')`, imagenID, productoID, empresaID).
+		Scan(&img.Origen, &img.R2Key)
+	return img, Traducir(err)
 }
 
 func (r *ProductoRepo) Kpis(ctx context.Context, empresaID, sucursalID shared.ID) (catalogo.Kpis, error) {

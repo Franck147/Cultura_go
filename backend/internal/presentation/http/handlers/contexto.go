@@ -14,41 +14,70 @@ type Contexto struct {
 	Svc *contexto.Servicio
 }
 
+func aEmpresa(e contexto.Empresa) openapi.Empresa {
+	k := e.Configuracion
+	dias := k.DiasAlertaVencimiento
+	return openapi.Empresa{
+		Id: e.ID, Ruc: opcional(e.RUC), RazonSocial: e.RazonSocial, NombreComercial: e.NombreComercial,
+		Rubro: opcional(e.Rubro), Descripcion: opcional(e.Descripcion), LogoUrl: opcional(e.LogoURL),
+		Moneda: e.Moneda, SimboloMoneda: e.SimboloMoneda, Whatsapp: opcional(e.Whatsapp), Email: opcional(e.Email),
+		SitioWeb: opcional(e.SitioWeb), DireccionFiscal: opcional(e.DireccionFiscal), Ubigeo: opcional(e.Ubigeo),
+		TotalSucursales: e.TotalSucursales,
+		Configuracion:   aConfiguracion(k, dias),
+		CuentasCobro:    mapear(e.CuentasCobro, aCuentaCobro),
+	}
+}
+
+func aConfiguracion(k contexto.Configuracion, dias int) openapi.Configuracion {
+	return openapi.Configuracion{
+		ModoOperacion:         openapi.ConfiguracionModoOperacion(k.ModoOperacion),
+		RequiereCajaAbierta:   k.RequiereCajaAbierta,
+		PermitirStockNegativo: k.PermitirStockNegativo,
+		UsarNombreCorto:       k.UsarNombreCorto,
+		UsarVariantes:         k.UsarVariantes,
+		DiasAlertaVencimiento: &dias,
+		TicketNotaPie:         opcional(k.TicketNotaPie),
+		TicketMostrarTerminos: &k.TicketMostrarTerminos,
+		TicketTerminos:        opcional(k.TicketTerminos),
+	}
+}
+
+func aCuentaCobro(k contexto.CuentaCobro) openapi.CuentaCobro {
+	r := openapi.CuentaCobro{
+		Id: k.ID, Tipo: openapi.CuentaCobroTipo(k.Tipo), Entidad: k.Entidad, Titular: k.Titular,
+		NumeroCuenta: opcional(k.NumeroCuenta), Cci: opcional(k.CCI), Telefono: opcional(k.Telefono), QrUrl: opcional(k.QRURL),
+		MostrarEnTickets: &k.MostrarEnTickets, Orden: &k.Orden, Activo: &k.Activo,
+	}
+	if k.Moneda != "" {
+		r.Moneda = &k.Moneda
+	}
+	return r
+}
+
+func aMetodoPago(m contexto.MetodoPago) openapi.MetodoPago {
+	orden := m.Orden
+	com := dinero(m.ComisionPorcentaje)
+	return openapi.MetodoPago{
+		Id: m.ID, Codigo: m.Codigo, Nombre: m.Nombre, Tipo: openapi.TipoMetodoPago(m.Tipo),
+		RequiereReferencia: m.RequiereReferencia, PermiteVuelto: m.PermiteVuelto,
+		CuentaCobroId: m.CuentaCobroID, ComisionPorcentaje: &com,
+		EsSistema: &m.EsSistema, Activo: &m.Activo,
+		Habilitado: m.Habilitado, Orden: &orden,
+	}
+}
+
 func (h Contexto) Empresa(c *gin.Context) {
 	e, err := h.Svc.Empresa(c.Request.Context())
 	if err != nil {
 		respuesta.Error(c, err)
 		return
 	}
-	k := e.Configuracion
-	dias := k.DiasAlertaVencimiento
-	c.JSON(http.StatusOK, openapi.Empresa{
-		Id: e.ID, Ruc: opcional(e.RUC), RazonSocial: e.RazonSocial, NombreComercial: e.NombreComercial,
-		Rubro: opcional(e.Rubro), Descripcion: opcional(e.Descripcion), LogoUrl: opcional(e.LogoURL),
-		Moneda: e.Moneda, SimboloMoneda: e.SimboloMoneda, Whatsapp: opcional(e.Whatsapp), Email: opcional(e.Email),
-		SitioWeb: opcional(e.SitioWeb), DireccionFiscal: opcional(e.DireccionFiscal), TotalSucursales: e.TotalSucursales,
-		Configuracion: openapi.Configuracion{
-			ModoOperacion:         openapi.ConfiguracionModoOperacion(k.ModoOperacion),
-			RequiereCajaAbierta:   k.RequiereCajaAbierta,
-			PermitirStockNegativo: k.PermitirStockNegativo,
-			UsarNombreCorto:       k.UsarNombreCorto,
-			UsarVariantes:         k.UsarVariantes,
-			DiasAlertaVencimiento: &dias,
-			TicketNotaPie:         opcional(k.TicketNotaPie),
-			TicketMostrarTerminos: &k.TicketMostrarTerminos,
-			TicketTerminos:        opcional(k.TicketTerminos),
-		},
-		CuentasCobro: mapear(e.CuentasCobro, func(k contexto.CuentaCobro) openapi.CuentaCobro {
-			return openapi.CuentaCobro{
-				Id: k.ID, Tipo: openapi.CuentaCobroTipo(k.Tipo), Entidad: k.Entidad, Titular: k.Titular,
-				NumeroCuenta: opcional(k.NumeroCuenta), Cci: opcional(k.CCI), Telefono: opcional(k.Telefono), QrUrl: opcional(k.QRURL),
-			}
-		}),
-	})
+	c.JSON(http.StatusOK, aEmpresa(e))
 }
 
 func (h Contexto) Sucursales(c *gin.Context) {
-	ss, err := h.Svc.Sucursales(c.Request.Context())
+	todas := queryBool(c, "todas")
+	ss, err := h.Svc.SucursalesLista(c.Request.Context(), todas != nil && *todas)
 	if err != nil {
 		respuesta.Error(c, err)
 		return
@@ -62,13 +91,7 @@ func (h Contexto) MetodosPago(c *gin.Context) {
 		respuesta.Error(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"data": mapear(ms, func(m contexto.MetodoPago) openapi.MetodoPago {
-		orden := m.Orden
-		return openapi.MetodoPago{
-			Id: m.ID, Codigo: m.Codigo, Nombre: m.Nombre, Tipo: openapi.TipoMetodoPago(m.Tipo),
-			RequiereReferencia: m.RequiereReferencia, PermiteVuelto: m.PermiteVuelto, Habilitado: m.Habilitado, Orden: &orden,
-		}
-	})})
+	c.JSON(http.StatusOK, gin.H{"data": mapear(ms, aMetodoPago)})
 }
 
 func (h Contexto) Series(c *gin.Context) {

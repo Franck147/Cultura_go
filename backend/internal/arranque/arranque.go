@@ -4,7 +4,9 @@
 package arranque
 
 import (
+	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,9 +20,13 @@ import (
 	dashboardapp "culturafit/backend/internal/application/dashboard"
 	inventarioapp "culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
+	reportesapp "culturafit/backend/internal/application/reportes"
 	syncapp "culturafit/backend/internal/application/sincronizacion"
 	ventasapp "culturafit/backend/internal/application/ventas"
+	"culturafit/backend/internal/domain/shared"
+	"culturafit/backend/internal/infrastructure/almacenamiento"
 	"culturafit/backend/internal/infrastructure/config"
+	"culturafit/backend/internal/infrastructure/consultadoc"
 	"culturafit/backend/internal/infrastructure/postgres"
 	"culturafit/backend/internal/infrastructure/security"
 	httpapi "culturafit/backend/internal/presentation/http"
@@ -48,6 +54,52 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	consultas := postgres.NuevoContextoRepo(p)
 	hasher := security.NuevoBcrypt(o.CostoBcrypt)
 
+	claveInt := o.Config.IntegracionesKey
+	if claveInt == "" {
+		claveInt = string(o.SecretoJWT)
+	}
+	cifrador := security.NuevoCifrador([]byte(claveInt))
+
+	contextoSvc := contexto.NuevoServicio(tx, consultas, empleados)
+	almacen := almacenamiento.NuevoAlmacen(
+		o.Config.UploadsDir,
+		o.Config.UploadsBaseURL,
+		almacenamiento.CredencialesR2{
+			Endpoint:        o.Config.R2Endpoint,
+			Bucket:          o.Config.R2Bucket,
+			AccessKeyID:     o.Config.R2AccessKeyID,
+			SecretAccessKey: o.Config.R2SecretAccessKey,
+			PublicURL:       o.Config.R2PublicURL,
+		},
+		func(ctx context.Context, empresaID shared.ID) (almacenamiento.CredencialesR2, bool, error) {
+			cfgMap, credMap, ok, err := contextoSvc.CredencialesProveedor(ctx, empresaID, "CLOUDFLARE_R2")
+			if err != nil || !ok {
+				return almacenamiento.CredencialesR2{}, ok, err
+			}
+			c := almacenamiento.CredencialesR2{
+				Endpoint:        strAny(cfgMap["endpoint"]),
+				Bucket:          strAny(cfgMap["bucket"]),
+				PublicURL:       strAny(cfgMap["public_url"]),
+				AccessKeyID:     credMap["access_key_id"],
+				SecretAccessKey: credMap["secret_access_key"],
+			}
+			return c, c.Valido(), nil
+		},
+	)
+	contextoSvc.ConfigurarExtras(consultas, almacen, cifrador)
+
+	consultorDNI := consultadoc.NuevoDecolecta(
+		o.Config.DniAPIURL,
+		o.Config.DniAPIToken,
+		func(ctx context.Context, empresaID shared.ID) (string, string, bool, error) {
+			cfgMap, credMap, ok, err := contextoSvc.CredencialesProveedor(ctx, empresaID, "CONSULTA_DNI")
+			if err != nil || !ok {
+				return "", "", ok, err
+			}
+			return credMap["token"], strAny(cfgMap["url"]), credMap["token"] != "", nil
+		},
+	)
+
 	auth := authapp.NuevoServicio(authapp.Dependencias{
 		Tx: tx, Usuarios: usuarios, Empleados: empleados, Sesiones: sesiones, Roles: roles, Contexto: consultas,
 		Hasher:      hasher,
@@ -67,7 +119,8 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	inventarioRepo := postgres.NuevoInventarioRepo(p)
 	cajaRepo := postgres.NuevoCajaRepo(p)
 	caja := cajaapp.NuevoServicio(cajaapp.Dependencias{Tx: tx, Caja: cajaRepo, Contexto: consultas})
-	clientes := clientesapp.NuevoServicio(clientesapp.Dependencias{Tx: tx, Clientes: postgres.NuevoClientesRepo(p)})
+	clientes := clientesapp.NuevoServicio(clientesapp.Dependencias{
+		Tx: tx, Clientes: postgres.NuevoClientesRepo(p), Consultor: consultorDNI})
 	ventas := ventasapp.NuevoServicio(ventasapp.Dependencias{
 		Tx: tx, Ventas: postgres.NuevoVentasRepo(p), Caja: caja, CajaRepo: cajaRepo, Contexto: consultas})
 
@@ -79,18 +132,26 @@ func Construir(o Opciones) (*gin.Engine, error) {
 			Aplicadores: handlers.AplicadoresSync(ventas, caja, clientes), Logger: o.Logger}),
 		Dashboard: dashboardapp.NuevoServicio(dashboardapp.Dependencias{
 			Dashboard: postgres.NuevoDashboardRepo(p), Caja: cajaRepo, Inventario: inventarioRepo}),
+		Reportes: reportesapp.NuevoServicio(reportesapp.Dependencias{
+			Reportes: postgres.NuevoReportesRepo(p), Empleados: empleados}),
 		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{
-			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas}),
+			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas, Almacen: almacen}),
 		Inventario: inventarioapp.NuevoServicio(inventarioapp.Dependencias{
 			Tx: tx, Inventario: inventarioRepo, Catalogo: catalogoRepo, Productos: productos, Contexto: consultas}),
 		Logger:       o.Logger,
 		Version:      o.Config.Version,
 		Produccion:   o.Config.Produccion(),
 		CORSOrigenes: o.Config.CORSOrigenes,
+		UploadsDir:   o.Config.UploadsDir,
 		BD:           p,
 		Autenticador: auth,
 		Auth:         auth,
 		RBAC:         permisos,
-		Contexto:     contexto.NuevoServicio(tx, consultas, empleados),
+		Contexto:     contextoSvc,
 	})
+}
+
+func strAny(v any) string {
+	s, _ := v.(string)
+	return strings.TrimSpace(s)
 }

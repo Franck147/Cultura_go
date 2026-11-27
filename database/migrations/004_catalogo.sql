@@ -211,13 +211,13 @@ CREATE TABLE codigos_barra (
 CREATE UNIQUE INDEX ux_codigos_barra ON codigos_barra (empresa_id, codigo);
 CREATE INDEX ix_codigos_barra_variante ON codigos_barra (variante_id);
 
--- Hasta 5 imágenes por producto: URL externa o archivo .webp (≤500x500) en Cloudflare R2
+-- Hasta 5 imágenes por producto: URL externa o archivo .webp (≤500x500) en Cloudflare R2 o local
 CREATE TABLE producto_imagenes (
     id           uuid PRIMARY KEY DEFAULT uuid_v7(),
     empresa_id   uuid NOT NULL REFERENCES empresas (id),
     producto_id  uuid NOT NULL REFERENCES productos (id) ON DELETE CASCADE,
     variante_id  uuid REFERENCES producto_variantes (id) ON DELETE CASCADE,
-    origen       varchar(12) NOT NULL CHECK (origen IN ('URL_EXTERNA', 'R2')),
+    origen       varchar(12) NOT NULL CHECK (origen IN ('URL_EXTERNA', 'R2', 'LOCAL')),
     url          text NOT NULL,
     r2_key       text,
     mime_type    varchar(30),
@@ -229,7 +229,7 @@ CREATE TABLE producto_imagenes (
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
     UNIQUE (producto_id, orden),
-    CHECK (origen <> 'R2' OR (r2_key IS NOT NULL AND mime_type = 'image/webp' AND ancho <= 500 AND alto <= 500))
+    CHECK (origen = 'URL_EXTERNA' OR (r2_key IS NOT NULL AND mime_type = 'image/webp' AND ancho <= 500 AND alto <= 500))
 );
 CREATE INDEX ix_producto_imagenes_variante ON producto_imagenes (variante_id) WHERE variante_id IS NOT NULL;
 

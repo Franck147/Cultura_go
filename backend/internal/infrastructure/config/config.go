@@ -19,22 +19,42 @@ type Config struct {
 	JWTSecret      string
 	AccessTTL      time.Duration
 	RefreshTTL     time.Duration
-	CORSOrigenes   []string
-	ZonaHoraria    string
-	TimeoutApagado time.Duration
+	CORSOrigenes      []string
+	ZonaHoraria       string
+	TimeoutApagado    time.Duration
+	IntegracionesKey  string
+	DniAPIToken       string
+	DniAPIURL         string
+	UploadsDir        string
+	UploadsBaseURL    string
+	R2Endpoint        string
+	R2Bucket          string
+	R2AccessKeyID     string
+	R2SecretAccessKey string
+	R2PublicURL       string
 }
 
 func (c Config) Produccion() bool { return c.Entorno == "produccion" }
 
 func Cargar() (Config, error) {
 	c := Config{
-		Entorno:      valor("APP_ENTORNO", "desarrollo"),
-		Version:      valor("APP_VERSION", "dev"),
-		HTTPAddr:     valor("HTTP_ADDR", ":8080"),
-		DatabaseURL:  os.Getenv("DATABASE_URL"),
-		JWTSecret:    os.Getenv("JWT_SECRET"),
-		CORSOrigenes: lista(valor("CORS_ORIGENES", "http://localhost:3000")),
-		ZonaHoraria:  valor("ZONA_HORARIA", "America/Lima"),
+		Entorno:           valor("APP_ENTORNO", "desarrollo"),
+		Version:           valor("APP_VERSION", "dev"),
+		HTTPAddr:          valor("HTTP_ADDR", ":8080"),
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		JWTSecret:         os.Getenv("JWT_SECRET"),
+		CORSOrigenes:      lista(valor("CORS_ORIGENES", "http://localhost:3000")),
+		ZonaHoraria:       valor("ZONA_HORARIA", "America/Lima"),
+		IntegracionesKey:  os.Getenv("INTEGRACIONES_KEY"),
+		DniAPIToken:       os.Getenv("DNI_API_TOKEN"),
+		DniAPIURL:         valor("DNI_API_URL", "https://api.decolecta.com/v1/reniec/dni"),
+		UploadsDir:        valor("UPLOADS_DIR", "./uploads"),
+		UploadsBaseURL:    strings.TrimRight(os.Getenv("UPLOADS_BASE_URL"), "/"),
+		R2Endpoint:        strings.TrimRight(os.Getenv("R2_ENDPOINT"), "/"),
+		R2Bucket:          os.Getenv("R2_BUCKET"),
+		R2AccessKeyID:     os.Getenv("R2_ACCESS_KEY_ID"),
+		R2SecretAccessKey: os.Getenv("R2_SECRET_ACCESS_KEY"),
+		R2PublicURL:       strings.TrimRight(os.Getenv("R2_PUBLIC_URL"), "/"),
 	}
 	var errs []error
 	var err error

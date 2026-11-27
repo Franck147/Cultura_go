@@ -47,6 +47,7 @@ var estados = map[shared.Tipo]struct {
 	shared.TipoDemasiadosIntentos: {http.StatusTooManyRequests, "Demasiados intentos"},
 	shared.TipoServicioExterno:    {http.StatusServiceUnavailable, "Servicio externo no disponible"},
 	shared.TipoNoImplementado:     {http.StatusNotImplemented, "No implementado"},
+	shared.TipoArchivoGrande:      {http.StatusRequestEntityTooLarge, "Archivo demasiado grande"},
 	shared.TipoInterno:            {http.StatusInternalServerError, "Error interno"},
 }
 

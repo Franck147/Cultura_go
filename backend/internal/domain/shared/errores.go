@@ -20,6 +20,7 @@ const (
 	TipoDemasiadosIntentos
 	TipoServicioExterno
 	TipoNoImplementado
+	TipoArchivoGrande
 )
 
 // Códigos estables expuestos al cliente (campo `code` del Problem JSON).
@@ -31,6 +32,7 @@ const (
 	CodigoYaAplicado          = "CF005"
 	CodigoNoEncontradoBD      = "CF404"
 	CodigoValidacion          = "VALIDACION"
+	CodigoArchivoGrande       = "ARCHIVO_MUY_GRANDE"
 	CodigoNoAutenticado       = "NO_AUTENTICADO"
 	CodigoTokenExpirado       = "TOKEN_EXPIRADO"
 	CodigoSinPermiso          = "SIN_PERMISO"
@@ -99,6 +101,9 @@ func ServicioExterno(mensaje string) *Error {
 }
 func NoImplementado(mensaje string) *Error {
 	return nuevo(TipoNoImplementado, CodigoNoImplementado, mensaje)
+}
+func ArchivoMuyGrande(mensaje string) *Error {
+	return nuevo(TipoArchivoGrande, CodigoArchivoGrande, mensaje)
 }
 
 // Centinelas para comparar con errors.Is.

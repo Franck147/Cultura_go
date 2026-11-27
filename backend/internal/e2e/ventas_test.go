@@ -506,6 +506,7 @@ func TestVentasPOS(t *testing.T) {
 		t.Errorf("filtro por cliente: %+v", delCliente.Data)
 	}
 	vistos := map[string]bool{}
+	var orden []openapi.VentaResumen
 	cursor := ""
 	for paginas := 0; paginas < 10; paginas++ {
 		var p openapi.PaginaVentas
@@ -519,6 +520,7 @@ func TestVentasPOS(t *testing.T) {
 				t.Errorf("venta repetida entre páginas: %s", x.NumeroCompleto)
 			}
 			vistos[x.Id.String()] = true
+			orden = append(orden, x)
 		}
 		if p.NextCursor == nil {
 			break
@@ -527,6 +529,15 @@ func TestVentasPOS(t *testing.T) {
 	}
 	if len(vistos) != 6 {
 		t.Errorf("se esperaban 6 ventas en la sucursal, se paginaron %d", len(vistos))
+	}
+	for i := 1; i < len(orden); i++ {
+		prev, cur := orden[i-1], orden[i]
+		if prev.FechaEmision.Before(cur.FechaEmision) || (prev.FechaEmision.Equal(cur.FechaEmision) && prev.Id.String() <= cur.Id.String()) {
+			t.Errorf("orden inválido entre %s (%s, %s) y %s (%s, %s)", prev.NumeroCompleto, prev.FechaEmision, prev.Id, cur.NumeroCompleto, cur.FechaEmision, cur.Id)
+		}
+	}
+	if len(orden) == 6 && (orden[0].NumeroCompleto != "T001-000051" || orden[5].NumeroCompleto != "T001-000050") {
+		t.Errorf("se esperaba T001-000051 primero y T001-000050 (offline anterior) último; primero=%s último=%s", orden[0].NumeroCompleto, orden[5].NumeroCompleto)
 	}
 
 	// Anulación total con reembolso al turno

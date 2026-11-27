@@ -1,8 +1,10 @@
 package middleware
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -74,6 +76,18 @@ func (k *Contrato) Validar() gin.HandlerFunc {
 			return
 		}
 
+		var rawBody []byte
+		esMultipart := strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data")
+		if esMultipart && c.Request.Body != nil {
+			b, err := io.ReadAll(io.LimitReader(c.Request.Body, 6<<20))
+			if err != nil {
+				respuesta.Error(c, shared.Validacion("No se pudo leer el archivo enviado"))
+				return
+			}
+			rawBody = b
+			req.Body = io.NopCloser(bytes.NewReader(rawBody))
+		}
+
 		entrada := &openapi3filter.RequestValidationInput{
 			Request:    req,
 			PathParams: params,
@@ -87,7 +101,11 @@ func (k *Contrato) Validar() gin.HandlerFunc {
 			respuesta.Error(c, shared.Validacion("La solicitud no cumple el contrato de la API", camposDe(err)...))
 			return
 		}
-		c.Request.Body = req.Body
+		if esMultipart {
+			c.Request.Body = io.NopCloser(bytes.NewReader(rawBody))
+		} else {
+			c.Request.Body = req.Body
+		}
 		c.Set(claveRuta, ruta)
 		c.Next()
 	}

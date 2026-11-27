@@ -59,7 +59,8 @@ func TestOperacionesBienFormadas(t *testing.T) {
 		"health": true, "login": true, "refrescarToken": true, "logout": true, "obtenerPerfil": true,
 		"actualizarPreferencias": true, "cambiarPassword": true, "cambiarContexto": true,
 		"cambiarCajeroPorPin": true, "obtenerEmpresa": true, "listarSucursales": true,
-		"listarMetodosPago": true, "listarSeries": true, "syncEstado": true, "syncPull": true, "syncPush": true,
+		"listarMetodosPago": true, "listarSeries": true, "listarUbigeos": true,
+		"syncEstado": true, "syncPull": true, "syncPush": true,
 	}
 	ids := map[string]bool{}
 	total := 0

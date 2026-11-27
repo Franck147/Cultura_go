@@ -90,9 +90,21 @@ func ejecutar(m *testing.M) (int, error) {
 		}
 	}
 
+	uploadsDir, err := os.MkdirTemp("", "culturafit-uploads-")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = os.RemoveAll(uploadsDir) }()
+
 	gin.SetMode(gin.TestMode)
 	motor, err := arranque.Construir(arranque.Opciones{
-		Config:      config.Config{Version: "e2e", AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour},
+		Config: config.Config{
+			Version:          "e2e",
+			AccessTTL:        15 * time.Minute,
+			RefreshTTL:       24 * time.Hour,
+			UploadsDir:       uploadsDir,
+			IntegracionesKey: "clave-integraciones-e2e-32bytes!!",
+		},
 		Pool:        bd,
 		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 		SecretoJWT:  []byte("secreto-e2e-de-al-menos-32-bytes!!"),

@@ -26,14 +26,18 @@ type Configuracion struct {
 }
 
 type CuentaCobro struct {
-	ID           shared.ID
-	Tipo         string
-	Entidad      string
-	Titular      string
-	NumeroCuenta string
-	CCI          string
-	Telefono     string
-	QRURL        string
+	ID               shared.ID
+	Tipo             string
+	Entidad          string
+	Titular          string
+	NumeroCuenta     string
+	CCI              string
+	Telefono         string
+	QRURL            string
+	Moneda           string
+	MostrarEnTickets bool
+	Orden            int
+	Activo           bool
 }
 
 type Empresa struct {
@@ -50,6 +54,7 @@ type Empresa struct {
 	Email           string
 	SitioWeb        string
 	DireccionFiscal string
+	Ubigeo          string
 	TotalSucursales int
 	Configuracion   Configuracion
 	CuentasCobro    []CuentaCobro
@@ -62,6 +67,7 @@ type Sucursal struct {
 	Direccion   string
 	Ubigeo      string
 	Telefono    string
+	Email       string
 	EsPrincipal bool
 	Activo      bool
 }
@@ -73,6 +79,10 @@ type MetodoPago struct {
 	Tipo               string
 	RequiereReferencia bool
 	PermiteVuelto      bool
+	CuentaCobroID      *shared.ID
+	ComisionPorcentaje shared.Decimal
+	EsSistema          bool
+	Activo             bool
 	Habilitado         bool
 	Orden              int
 }
@@ -113,7 +123,10 @@ type Consultas interface {
 type Servicio struct {
 	tx        application.TxManager
 	consultas Consultas
+	cfg       ConfiguracionRepo
 	empleados auth.EmpleadoRepositorio
+	almacen   application.AlmacenImagenes
+	cifrador  Cifrador
 }
 
 func NuevoServicio(tx application.TxManager, c Consultas, e auth.EmpleadoRepositorio) *Servicio {

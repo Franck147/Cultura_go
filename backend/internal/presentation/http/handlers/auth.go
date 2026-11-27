@@ -192,6 +192,6 @@ func aPerfil(p authapp.Perfil) openapi.Perfil {
 func aSucursal(s contexto.Sucursal) openapi.Sucursal {
 	return openapi.Sucursal{
 		Id: s.ID, Codigo: s.Codigo, Nombre: s.Nombre, Direccion: opcional(s.Direccion), Ubigeo: opcional(s.Ubigeo),
-		Telefono: opcional(s.Telefono), EsPrincipal: s.EsPrincipal, Activo: s.Activo,
+		Telefono: opcional(s.Telefono), Email: opcional(s.Email), EsPrincipal: s.EsPrincipal, Activo: s.Activo,
 	}
 }

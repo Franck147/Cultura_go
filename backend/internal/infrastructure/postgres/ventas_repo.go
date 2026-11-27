@@ -271,10 +271,10 @@ func (r *VentasRepo) Devolucion(ctx context.Context, empresaID, id shared.ID) (v
 	return ds[0], nil
 }
 
-// Listar: ventas emitidas (nunca borradores) de la sucursal, de la más
-// reciente a la más antigua por id (UUIDv7 del POS = momento de la venta).
+// Listar: ventas emitidas (nunca borradores) de la sucursal, ordenadas
+// de la más reciente a la más antigua por fecha_emision e id.
 func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]ventas.Venta, string, error) {
-	desde, err := cursorAID(f.Cursor)
+	fechaCursor, idCursor, err := cursorAFecha(f.Cursor)
 	if err != nil {
 		return nil, "", err
 	}
@@ -296,9 +296,9 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 		                                      coalesce(v.serie, '') || '-' || coalesce(v.numero, 0)::text || ' ' ||
 		                                      coalesce(v.cliente_nombre, '') || ' ' || coalesce(v.cliente_numero_documento, ''))
 		                         LIKE '%' || f_normalizar($9::text) || '%')
-		  AND ($10::uuid IS NULL OR v.id < $10::uuid)
-		ORDER BY v.id DESC LIMIT $11`,
-		f.EmpresaID, f.SucursalID, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, desde, limite+1)
+		  AND ($10::timestamptz IS NULL OR (v.fecha_emision, v.id) < ($10::timestamptz, $11::uuid))
+		ORDER BY v.fecha_emision DESC, v.id DESC LIMIT $12`,
+		f.EmpresaID, f.SucursalID, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, fechaCursor, idCursor, limite+1)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -306,7 +306,7 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
-	vs, sig := paginar(vs, limite, func(v ventas.Venta) string { return idACursor(v.ID) })
+	vs, sig := paginar(vs, limite, func(v ventas.Venta) string { return fechaACursor(v.FechaEmision, v.ID) })
 	return vs, sig, nil
 }
 

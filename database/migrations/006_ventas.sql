@@ -65,6 +65,7 @@ CREATE INDEX ix_ventas_vendedor ON ventas (vendedor_id, fecha_negocio) WHERE ven
 CREATE INDEX ix_ventas_documento ON ventas (empresa_id, serie, numero);
 CREATE INDEX ix_ventas_deuda ON ventas (empresa_id, cliente_id) WHERE saldo_pendiente > 0 AND estado = 'COMPLETADA';
 CREATE INDEX ix_ventas_borrador ON ventas (sucursal_id, created_at) WHERE estado = 'BORRADOR';
+CREATE INDEX ix_ventas_sucursal_fecha_id ON ventas (sucursal_id, fecha_emision DESC, id DESC) WHERE estado <> 'BORRADOR';
 
 CREATE TABLE venta_detalles (
     id                uuid PRIMARY KEY DEFAULT uuid_v7(),

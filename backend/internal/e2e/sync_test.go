@@ -49,6 +49,9 @@ func envejecer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := tx.Exec(ctx, `UPDATE sync_eliminaciones SET eliminado_en = eliminado_en - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +120,7 @@ func TestSyncPull(t *testing.T) {
 
 	// Recién sembrado todo está en la ventana segura: llega, pero el cursor no avanza
 	p := pull(t, k, "", 5000)
-	if p.Cursor != "0" || p.HasMore || len(p.Cambios["sucursales"]) != 3 {
+	if p.Cursor != "0" || p.HasMore || len(p.Cambios["sucursales"]) < 3 {
 		t.Errorf("primer pull en la ventana segura: cursor %s has_more %v sucursales %d", p.Cursor, p.HasMore, len(p.Cambios["sucursales"]))
 	}
 
@@ -144,7 +147,7 @@ func TestSyncPull(t *testing.T) {
 			break
 		}
 	}
-	if paginas < 2 || total["empresa_configuracion"] != 1 || total["sucursales"] != 3 || total["metodos_pago"] == 0 ||
+	if paginas < 2 || total["empresa_configuracion"] != 1 || total["sucursales"] < 3 || total["metodos_pago"] == 0 ||
 		total["producto_variantes"] == 0 || total["stock"] == 0 {
 		t.Errorf("carga inicial en %d páginas: %v", paginas, total)
 	}

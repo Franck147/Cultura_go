@@ -15,6 +15,7 @@ import (
 	dashboardapp "culturafit/backend/internal/application/dashboard"
 	"culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
+	reportesapp "culturafit/backend/internal/application/reportes"
 	syncapp "culturafit/backend/internal/application/sincronizacion"
 	ventasapp "culturafit/backend/internal/application/ventas"
 	"culturafit/backend/internal/presentation/http/handlers"
@@ -29,6 +30,7 @@ type Dependencias struct {
 	Version      string
 	Produccion   bool
 	CORSOrigenes []string
+	UploadsDir   string
 	BD           handlers.Verificador
 
 	// Autenticador valida tokens y arma el Actor. Si es nil (pruebas de la
@@ -46,6 +48,7 @@ type Dependencias struct {
 	Caja       *cajaapp.Servicio
 	Clientes   *clientesapp.Servicio
 	Dashboard  *dashboardapp.Servicio
+	Reportes   *reportesapp.Servicio
 	Sync       *syncapp.Servicio
 }
 
@@ -81,6 +84,10 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 
 	api := r.Group(Prefijo)
 
+	if d.UploadsDir != "" {
+		r.Static("/uploads", d.UploadsDir)
+	}
+
 	sistema := handlers.Sistema{BD: d.BD, Version: d.Version}
 	api.GET("/health", sistema.Health)
 
@@ -110,10 +117,35 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 	if d.Contexto != nil {
 		h := handlers.Contexto{Svc: d.Contexto}
 		api.GET("/empresa", h.Empresa)
+		api.PATCH("/empresa", h.ActualizarEmpresa)
+		api.POST("/empresa/logo", h.SubirLogoEmpresa)
+		api.PATCH("/empresa/configuracion", h.ActualizarConfiguracion)
+		api.GET("/empresa/integraciones", h.ListarIntegraciones)
+		api.PUT("/empresa/integraciones/:proveedor", h.GuardarIntegracion)
+		api.GET("/cuentas-cobro", h.ListarCuentasCobro)
+		api.POST("/cuentas-cobro", h.CrearCuentaCobro)
+		api.PATCH("/cuentas-cobro/:id", h.ActualizarCuentaCobro)
+		api.DELETE("/cuentas-cobro/:id", h.EliminarCuentaCobro)
 		api.GET("/sucursales", h.Sucursales)
+		api.POST("/sucursales", h.CrearSucursal)
+		api.PATCH("/sucursales/:id", h.ActualizarSucursal)
+		api.GET("/sucursales/:id/metodos-pago", h.MetodosPagoSucursal)
+		api.PUT("/sucursales/:id/metodos-pago", h.ActualizarMetodosPagoSucursal)
 		api.GET("/metodos-pago", h.MetodosPago)
+		api.POST("/metodos-pago", h.CrearMetodoPago)
+		api.PATCH("/metodos-pago/:id", h.ActualizarMetodoPago)
 		api.GET("/series", h.Series)
+		api.POST("/series", h.CrearSerie)
+		api.PATCH("/series/:id", h.ActualizarSerie)
+		api.GET("/dispositivos", h.ListarDispositivos)
 		api.POST("/dispositivos", h.RegistrarDispositivo)
+		api.PATCH("/dispositivos/:id", h.ActualizarDispositivo)
+		api.GET("/impresoras", h.ListarImpresoras)
+		api.POST("/impresoras", h.CrearImpresora)
+		api.PATCH("/impresoras/:id", h.ActualizarImpresora)
+		api.DELETE("/impresoras/:id", h.EliminarImpresora)
+		api.GET("/suscripcion", h.Suscripcion)
+		api.GET("/ubigeos", h.Ubigeos)
 	}
 
 	if d.Catalogo != nil {
@@ -218,6 +250,21 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 
 	if d.Dashboard != nil {
 		api.GET("/dashboard", handlers.Dashboard{Svc: d.Dashboard}.Obtener)
+	}
+
+	if d.Reportes != nil {
+		h := handlers.Reportes{Svc: d.Reportes}
+		api.GET("/reportes/ventas-diarias", h.VentasDiarias)
+		api.GET("/reportes/ventas-por-producto", h.VentasPorProducto)
+		api.GET("/reportes/ventas-por-metodo", h.VentasPorMetodo)
+		api.GET("/reportes/ventas-por-empleado", h.VentasPorEmpleado)
+		api.GET("/reportes/ventas-por-cliente", h.VentasPorCliente)
+		api.GET("/reportes/jornadas", h.Jornadas)
+		api.GET("/reportes/turnos-arqueos", h.TurnosArqueos)
+		api.GET("/reportes/inventario-valorizado", h.InventarioValorizado)
+		api.GET("/reportes/bajo-stock", h.BajoStock)
+		api.GET("/reportes/lotes-por-vencer", h.LotesPorVencer)
+		api.GET("/reportes/compras", h.Compras)
 	}
 
 	if d.Sync != nil {

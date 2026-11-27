@@ -3,6 +3,7 @@ package postgres
 import (
 	"encoding/base64"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,6 +65,32 @@ func cursorAClave(cursor string) (*string, *uuid.UUID, error) {
 		return nil, nil, shared.Validacion("Cursor inválido", shared.ErrorCampo{Campo: "query.cursor", Mensaje: "no reconocido"})
 	}
 	return &c.Clave, &c.ID, nil
+}
+
+type cursorFecha struct {
+	Fecha time.Time `json:"f"`
+	ID    uuid.UUID `json:"i"`
+}
+
+func fechaACursor(fecha time.Time, id uuid.UUID) string {
+	b, _ := json.Marshal(cursorFecha{Fecha: fecha.UTC(), ID: id})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func cursorAFecha(cursor string) (*time.Time, *uuid.UUID, error) {
+	if cursor == "" {
+		return nil, nil, nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(cursor)
+	var c cursorFecha
+	if err == nil {
+		err = json.Unmarshal(b, &c)
+	}
+	if err != nil || c.Fecha.IsZero() {
+		return nil, nil, shared.Validacion("Cursor inválido", shared.ErrorCampo{Campo: "query.cursor", Mensaje: "no reconocido"})
+	}
+	f := c.Fecha.UTC()
+	return &f, &c.ID, nil
 }
 
 // paginar recorta a `limite` y calcula el siguiente cursor con la función dada.

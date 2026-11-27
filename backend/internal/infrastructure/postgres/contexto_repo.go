@@ -24,7 +24,7 @@ func (r *ContextoRepo) Empresa(ctx context.Context, empresaID shared.ID) (contex
 		`SELECT e.id, coalesce(e.ruc, ''), e.razon_social, e.nombre_comercial, coalesce(e.rubro, ''),
 		        coalesce(e.descripcion, ''), coalesce(e.logo_url, ''), e.moneda, e.simbolo_moneda,
 		        coalesce(e.whatsapp, ''), coalesce(e.email::text, ''), coalesce(e.sitio_web, ''),
-		        coalesce(e.direccion_fiscal, ''),
+		        coalesce(e.direccion_fiscal, ''), coalesce(e.ubigeo, ''),
 		        (SELECT count(*) FROM sucursales s WHERE s.empresa_id = e.id AND s.activo AND s.deleted_at IS NULL),
 		        c.modo_operacion, c.requiere_caja_abierta, c.permitir_stock_negativo,
 		        c.usar_nombre_corto, c.usar_variantes,
@@ -33,7 +33,7 @@ func (r *ContextoRepo) Empresa(ctx context.Context, empresaID shared.ID) (contex
 		   FROM empresas e JOIN empresa_configuracion c ON c.empresa_id = e.id
 		  WHERE e.id = $1 AND e.deleted_at IS NULL`, empresaID).
 		Scan(&e.ID, &e.RUC, &e.RazonSocial, &e.NombreComercial, &e.Rubro, &e.Descripcion, &e.LogoURL, &e.Moneda,
-			&e.SimboloMoneda, &e.Whatsapp, &e.Email, &e.SitioWeb, &e.DireccionFiscal, &e.TotalSucursales,
+			&e.SimboloMoneda, &e.Whatsapp, &e.Email, &e.SitioWeb, &e.DireccionFiscal, &e.Ubigeo, &e.TotalSucursales,
 			&c.ModoOperacion, &c.RequiereCajaAbierta, &c.PermitirStockNegativo,
 			&c.UsarNombreCorto, &c.UsarVariantes,
 			&c.DiasAlertaVencimiento, &c.TicketNotaPie, &c.TicketMostrarTerminos, &c.TicketTerminos)
@@ -42,28 +42,26 @@ func (r *ContextoRepo) Empresa(ctx context.Context, empresaID shared.ID) (contex
 	}
 
 	filas, err := db.Query(ctx,
-		`SELECT id, tipo, entidad, titular, coalesce(numero_cuenta, ''), coalesce(cci, ''), coalesce(telefono, ''), coalesce(qr_url, '')
+		`SELECT id, tipo, entidad, titular, coalesce(numero_cuenta, ''), coalesce(cci, ''), coalesce(telefono, ''), coalesce(qr_url, ''),
+		        moneda, mostrar_en_tickets, orden, activo
 		   FROM cuentas_cobro WHERE empresa_id = $1 AND activo AND mostrar_en_tickets ORDER BY orden, entidad`, empresaID)
 	if err != nil {
 		return e, Traducir(err)
 	}
-	e.CuentasCobro, err = pgx.CollectRows(filas, func(f pgx.CollectableRow) (contexto.CuentaCobro, error) {
-		var k contexto.CuentaCobro
-		return k, f.Scan(&k.ID, &k.Tipo, &k.Entidad, &k.Titular, &k.NumeroCuenta, &k.CCI, &k.Telefono, &k.QRURL)
-	})
+	e.CuentasCobro, err = pgx.CollectRows(filas, escanearCuentaCobro)
 	return e, Traducir(err)
 }
 
 func (r *ContextoRepo) Sucursales(ctx context.Context, empresaID shared.ID, ids []shared.ID) ([]contexto.Sucursal, error) {
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
-		`SELECT id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), es_principal, activo
+		`SELECT id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), coalesce(email::text, ''), es_principal, activo
 		   FROM sucursales WHERE empresa_id = $1 AND id = ANY($2) AND deleted_at IS NULL ORDER BY codigo`, empresaID, ids)
 	if err != nil {
 		return nil, Traducir(err)
 	}
 	ss, err := pgx.CollectRows(filas, func(f pgx.CollectableRow) (contexto.Sucursal, error) {
 		var s contexto.Sucursal
-		return s, f.Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.EsPrincipal, &s.Activo)
+		return s, f.Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo)
 	})
 	return ss, Traducir(err)
 }
@@ -71,6 +69,7 @@ func (r *ContextoRepo) Sucursales(ctx context.Context, empresaID shared.ID, ids 
 func (r *ContextoRepo) MetodosPago(ctx context.Context, empresaID, sucursalID shared.ID) ([]contexto.MetodoPago, error) {
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
 		`SELECT m.id, m.codigo, m.nombre, m.tipo, m.requiere_referencia, m.permite_vuelto,
+		        m.cuenta_cobro_id, m.comision_porcentaje, m.es_sistema, m.activo,
 		        m.activo AND coalesce(sm.habilitado, false), m.orden
 		   FROM metodos_pago m
 		   LEFT JOIN sucursal_metodos_pago sm ON sm.metodo_pago_id = m.id AND sm.sucursal_id = $2
@@ -79,10 +78,7 @@ func (r *ContextoRepo) MetodosPago(ctx context.Context, empresaID, sucursalID sh
 	if err != nil {
 		return nil, Traducir(err)
 	}
-	ms, err := pgx.CollectRows(filas, func(f pgx.CollectableRow) (contexto.MetodoPago, error) {
-		var m contexto.MetodoPago
-		return m, f.Scan(&m.ID, &m.Codigo, &m.Nombre, &m.Tipo, &m.RequiereReferencia, &m.PermiteVuelto, &m.Habilitado, &m.Orden)
-	})
+	ms, err := pgx.CollectRows(filas, escanearMetodoPago)
 	return ms, Traducir(err)
 }
 

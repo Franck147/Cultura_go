@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	app "culturafit/backend/internal/application/catalogo"
 	domain "culturafit/backend/internal/domain/catalogo"
@@ -142,15 +145,56 @@ func (h Productos) Escanear(c *gin.Context) {
 	c.JSON(http.StatusOK, openapi.VarianteEscaneada{Producto: resumen, Variante: aVariante(variante, v)})
 }
 
-// AgregarImagen acepta JSON con URL externa. La subida de archivos (conversión
-// a .webp y almacenamiento en Cloudflare R2) llega con la integración de R2.
 func (h Productos) AgregarImagen(c *gin.Context) {
 	id, ok := paramID(c, "id")
 	if !ok {
 		return
 	}
-	if strings.HasPrefix(c.ContentType(), "multipart/") {
-		respuesta.Error(c, shared.NoImplementado("La subida de archivos a Cloudflare R2 aún no está disponible; envíe la URL de la imagen"))
+	if strings.HasPrefix(strings.ToLower(c.ContentType()), "multipart/") {
+		fh, err := c.FormFile("archivo")
+		if err != nil {
+			respuesta.Error(c, shared.Validacion("Debe adjuntar el archivo de imagen", shared.ErrorCampo{Campo: "archivo", Mensaje: "requerido"}))
+			return
+		}
+		if fh.Size > 5<<20 {
+			respuesta.Error(c, shared.ArchivoMuyGrande("La imagen supera el límite de 5 MB"))
+			return
+		}
+		f, err := fh.Open()
+		if err != nil {
+			respuesta.Error(c, err)
+			return
+		}
+		defer f.Close()
+		datos, err := io.ReadAll(io.LimitReader(f, 5<<20+1))
+		if err != nil {
+			respuesta.Error(c, err)
+			return
+		}
+		if len(datos) > 5<<20 {
+			respuesta.Error(c, shared.ArchivoMuyGrande("La imagen supera el límite de 5 MB"))
+			return
+		}
+		var orden *int
+		if v := strings.TrimSpace(c.PostForm("orden")); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 5 {
+				respuesta.Error(c, shared.Validacion("Orden inválido", shared.ErrorCampo{Campo: "orden", Mensaje: "debe estar entre 1 y 5"}))
+				return
+			}
+			orden = &n
+		}
+		var varianteID *shared.ID
+		if v := strings.TrimSpace(c.PostForm("variante_id")); v != "" {
+			vid, err := uuid.Parse(v)
+			if err != nil {
+				respuesta.Error(c, shared.Validacion("variante_id inválido", shared.ErrorCampo{Campo: "variante_id", Mensaje: "debe ser UUID"}))
+				return
+			}
+			varianteID = &vid
+		}
+		img, err := h.Svc.SubirImagen(c.Request.Context(), id, datos, orden, varianteID)
+		responder(c, http.StatusCreated, img, err, aImagen)
 		return
 	}
 	var req openapi.ImagenUrlInput

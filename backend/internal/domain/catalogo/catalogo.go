@@ -158,6 +158,10 @@ type Imagen struct {
 	Origen     string
 	URL        string
 	R2Key      string
+	MimeType   string
+	Ancho      int
+	Alto       int
+	PesoBytes  int
 	Orden      int
 }
 
@@ -348,7 +352,7 @@ type ProductoRepositorio interface {
 	Guardar(ctx context.Context, p Producto, nuevo bool, eliminarVariantes []shared.ID) error
 	Eliminar(ctx context.Context, empresaID, id shared.ID) error
 	AgregarImagen(ctx context.Context, empresaID shared.ID, img Imagen) error
-	EliminarImagen(ctx context.Context, empresaID, productoID, imagenID shared.ID) error
+	EliminarImagen(ctx context.Context, empresaID, productoID, imagenID shared.ID) (Imagen, error)
 	Kpis(ctx context.Context, empresaID, sucursalID shared.ID) (Kpis, error)
 	// Descripciones devuelve "Producto Variante" de variantes vigentes de la empresa.
 	Descripciones(ctx context.Context, empresaID shared.ID, ids []shared.ID) (map[shared.ID]DescripcionVariante, error)
