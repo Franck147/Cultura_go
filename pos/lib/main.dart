@@ -19,11 +19,13 @@ class CulturaPos extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sesion = ref.watch(sesionProvider);
+    final themeMode = ref.watch(temaProvider);
     return MaterialApp(
       title: 'Cultura Fit POS',
       debugShowCheckedModeBanner: false,
       theme: temaClaro(),
       darkTheme: temaOscuro(),
+      themeMode: themeMode,
       home: switch (sesion) {
         AsyncData(value: null) => const PantallaLogin(),
         AsyncData() => const PantallaInicio(),

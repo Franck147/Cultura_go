@@ -2,7 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Error de la API en formato Problem Details (RFC 9457) o falta de conexión.
 class ErrorApi implements Exception {
   const ErrorApi({this.status, required this.codigo, required this.mensaje, this.campos = const []});
 
@@ -17,7 +16,6 @@ class ErrorApi implements Exception {
   final String mensaje;
   final List<String> campos;
 
-  /// Sin respuesta del servidor (red caída, timeout): la operación puede ir a la cola offline.
   bool get sinConexion => status == null;
 
   factory ErrorApi.de(Object e) {
@@ -46,16 +44,16 @@ class ErrorApi implements Exception {
   String toString() => campos.isEmpty ? mensaje : '$mensaje (${campos.join('; ')})';
 }
 
-/// Servidor por defecto en desarrollo: el emulador Android ve la PC en 10.0.2.2.
 String servidorPorDefecto() =>
-    kIsWeb ? 'http://localhost:8080/api/v1' : 'http://10.0.2.2:8080/api/v1';
+    kIsWeb || defaultTargetPlatform != TargetPlatform.android
+        ? 'http://localhost:8080/api/v1'
+        : 'http://10.0.2.2:8080/api/v1';
 
 class Tokens {
   const Tokens(this.acceso, this.refresco);
   final String acceso, refresco;
 }
 
-/// Guarda los tokens en el almacén seguro del sistema (Keystore en Android).
 class AlmacenTokens {
   static const _s = FlutterSecureStorage();
 
@@ -76,8 +74,6 @@ class AlmacenTokens {
   }
 }
 
-/// Cliente HTTP: agrega token y sucursal, renueva el access token una vez ante
-/// un 401 y reintenta (todas las escrituras del POS llevan id: reintentar es seguro).
 class Api {
   Api(this._tokens) {
     _dio.interceptors.add(InterceptorsWrapper(
@@ -122,6 +118,16 @@ class Api {
 
   bool get tieneTokens => _acceso != null;
 
+  String? urlAsset(String? url) {
+    if (url == null || url.isEmpty) return null;
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    if (url.startsWith('/') && servidor.isNotEmpty) {
+      final uri = Uri.tryParse(servidor);
+      if (uri != null && uri.hasScheme) return '${uri.origin}$url';
+    }
+    return url;
+  }
+
   Future<void> cargarTokens() async {
     final t = await _tokens.leer();
     _acceso = t?.acceso;
@@ -139,7 +145,6 @@ class Api {
     await _tokens.borrar();
   }
 
-  /// Una sola renovación a la vez: las peticiones que fallan juntas esperan la misma.
   Future<bool> _renovar() {
     final enCurso = _renovando;
     if (enCurso != null) return enCurso;
@@ -165,9 +170,39 @@ class Api {
       _llamar(() => _dio.get<Map<String, dynamic>>(ruta,
           queryParameters: query, options: Options(extra: {'sinSucursal': sinSucursal})));
 
-  Future<Map<String, dynamic>> post(String ruta, Object? cuerpo, {bool publica = false, Duration? espera}) =>
+  Future<String> getTexto(String ruta, {Map<String, dynamic>? query, bool sinSucursal = false}) async {
+    try {
+      final r = await _dio.get<String>(ruta,
+          queryParameters: query,
+          options: Options(responseType: ResponseType.plain, extra: {'sinSucursal': sinSucursal}));
+      return r.data ?? '';
+    } catch (e) {
+      throw ErrorApi.de(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> post(String ruta, Object? cuerpo, {bool publica = false, bool sinSucursal = false, Duration? espera}) =>
       _llamar(() => _dio.post<Map<String, dynamic>>(ruta,
-          data: cuerpo, options: Options(extra: {'publica': publica}, receiveTimeout: espera)));
+          data: cuerpo, options: Options(extra: {'publica': publica, 'sinSucursal': sinSucursal}, receiveTimeout: espera)));
+
+  Future<Map<String, dynamic>> patch(String ruta, Object? cuerpo, {bool sinSucursal = false}) =>
+      _llamar(() => _dio.patch<Map<String, dynamic>>(ruta,
+          data: cuerpo, options: Options(extra: {'sinSucursal': sinSucursal})));
+
+  Future<Map<String, dynamic>> put(String ruta, Object? cuerpo, {bool sinSucursal = false}) =>
+      _llamar(() => _dio.put<Map<String, dynamic>>(ruta,
+          data: cuerpo, options: Options(extra: {'sinSucursal': sinSucursal})));
+
+  Future<void> delete(String ruta, {bool sinSucursal = false}) async {
+    try {
+      await _dio.delete<dynamic>(ruta, options: Options(extra: {'sinSucursal': sinSucursal}));
+    } catch (e) {
+      throw ErrorApi.de(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> postMultipart(String ruta, FormData formData) =>
+      _llamar(() => _dio.post<Map<String, dynamic>>(ruta, data: formData));
 
   Future<Map<String, dynamic>> _llamar(Future<Response<Map<String, dynamic>>> Function() f) async {
     try {

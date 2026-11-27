@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../datos/api.dart';
 import '../estado/sesion.dart';
+import 'componentes.dart';
+import 'tema.dart';
 
 class PantallaLogin extends ConsumerStatefulWidget {
   const PantallaLogin({super.key});
@@ -58,91 +60,153 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _form,
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Icon(Icons.point_of_sale, size: 56, color: t.colorScheme.primary),
-                      const SizedBox(height: 12),
-                      Text('Cultura Fit POS', textAlign: TextAlign.center, style: t.textTheme.headlineSmall),
-                      const SizedBox(height: 4),
-                      Text('Inicia sesión para registrar este equipo en tu caja',
-                          textAlign: TextAlign.center, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                      const SizedBox(height: 28),
-                      TextFormField(
-                        controller: _email,
-                        decoration: const InputDecoration(labelText: 'Correo', prefixIcon: Icon(Icons.mail_outline)),
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        textInputAction: TextInputAction.next,
-                        validator: (v) => v == null || !v.contains('@') ? 'Ingresa tu correo' : null,
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _clave,
-                        obscureText: !_verClave,
-                        decoration: InputDecoration(
-                          labelText: 'Contraseña',
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            tooltip: _verClave ? 'Ocultar' : 'Mostrar',
-                            icon: Icon(_verClave ? Icons.visibility_off : Icons.visibility),
-                            onPressed: () => setState(() => _verClave = !_verClave),
-                          ),
-                        ),
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _ingresar(),
-                        validator: (v) => v == null || v.length < 8 ? 'Mínimo 8 caracteres' : null,
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 16),
-                        Text(_error!, style: TextStyle(color: t.colorScheme.error)),
-                      ],
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        onPressed: _enviando ? null : _ingresar,
-                        child: _enviando
-                            ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                            : const Text('Ingresar'),
-                      ),
-                      const SizedBox(height: 16),
-                      ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
-                        title: const Text('Servidor'),
-                        subtitle: Text(_servidor.text, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        children: [
-                          TextFormField(
-                            controller: _servidor,
-                            keyboardType: TextInputType.url,
-                            inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
-                            decoration: const InputDecoration(
-                              labelText: 'Dirección de la API',
-                              helperText: 'Emulador: http://10.0.2.2:8080/api/v1 · Celular: http://IP-de-la-PC:8080/api/v1',
-                              helperMaxLines: 2,
-                            ),
-                            onChanged: (_) => setState(() {}),
-                            validator: (v) => v == null || !v.startsWith('http') ? 'Debe empezar con http:// o https://' : null,
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                      ),
+    final p = context.paleta;
+    final oscuro = ref.watch(temaProvider) == ThemeMode.dark;
+    final ancho = MediaQuery.sizeOf(context).width;
+    final escritorio = ancho >= 900;
+
+    final formulario = Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: EntradaAnimada(
+            child: Form(
+              key: _form,
+              child: AutofillGroup(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!escritorio) ...[
+                      Row(children: [
+                        Icon(Icons.fitness_center, color: p.marca, size: 24),
+                        const SizedBox(width: 8),
+                        Text('Cultura Fit', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.tinta)),
+                      ]),
+                      const SizedBox(height: 20),
                     ],
-                  ),
+                    Text('Iniciar sesión', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, color: p.tinta, letterSpacing: -0.4)),
+                    const SizedBox(height: 4),
+                    Text('Ingresa con tu cuenta de empleado.', style: TextStyle(fontSize: 14, color: p.tenue)),
+                    const SizedBox(height: 24),
+                    if (_error != null) ...[
+                      BannerAviso(texto: _error!, tono: TonoInsignia.rojo, icono: Icons.error_outline),
+                      const SizedBox(height: 16),
+                    ],
+                    TextFormField(
+                      controller: _email,
+                      decoration: const InputDecoration(labelText: 'Correo', prefixIcon: Icon(Icons.mail_outline)),
+                      keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
+                      textInputAction: TextInputAction.next,
+                      validator: (v) => v == null || !v.contains('@') ? 'Ingresa tu correo' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _clave,
+                      obscureText: !_verClave,
+                      decoration: InputDecoration(
+                        labelText: 'Contraseña',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          tooltip: _verClave ? 'Ocultar' : 'Mostrar',
+                          icon: Icon(_verClave ? Icons.visibility_off : Icons.visibility),
+                          onPressed: () => setState(() => _verClave = !_verClave),
+                        ),
+                      ),
+                      autofillHints: const [AutofillHints.password],
+                      onFieldSubmitted: (_) => _ingresar(),
+                      validator: (v) => v == null || v.length < 8 ? 'Mínimo 8 caracteres' : null,
+                    ),
+                    const SizedBox(height: 22),
+                    FilledButton(
+                      onPressed: _enviando ? null : _ingresar,
+                      child: _enviando
+                          ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                          : const Text('Entrar'),
+                    ),
+                    const SizedBox(height: 16),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text('Servidor API', style: TextStyle(fontSize: 13, color: p.tenue)),
+                      subtitle: Text(_servidor.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.tinta)),
+                      children: [
+                        TextFormField(
+                          controller: _servidor,
+                          keyboardType: TextInputType.url,
+                          inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+                          decoration: const InputDecoration(
+                            labelText: 'URL base de la API',
+                            helperText: 'PC/Web: http://localhost:8080/api/v1 · Android: http://10.0.2.2:8080/api/v1',
+                            helperMaxLines: 2,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          validator: (v) => v == null || !v.startsWith('http') ? 'Debe empezar con http:// o https://' : null,
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          if (escritorio)
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    color: p.barra,
+                    padding: const EdgeInsets.all(40),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(children: [
+                          Icon(Icons.fitness_center, color: Color(0xFF34D399), size: 24),
+                          SizedBox(width: 10),
+                          Text('Cultura Fit', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Colors.white)),
+                        ]),
+                        const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Ventas, caja, inventario y reportes de tus sucursales en un solo lugar.',
+                              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: Colors.white, height: 1.2),
+                            ),
+                            SizedBox(height: 12),
+                            Text('Suplementos deportivos · Ayacucho · PEN (S/)', style: TextStyle(fontSize: 14, color: Colors.white60)),
+                          ],
+                        ),
+                        const Text('POS Multi-Sucursal Offline-First', style: TextStyle(fontSize: 12, color: Colors.white38)),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(child: formulario),
+              ],
+            )
+          else
+            SafeArea(child: formulario),
+          Positioned(
+            top: 14,
+            right: 14,
+            child: SafeArea(
+              child: IconButton.outlined(
+                tooltip: oscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro',
+                icon: Icon(oscuro ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 18),
+                onPressed: () => ref.read(temaProvider.notifier).alternar(),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

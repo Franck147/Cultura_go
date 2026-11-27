@@ -7,10 +7,6 @@ import '../nucleo/texto.dart';
 
 part 'base_local.g.dart';
 
-/// Réplica genérica de las 27 tablas de `GET /sync/pull`: una fila por
-/// (tabla, id) con su JSON tal cual llega del servidor. Las consultas del POS
-/// leen los campos con `json_extract`, así un cambio de columnas en el backend
-/// no exige migrar la base local.
 @DataClassName('FilaSync')
 class Filas extends Table {
   TextColumn get tabla => text()();
@@ -22,7 +18,6 @@ class Filas extends Table {
   Set<Column> get primaryKey => {tabla, id};
 }
 
-/// Cola de operaciones offline (`docs/sync-offline.md` · cola_operaciones).
 @DataClassName('OperacionLocal')
 class Cola extends Table {
   TextColumn get id => text()();
@@ -49,11 +44,13 @@ class Ajustes extends Table {
   Set<Column> get primaryKey => {clave};
 }
 
-/// Catálogo listo para vender, derivado de la réplica tras cada pull.
 @DataClassName('ItemCatalogo')
 class Catalogo extends Table {
   TextColumn get varianteId => text()();
   TextColumn get nombre => text()();
+  TextColumn get nombreCorto => text().nullable()();
+  TextColumn get categoriaId => text().nullable()();
+  TextColumn get imagenUrl => text().nullable()();
   TextColumn get codigo => text().nullable()();
   TextColumn get codigos => text().withDefault(const Constant(' '))();
   IntColumn get precio => integer()();
@@ -66,17 +63,16 @@ class Catalogo extends Table {
   Set<Column> get primaryKey => {varianteId};
 }
 
-/// Ventas emitidas desde este equipo (online u offline), para el turno y el historial.
 @DataClassName('VentaLocal')
 class VentasLocales extends Table {
   TextColumn get id => text()();
   TextColumn get numero => text()();
   IntColumn get total => integer()();
   TextColumn get turnoId => text().nullable()();
-  TextColumn get pagos => text()(); // [{metodo_pago_id, nombre, monto}] en céntimos
+  TextColumn get pagos => text()();
   DateTimeColumn get fecha => dateTime()();
   BoolColumn get offline => boolean()();
-  TextColumn get estado => text()(); // SINCRONIZADA · PENDIENTE · RECHAZADA
+  TextColumn get estado => text()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -95,8 +91,14 @@ abstract final class EstadoOperacion {
 }
 
 class MetodoPago {
-  const MetodoPago({required this.id, required this.codigo, required this.nombre, required this.tipo,
-      required this.requiereReferencia, required this.permiteVuelto});
+  const MetodoPago({
+    required this.id,
+    required this.codigo,
+    required this.nombre,
+    required this.tipo,
+    required this.requiereReferencia,
+    required this.permiteVuelto,
+  });
   final String id, codigo, nombre, tipo;
   final bool requiereReferencia, permiteVuelto;
   bool get esEfectivo => tipo == 'EFECTIVO';
@@ -118,7 +120,7 @@ class BaseLocal extends _$BaseLocal {
             ));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -143,11 +145,14 @@ class BaseLocal extends _$BaseLocal {
             await m.createAll();
             await customStatement('CREATE INDEX ix_filas_tabla ON filas (tabla)');
             await customStatement('CREATE INDEX ix_cola_estado ON cola (estado, secuencia)');
+            return;
+          }
+          if (from < 3) {
+            await customStatement('DROP TABLE IF EXISTS catalogo');
+            await m.createTable(catalogo);
           }
         },
       );
-
-  // ------------------------------------------------------------ Ajustes
 
   Future<String?> ajuste(String clave) async =>
       (await (select(ajustes)..where((a) => a.clave.equals(clave))).getSingleOrNull())?.valor;
@@ -164,14 +169,11 @@ class BaseLocal extends _$BaseLocal {
 
   Future<void> guardarAjusteJson(String clave, Object valor) => guardarAjuste(clave, jsonEncode(valor));
 
-  /// Borra todo lo local (cerrar sesión en otro dispositivo o empresa).
   Future<void> vaciar() => transaction(() async {
         for (final t in allTables) {
           await delete(t).go();
         }
       });
-
-  // ------------------------------------------------------------ Réplica
 
   Future<void> aplicarPull(Map<String, dynamic> cambios, List<dynamic> eliminaciones) => batch((b) {
         cambios.forEach((tabla, filasTabla) {
@@ -180,10 +182,11 @@ class BaseLocal extends _$BaseLocal {
             b.insert(
               filas,
               FilasCompanion.insert(
-                  tabla: tabla,
-                  id: m['id'] as String,
-                  version: int.parse('${m['version_sync']}'),
-                  datos: jsonEncode(m)),
+                tabla: tabla,
+                id: m['id'] as String,
+                version: int.parse('${m['version_sync']}'),
+                datos: jsonEncode(m),
+              ),
               mode: InsertMode.insertOrReplace,
             );
           }
@@ -202,6 +205,84 @@ class BaseLocal extends _$BaseLocal {
   Future<Map<String, dynamic>?> configuracion() async {
     final f = await (select(filas)..where((x) => x.tabla.equals('empresa_configuracion'))).getSingleOrNull();
     return f == null ? null : jsonDecode(f.datos) as Map<String, dynamic>;
+  }
+
+  Future<List<({String id, String nombre})>> categoriasLocales() async {
+    final rows = await customSelect(
+      '''SELECT id, json_extract(datos, '\$.nombre') AS nombre
+           FROM filas
+          WHERE tabla = 'categorias'
+            AND coalesce(json_extract(datos, '\$.activo'), 1) = 1
+            AND json_extract(datos, '\$.deleted_at') IS NULL
+          ORDER BY coalesce(json_extract(datos, '\$.orden'), 0), nombre''',
+    ).get();
+    return [for (final r in rows) (id: r.read<String>('id'), nombre: r.read<String>('nombre'))];
+  }
+
+  Future<List<Map<String, dynamic>>> clientesLocales(String q, {bool soloConDeuda = false, int limite = 80}) async {
+    final rows = await (select(filas)..where((f) => f.tabla.equals('clientes'))).get();
+    final filtro = normalizar(q);
+    final salida = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final m = jsonDecode(r.datos) as Map<String, dynamic>;
+      if (m['deleted_at'] != null || m['activo'] == false) continue;
+      if (soloConDeuda && (double.tryParse('${m['deuda_actual'] ?? 0}') ?? 0) <= 0) continue;
+      if (filtro.isNotEmpty) {
+        final texto = normalizar('${m['nombre_razon_social'] ?? ''} ${m['numero_documento'] ?? ''} ${m['telefono'] ?? ''}');
+        if (!filtro.split(' ').where((p) => p.isNotEmpty).every(texto.contains)) continue;
+      }
+      salida.add(m);
+      if (salida.length >= limite) break;
+    }
+    salida.sort((a, b) => '${a['nombre_razon_social'] ?? ''}'.compareTo('${b['nombre_razon_social'] ?? ''}'));
+    return salida;
+  }
+
+  Future<List<({String id, String codigo, String nombre})>> conceptosCajaLocales(String tipo) async {
+    final rows = await customSelect(
+      '''SELECT id, json_extract(datos, '\$.codigo') AS codigo, json_extract(datos, '\$.nombre') AS nombre
+           FROM filas
+          WHERE tabla = 'conceptos_caja'
+            AND json_extract(datos, '\$.tipo') = ?
+            AND coalesce(json_extract(datos, '\$.activo'), 1) = 1
+            AND json_extract(datos, '\$.codigo') <> 'DEVOLUCION_CLIENTE'
+          ORDER BY nombre''',
+      variables: [Variable.withString(tipo)],
+    ).get();
+    return [
+      for (final r in rows)
+        (id: r.read<String>('id'), codigo: r.readNullable<String>('codigo') ?? '', nombre: r.read<String>('nombre')),
+    ];
+  }
+
+  Future<List<Map<String, dynamic>>> sucursalesLocales() async {
+    final rows = await (select(filas)..where((f) => f.tabla.equals('sucursales'))).get();
+    final lista = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final m = jsonDecode(r.datos) as Map<String, dynamic>;
+      if (m['deleted_at'] == null && m['activo'] != false) lista.add(m);
+    }
+    lista.sort((a, b) => '${a['codigo'] ?? ''}'.compareTo('${b['codigo'] ?? ''}'));
+    return lista;
+  }
+
+  Future<List<Map<String, dynamic>>> empleadosConPin() async {
+    final rows = await (select(filas)..where((f) => f.tabla.equals('empleados'))).get();
+    return [
+      for (final r in rows) jsonDecode(r.datos) as Map<String, dynamic>,
+    ].where((m) => m['activo'] != false).toList();
+  }
+
+  Future<Map<String, dynamic>?> impresoraPredeterminada() async {
+    final rows = await (select(filas)..where((f) => f.tabla.equals('impresoras'))).get();
+    Map<String, dynamic>? primera;
+    for (final r in rows) {
+      final m = jsonDecode(r.datos) as Map<String, dynamic>;
+      if (m['activo'] == false) continue;
+      primera ??= m;
+      if (m['es_predeterminada'] == true) return m;
+    }
+    return primera;
   }
 
   Future<List<MetodoPago>> metodosPago(String sucursalId) async {
@@ -245,9 +326,6 @@ class BaseLocal extends _$BaseLocal {
     return r == null ? null : SerieLocal(r.read<String>('id'), r.read<String>('serie'), r.read<int>('correlativo'));
   }
 
-  /// Siguiente número offline: el mayor entre el correlativo replicado y el
-  /// último usado en este equipo, más uno. Cada caja tiene su serie, así que
-  /// otro equipo no puede emitir el mismo número.
   Future<int> siguienteNumero(SerieLocal s) => transaction(() async {
         final usado = int.tryParse(await ajuste('numero:${s.id}') ?? '') ?? 0;
         final n = (usado > s.correlativo ? usado : s.correlativo) + 1;
@@ -260,20 +338,23 @@ class BaseLocal extends _$BaseLocal {
         if (numero > usado) await guardarAjuste('numero:$serieId', '$numero');
       });
 
-  // ------------------------------------------------------------ Catálogo
-
-  /// Recalcula el catálogo vendible de la sucursal desde la réplica y vuelve a
-  /// descontar las ventas que aún esperan sincronizarse.
   Future<void> reconstruirCatalogo(String sucursalId) async {
+    final cfg = await configuracion();
+    final usarCorto = cfg?['usar_nombre_corto'] == true;
     final filasCatalogo = await customSelect(
       '''SELECT v.id AS variante_id,
                 json_extract(p.datos, '\$.nombre') AS producto,
+                json_extract(p.datos, '\$.nombre_corto') AS nombre_corto,
+                json_extract(p.datos, '\$.categoria_id') AS categoria_id,
                 json_extract(v.datos, '\$.nombre') AS variante,
                 json_extract(v.datos, '\$.codigo') AS codigo,
                 coalesce(json_extract(ps.datos, '\$.precio_venta'), json_extract(v.datos, '\$.precio_venta')) AS precio,
                 json_extract(v.datos, '\$.sku_id') AS sku_id,
                 json_extract(v.datos, '\$.factor_sku') AS factor,
                 json_extract(s.datos, '\$.cantidad') AS stock,
+                (SELECT json_extract(img.datos, '\$.url') FROM filas img
+                  WHERE img.tabla = 'producto_imagenes' AND json_extract(img.datos, '\$.producto_id') = p.id
+                  ORDER BY coalesce(json_extract(img.datos, '\$.orden'), 99) LIMIT 1) AS imagen_url,
                 (SELECT group_concat(json_extract(c.datos, '\$.codigo'), ' ') FROM filas c
                   WHERE c.tabla = 'codigos_barra' AND json_extract(c.datos, '\$.variante_id') = v.id) AS codigos
            FROM filas v
@@ -297,8 +378,10 @@ class BaseLocal extends _$BaseLocal {
       await batch((b) {
         for (final r in filasCatalogo) {
           final producto = r.read<String>('producto');
+          final corto = r.readNullable<String>('nombre_corto');
+          final base = usarCorto && corto != null && corto.isNotEmpty ? corto : producto;
           final variante = r.readNullable<String>('variante');
-          final nombre = variante == null || variante.isEmpty ? producto : '$producto · $variante';
+          final nombre = variante == null || variante.isEmpty ? base : '$base · $variante';
           final codigo = r.readNullable<String>('codigo');
           final codigos = r.readNullable<String>('codigos') ?? '';
           b.insert(
@@ -306,13 +389,16 @@ class BaseLocal extends _$BaseLocal {
             CatalogoCompanion.insert(
               varianteId: r.read<String>('variante_id'),
               nombre: nombre,
+              nombreCorto: Value(corto),
+              categoriaId: Value(r.readNullable<String>('categoria_id')),
+              imagenUrl: Value(r.readNullable<String>('imagen_url')),
               codigo: Value(codigo),
               codigos: Value(' $codigos '),
               precio: (r.read<double>('precio') * 100).round(),
               skuId: Value(r.readNullable<String>('sku_id')),
               factor: Value(r.readNullable<double>('factor') ?? 1),
               stockSku: Value(r.readNullable<double>('stock') ?? (r.readNullable<String>('sku_id') == null ? null : 0)),
-              busqueda: normalizar('$nombre ${codigo ?? ''} $codigos'),
+              busqueda: normalizar('$producto ${corto ?? ''} ${variante ?? ''} ${codigo ?? ''} $codigos'),
             ),
           );
         }
@@ -323,7 +409,6 @@ class BaseLocal extends _$BaseLocal {
     });
   }
 
-  /// Descuenta del stock local las líneas de una venta (todas las variantes del mismo SKU).
   Future<void> descontarStock(Map<String, dynamic> venta) async {
     for (final l in venta['lineas'] as List<dynamic>) {
       final varianteId = l['variante_id'] as String?;
@@ -336,8 +421,11 @@ class BaseLocal extends _$BaseLocal {
     }
   }
 
-  Future<List<ItemCatalogo>> buscar(String texto, {int limite = 60}) {
+  Future<List<ItemCatalogo>> buscar(String texto, {String? categoriaId, int limite = 60}) {
     final q = select(catalogo);
+    if (categoriaId != null && categoriaId.isNotEmpty) {
+      q.where((c) => c.categoriaId.equals(categoriaId));
+    }
     final palabras = normalizar(texto).split(' ').where((p) => p.isNotEmpty);
     for (final p in palabras) {
       q.where((c) => c.busqueda.like('%$p%'));
@@ -348,7 +436,6 @@ class BaseLocal extends _$BaseLocal {
     return q.get();
   }
 
-  /// Coincidencia exacta por código de barras o código interno (lector USB/BT o cámara).
   Future<ItemCatalogo?> porCodigo(String codigo) {
     final c = codigo.trim();
     return (select(catalogo)
@@ -358,8 +445,6 @@ class BaseLocal extends _$BaseLocal {
   }
 
   Stream<int> totalCatalogo() => catalogo.count().watchSingle();
-
-  // ------------------------------------------------------------ Cola
 
   Future<String> encolar(String id, String tipo, Map<String, dynamic> datos, {List<String> dependeDe = const []}) =>
       transaction(() async {
@@ -402,8 +487,6 @@ class BaseLocal extends _$BaseLocal {
       .watch();
 
   Future<OperacionLocal?> operacion(String id) => (select(cola)..where((o) => o.id.equals(id))).getSingleOrNull();
-
-  // ------------------------------------------------------------ Ventas locales
 
   Future<void> guardarVenta(VentasLocalesCompanion v) => into(ventasLocales).insertOnConflictUpdate(v);
 

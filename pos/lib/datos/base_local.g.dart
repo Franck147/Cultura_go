@@ -1132,6 +1132,39 @@ class $CatalogoTable extends Catalogo
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _nombreCortoMeta = const VerificationMeta(
+    'nombreCorto',
+  );
+  @override
+  late final GeneratedColumn<String> nombreCorto = GeneratedColumn<String>(
+    'nombre_corto',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _categoriaIdMeta = const VerificationMeta(
+    'categoriaId',
+  );
+  @override
+  late final GeneratedColumn<String> categoriaId = GeneratedColumn<String>(
+    'categoria_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _imagenUrlMeta = const VerificationMeta(
+    'imagenUrl',
+  );
+  @override
+  late final GeneratedColumn<String> imagenUrl = GeneratedColumn<String>(
+    'imagen_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _codigoMeta = const VerificationMeta('codigo');
   @override
   late final GeneratedColumn<String> codigo = GeneratedColumn<String>(
@@ -1207,6 +1240,9 @@ class $CatalogoTable extends Catalogo
   List<GeneratedColumn> get $columns => [
     varianteId,
     nombre,
+    nombreCorto,
+    categoriaId,
+    imagenUrl,
     codigo,
     codigos,
     precio,
@@ -1242,6 +1278,30 @@ class $CatalogoTable extends Catalogo
       );
     } else if (isInserting) {
       context.missing(_nombreMeta);
+    }
+    if (data.containsKey('nombre_corto')) {
+      context.handle(
+        _nombreCortoMeta,
+        nombreCorto.isAcceptableOrUnknown(
+          data['nombre_corto']!,
+          _nombreCortoMeta,
+        ),
+      );
+    }
+    if (data.containsKey('categoria_id')) {
+      context.handle(
+        _categoriaIdMeta,
+        categoriaId.isAcceptableOrUnknown(
+          data['categoria_id']!,
+          _categoriaIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('imagen_url')) {
+      context.handle(
+        _imagenUrlMeta,
+        imagenUrl.isAcceptableOrUnknown(data['imagen_url']!, _imagenUrlMeta),
+      );
     }
     if (data.containsKey('codigo')) {
       context.handle(
@@ -1306,6 +1366,18 @@ class $CatalogoTable extends Catalogo
         DriftSqlType.string,
         data['${effectivePrefix}nombre'],
       )!,
+      nombreCorto: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nombre_corto'],
+      ),
+      categoriaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}categoria_id'],
+      ),
+      imagenUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}imagen_url'],
+      ),
       codigo: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}codigo'],
@@ -1346,6 +1418,9 @@ class $CatalogoTable extends Catalogo
 class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
   final String varianteId;
   final String nombre;
+  final String? nombreCorto;
+  final String? categoriaId;
+  final String? imagenUrl;
   final String? codigo;
   final String codigos;
   final int precio;
@@ -1356,6 +1431,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
   const ItemCatalogo({
     required this.varianteId,
     required this.nombre,
+    this.nombreCorto,
+    this.categoriaId,
+    this.imagenUrl,
     this.codigo,
     required this.codigos,
     required this.precio,
@@ -1369,6 +1447,15 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     final map = <String, Expression>{};
     map['variante_id'] = Variable<String>(varianteId);
     map['nombre'] = Variable<String>(nombre);
+    if (!nullToAbsent || nombreCorto != null) {
+      map['nombre_corto'] = Variable<String>(nombreCorto);
+    }
+    if (!nullToAbsent || categoriaId != null) {
+      map['categoria_id'] = Variable<String>(categoriaId);
+    }
+    if (!nullToAbsent || imagenUrl != null) {
+      map['imagen_url'] = Variable<String>(imagenUrl);
+    }
     if (!nullToAbsent || codigo != null) {
       map['codigo'] = Variable<String>(codigo);
     }
@@ -1389,6 +1476,15 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     return CatalogoCompanion(
       varianteId: Value(varianteId),
       nombre: Value(nombre),
+      nombreCorto: nombreCorto == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nombreCorto),
+      categoriaId: categoriaId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoriaId),
+      imagenUrl: imagenUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(imagenUrl),
       codigo: codigo == null && nullToAbsent
           ? const Value.absent()
           : Value(codigo),
@@ -1413,6 +1509,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     return ItemCatalogo(
       varianteId: serializer.fromJson<String>(json['varianteId']),
       nombre: serializer.fromJson<String>(json['nombre']),
+      nombreCorto: serializer.fromJson<String?>(json['nombreCorto']),
+      categoriaId: serializer.fromJson<String?>(json['categoriaId']),
+      imagenUrl: serializer.fromJson<String?>(json['imagenUrl']),
       codigo: serializer.fromJson<String?>(json['codigo']),
       codigos: serializer.fromJson<String>(json['codigos']),
       precio: serializer.fromJson<int>(json['precio']),
@@ -1428,6 +1527,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     return <String, dynamic>{
       'varianteId': serializer.toJson<String>(varianteId),
       'nombre': serializer.toJson<String>(nombre),
+      'nombreCorto': serializer.toJson<String?>(nombreCorto),
+      'categoriaId': serializer.toJson<String?>(categoriaId),
+      'imagenUrl': serializer.toJson<String?>(imagenUrl),
       'codigo': serializer.toJson<String?>(codigo),
       'codigos': serializer.toJson<String>(codigos),
       'precio': serializer.toJson<int>(precio),
@@ -1441,6 +1543,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
   ItemCatalogo copyWith({
     String? varianteId,
     String? nombre,
+    Value<String?> nombreCorto = const Value.absent(),
+    Value<String?> categoriaId = const Value.absent(),
+    Value<String?> imagenUrl = const Value.absent(),
     Value<String?> codigo = const Value.absent(),
     String? codigos,
     int? precio,
@@ -1451,6 +1556,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
   }) => ItemCatalogo(
     varianteId: varianteId ?? this.varianteId,
     nombre: nombre ?? this.nombre,
+    nombreCorto: nombreCorto.present ? nombreCorto.value : this.nombreCorto,
+    categoriaId: categoriaId.present ? categoriaId.value : this.categoriaId,
+    imagenUrl: imagenUrl.present ? imagenUrl.value : this.imagenUrl,
     codigo: codigo.present ? codigo.value : this.codigo,
     codigos: codigos ?? this.codigos,
     precio: precio ?? this.precio,
@@ -1465,6 +1573,13 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
           ? data.varianteId.value
           : this.varianteId,
       nombre: data.nombre.present ? data.nombre.value : this.nombre,
+      nombreCorto: data.nombreCorto.present
+          ? data.nombreCorto.value
+          : this.nombreCorto,
+      categoriaId: data.categoriaId.present
+          ? data.categoriaId.value
+          : this.categoriaId,
+      imagenUrl: data.imagenUrl.present ? data.imagenUrl.value : this.imagenUrl,
       codigo: data.codigo.present ? data.codigo.value : this.codigo,
       codigos: data.codigos.present ? data.codigos.value : this.codigos,
       precio: data.precio.present ? data.precio.value : this.precio,
@@ -1480,6 +1595,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     return (StringBuffer('ItemCatalogo(')
           ..write('varianteId: $varianteId, ')
           ..write('nombre: $nombre, ')
+          ..write('nombreCorto: $nombreCorto, ')
+          ..write('categoriaId: $categoriaId, ')
+          ..write('imagenUrl: $imagenUrl, ')
           ..write('codigo: $codigo, ')
           ..write('codigos: $codigos, ')
           ..write('precio: $precio, ')
@@ -1495,6 +1613,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
   int get hashCode => Object.hash(
     varianteId,
     nombre,
+    nombreCorto,
+    categoriaId,
+    imagenUrl,
     codigo,
     codigos,
     precio,
@@ -1509,6 +1630,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
       (other is ItemCatalogo &&
           other.varianteId == this.varianteId &&
           other.nombre == this.nombre &&
+          other.nombreCorto == this.nombreCorto &&
+          other.categoriaId == this.categoriaId &&
+          other.imagenUrl == this.imagenUrl &&
           other.codigo == this.codigo &&
           other.codigos == this.codigos &&
           other.precio == this.precio &&
@@ -1521,6 +1645,9 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
 class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   final Value<String> varianteId;
   final Value<String> nombre;
+  final Value<String?> nombreCorto;
+  final Value<String?> categoriaId;
+  final Value<String?> imagenUrl;
   final Value<String?> codigo;
   final Value<String> codigos;
   final Value<int> precio;
@@ -1532,6 +1659,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   const CatalogoCompanion({
     this.varianteId = const Value.absent(),
     this.nombre = const Value.absent(),
+    this.nombreCorto = const Value.absent(),
+    this.categoriaId = const Value.absent(),
+    this.imagenUrl = const Value.absent(),
     this.codigo = const Value.absent(),
     this.codigos = const Value.absent(),
     this.precio = const Value.absent(),
@@ -1544,6 +1674,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   CatalogoCompanion.insert({
     required String varianteId,
     required String nombre,
+    this.nombreCorto = const Value.absent(),
+    this.categoriaId = const Value.absent(),
+    this.imagenUrl = const Value.absent(),
     this.codigo = const Value.absent(),
     this.codigos = const Value.absent(),
     required int precio,
@@ -1559,6 +1692,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   static Insertable<ItemCatalogo> custom({
     Expression<String>? varianteId,
     Expression<String>? nombre,
+    Expression<String>? nombreCorto,
+    Expression<String>? categoriaId,
+    Expression<String>? imagenUrl,
     Expression<String>? codigo,
     Expression<String>? codigos,
     Expression<int>? precio,
@@ -1571,6 +1707,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     return RawValuesInsertable({
       if (varianteId != null) 'variante_id': varianteId,
       if (nombre != null) 'nombre': nombre,
+      if (nombreCorto != null) 'nombre_corto': nombreCorto,
+      if (categoriaId != null) 'categoria_id': categoriaId,
+      if (imagenUrl != null) 'imagen_url': imagenUrl,
       if (codigo != null) 'codigo': codigo,
       if (codigos != null) 'codigos': codigos,
       if (precio != null) 'precio': precio,
@@ -1585,6 +1724,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   CatalogoCompanion copyWith({
     Value<String>? varianteId,
     Value<String>? nombre,
+    Value<String?>? nombreCorto,
+    Value<String?>? categoriaId,
+    Value<String?>? imagenUrl,
     Value<String?>? codigo,
     Value<String>? codigos,
     Value<int>? precio,
@@ -1597,6 +1739,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     return CatalogoCompanion(
       varianteId: varianteId ?? this.varianteId,
       nombre: nombre ?? this.nombre,
+      nombreCorto: nombreCorto ?? this.nombreCorto,
+      categoriaId: categoriaId ?? this.categoriaId,
+      imagenUrl: imagenUrl ?? this.imagenUrl,
       codigo: codigo ?? this.codigo,
       codigos: codigos ?? this.codigos,
       precio: precio ?? this.precio,
@@ -1616,6 +1761,15 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     }
     if (nombre.present) {
       map['nombre'] = Variable<String>(nombre.value);
+    }
+    if (nombreCorto.present) {
+      map['nombre_corto'] = Variable<String>(nombreCorto.value);
+    }
+    if (categoriaId.present) {
+      map['categoria_id'] = Variable<String>(categoriaId.value);
+    }
+    if (imagenUrl.present) {
+      map['imagen_url'] = Variable<String>(imagenUrl.value);
     }
     if (codigo.present) {
       map['codigo'] = Variable<String>(codigo.value);
@@ -1649,6 +1803,9 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     return (StringBuffer('CatalogoCompanion(')
           ..write('varianteId: $varianteId, ')
           ..write('nombre: $nombre, ')
+          ..write('nombreCorto: $nombreCorto, ')
+          ..write('categoriaId: $categoriaId, ')
+          ..write('imagenUrl: $imagenUrl, ')
           ..write('codigo: $codigo, ')
           ..write('codigos: $codigos, ')
           ..write('precio: $precio, ')
@@ -2799,6 +2956,9 @@ typedef $$AjustesTableProcessedTableManager =
 typedef $$CatalogoTableCreateCompanionBuilder = CatalogoCompanion Function({
   required String varianteId,
   required String nombre,
+  Value<String?> nombreCorto,
+  Value<String?> categoriaId,
+  Value<String?> imagenUrl,
   Value<String?> codigo,
   Value<String> codigos,
   required int precio,
@@ -2811,6 +2971,9 @@ typedef $$CatalogoTableCreateCompanionBuilder = CatalogoCompanion Function({
 typedef $$CatalogoTableUpdateCompanionBuilder = CatalogoCompanion Function({
   Value<String> varianteId,
   Value<String> nombre,
+  Value<String?> nombreCorto,
+  Value<String?> categoriaId,
+  Value<String?> imagenUrl,
   Value<String?> codigo,
   Value<String> codigos,
   Value<int> precio,
@@ -2837,6 +3000,21 @@ class $$CatalogoTableFilterComposer
 
   ColumnFilters<String> get nombre => $composableBuilder(
     column: $table.nombre,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nombreCorto => $composableBuilder(
+    column: $table.nombreCorto,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get categoriaId => $composableBuilder(
+    column: $table.categoriaId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get imagenUrl => $composableBuilder(
+    column: $table.imagenUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2895,6 +3073,21 @@ class $$CatalogoTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get nombreCorto => $composableBuilder(
+    column: $table.nombreCorto,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoriaId => $composableBuilder(
+    column: $table.categoriaId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get imagenUrl => $composableBuilder(
+    column: $table.imagenUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get codigo => $composableBuilder(
     column: $table.codigo,
     builder: (column) => ColumnOrderings(column),
@@ -2947,6 +3140,19 @@ class $$CatalogoTableAnnotationComposer
 
   GeneratedColumn<String> get nombre =>
       $composableBuilder(column: $table.nombre, builder: (column) => column);
+
+  GeneratedColumn<String> get nombreCorto => $composableBuilder(
+    column: $table.nombreCorto,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get categoriaId => $composableBuilder(
+    column: $table.categoriaId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get imagenUrl =>
+      $composableBuilder(column: $table.imagenUrl, builder: (column) => column);
 
   GeneratedColumn<String> get codigo =>
       $composableBuilder(column: $table.codigo, builder: (column) => column);
@@ -3003,6 +3209,9 @@ class $$CatalogoTableTableManager
               ({
                 Value<String> varianteId = const Value.absent(),
                 Value<String> nombre = const Value.absent(),
+                Value<String?> nombreCorto = const Value.absent(),
+                Value<String?> categoriaId = const Value.absent(),
+                Value<String?> imagenUrl = const Value.absent(),
                 Value<String?> codigo = const Value.absent(),
                 Value<String> codigos = const Value.absent(),
                 Value<int> precio = const Value.absent(),
@@ -3014,6 +3223,9 @@ class $$CatalogoTableTableManager
               }) => CatalogoCompanion(
                 varianteId: varianteId,
                 nombre: nombre,
+                nombreCorto: nombreCorto,
+                categoriaId: categoriaId,
+                imagenUrl: imagenUrl,
                 codigo: codigo,
                 codigos: codigos,
                 precio: precio,
@@ -3027,6 +3239,9 @@ class $$CatalogoTableTableManager
               ({
                 required String varianteId,
                 required String nombre,
+                Value<String?> nombreCorto = const Value.absent(),
+                Value<String?> categoriaId = const Value.absent(),
+                Value<String?> imagenUrl = const Value.absent(),
                 Value<String?> codigo = const Value.absent(),
                 Value<String> codigos = const Value.absent(),
                 required int precio,
@@ -3038,6 +3253,9 @@ class $$CatalogoTableTableManager
               }) => CatalogoCompanion.insert(
                 varianteId: varianteId,
                 nombre: nombre,
+                nombreCorto: nombreCorto,
+                categoriaId: categoriaId,
+                imagenUrl: imagenUrl,
                 codigo: codigo,
                 codigos: codigos,
                 precio: precio,

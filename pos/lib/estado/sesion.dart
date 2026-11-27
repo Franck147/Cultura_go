@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../datos/api.dart';
@@ -15,9 +16,32 @@ final apiProvider = Provider<Api>((ref) => Api(AlmacenTokens()));
 
 const versionApp = '1.0.0';
 
+String _plataformaActual() {
+  if (kIsWeb) return 'WEB';
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => 'ANDROID',
+    TargetPlatform.iOS => 'IOS',
+    TargetPlatform.windows => 'WINDOWS',
+    TargetPlatform.macOS => 'MACOS',
+    TargetPlatform.linux => 'LINUX',
+    _ => 'WEB',
+  };
+}
+
+String _nombreEquipo() {
+  if (kIsWeb) return 'POS Web';
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.windows => 'POS Windows',
+    TargetPlatform.android => 'POS Android',
+    TargetPlatform.iOS => 'POS iOS',
+    _ => 'POS Desktop',
+  };
+}
+
 class Sesion {
   const Sesion({
     required this.usuario,
+    this.email = '',
     required this.rol,
     required this.empresa,
     required this.sucursalId,
@@ -25,32 +49,123 @@ class Sesion {
     required this.dispositivoId,
     required this.cajaId,
     required this.permisos,
+    this.empleadoId = '',
+    this.logoUrl,
+    this.modoOscuro = false,
+    this.sucursales = const [],
+    this.empresas = const [],
   });
 
-  final String usuario, rol, empresa, sucursalId, sucursal, dispositivoId, cajaId;
+  final String usuario, email, rol, empresa, sucursalId, sucursal, dispositivoId, cajaId, empleadoId;
+  final String? logoUrl;
+  final bool modoOscuro;
   final List<String> permisos;
+  final List<Map<String, dynamic>> sucursales;
+  final List<Map<String, dynamic>> empresas;
 
   bool puede(String permiso) => permisos.contains(permiso);
 
   Map<String, dynamic> toJson() => {
-        'usuario': usuario, 'rol': rol, 'empresa': empresa, 'sucursal_id': sucursalId, 'sucursal': sucursal,
-        'dispositivo_id': dispositivoId, 'caja_id': cajaId, 'permisos': permisos,
+        'usuario': usuario,
+        'email': email,
+        'rol': rol,
+        'empresa': empresa,
+        'sucursal_id': sucursalId,
+        'sucursal': sucursal,
+        'dispositivo_id': dispositivoId,
+        'caja_id': cajaId,
+        'empleado_id': empleadoId,
+        'logo_url': logoUrl,
+        'modo_oscuro': modoOscuro,
+        'permisos': permisos,
+        'sucursales': sucursales,
+        'empresas': empresas,
       };
 
   factory Sesion.fromJson(Map<String, dynamic> j) => Sesion(
-        usuario: j['usuario'] as String,
-        rol: j['rol'] as String,
-        empresa: j['empresa'] as String,
-        sucursalId: j['sucursal_id'] as String,
-        sucursal: j['sucursal'] as String,
-        dispositivoId: j['dispositivo_id'] as String,
-        cajaId: j['caja_id'] as String,
-        permisos: [for (final p in j['permisos'] as List<dynamic>) p as String],
+        usuario: '${j['usuario'] ?? ''}',
+        email: '${j['email'] ?? ''}',
+        rol: '${j['rol'] ?? ''}',
+        empresa: '${j['empresa'] ?? ''}',
+        sucursalId: '${j['sucursal_id'] ?? ''}',
+        sucursal: '${j['sucursal'] ?? ''}',
+        dispositivoId: '${j['dispositivo_id'] ?? ''}',
+        cajaId: '${j['caja_id'] ?? ''}',
+        empleadoId: '${j['empleado_id'] ?? ''}',
+        logoUrl: j['logo_url'] as String?,
+        modoOscuro: j['modo_oscuro'] == true,
+        permisos: [for (final p in (j['permisos'] as List<dynamic>? ?? const [])) '$p'],
+        sucursales: [for (final s in (j['sucursales'] as List<dynamic>? ?? const [])) Map<String, dynamic>.from(s as Map)],
+        empresas: [for (final e in (j['empresas'] as List<dynamic>? ?? const [])) Map<String, dynamic>.from(e as Map)],
+      );
+
+  Sesion copiar({
+    String? usuario,
+    String? email,
+    String? rol,
+    String? empresa,
+    String? sucursalId,
+    String? sucursal,
+    String? cajaId,
+    String? empleadoId,
+    String? logoUrl,
+    bool? modoOscuro,
+    List<String>? permisos,
+    List<Map<String, dynamic>>? sucursales,
+    List<Map<String, dynamic>>? empresas,
+  }) =>
+      Sesion(
+        usuario: usuario ?? this.usuario,
+        email: email ?? this.email,
+        rol: rol ?? this.rol,
+        empresa: empresa ?? this.empresa,
+        sucursalId: sucursalId ?? this.sucursalId,
+        sucursal: sucursal ?? this.sucursal,
+        dispositivoId: dispositivoId,
+        cajaId: cajaId ?? this.cajaId,
+        empleadoId: empleadoId ?? this.empleadoId,
+        logoUrl: logoUrl ?? this.logoUrl,
+        modoOscuro: modoOscuro ?? this.modoOscuro,
+        permisos: permisos ?? this.permisos,
+        sucursales: sucursales ?? this.sucursales,
+        empresas: empresas ?? this.empresas,
       );
 }
 
-/// Sesión del POS. Se conserva entre reinicios para seguir vendiendo offline;
-/// si el refresh token vence, el POS sigue operando y pide iniciar sesión al reconectar.
+class TemaNotifier extends Notifier<ThemeMode> {
+  BaseLocal get _db => ref.read(baseLocalProvider);
+  Api get _api => ref.read(apiProvider);
+
+  @override
+  ThemeMode build() {
+    Future.microtask(_cargar);
+    return ThemeMode.light;
+  }
+
+  Future<void> _cargar() async {
+    final v = await _db.ajuste('tema');
+    if (v == 'oscuro') {
+      state = ThemeMode.dark;
+    } else if (v == 'claro') {
+      state = ThemeMode.light;
+    }
+  }
+
+  Future<void> definir(bool oscuro, {bool sincronizarApi = true}) async {
+    state = oscuro ? ThemeMode.dark : ThemeMode.light;
+    await _db.guardarAjuste('tema', oscuro ? 'oscuro' : 'claro');
+    if (sincronizarApi && _api.tieneTokens) {
+      try {
+        await _api.patch('/auth/me/preferencias', {'modo_oscuro': oscuro});
+      } catch (_) {}
+    }
+  }
+
+  Future<void> alternar() => definir(state != ThemeMode.dark);
+}
+
+final temaProvider = NotifierProvider<TemaNotifier, ThemeMode>(TemaNotifier.new);
+
 class SesionNotifier extends AsyncNotifier<Sesion?> {
   BaseLocal get _db => ref.read(baseLocalProvider);
   Api get _api => ref.read(apiProvider);
@@ -68,6 +183,37 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
 
   Future<String> servidorActual() async => await _db.ajuste('servidor') ?? servidorPorDefecto();
 
+  Sesion _construirSesion({
+    required Map<String, dynamic> perfil,
+    required String dispositivoId,
+    required String sucursalId,
+    required String cajaId,
+    List<Map<String, dynamic>>? empresas,
+  }) {
+    final usuario = perfil['usuario'] as Map<String, dynamic>;
+    final emp = perfil['empresa'] as Map<String, dynamic>;
+    final empleado = perfil['empleado'] as Map<String, dynamic>;
+    final sucs = [for (final s in (perfil['sucursales'] as List<dynamic>? ?? const [])) Map<String, dynamic>.from(s as Map)];
+    final sucActual = sucs.firstWhere((s) => s['id'] == sucursalId, orElse: () => {'nombre': 'Sucursal'});
+    final prefs = (perfil['preferencias'] as Map<String, dynamic>?) ?? const {};
+    return Sesion(
+      usuario: [usuario['nombres'], usuario['apellidos']].whereType<String>().join(' ').trim(),
+      email: '${usuario['email'] ?? ''}',
+      rol: ((empleado['rol'] as Map)['nombre']).toString(),
+      empresa: emp['nombre_comercial'].toString(),
+      sucursalId: sucursalId,
+      sucursal: sucActual['nombre'].toString(),
+      dispositivoId: dispositivoId,
+      cajaId: cajaId,
+      empleadoId: '${empleado['id'] ?? ''}',
+      logoUrl: emp['logo_url'] as String?,
+      modoOscuro: prefs['modo_oscuro'] == true,
+      permisos: [for (final p in perfil['permisos'] as List<dynamic>) p as String],
+      sucursales: sucs,
+      empresas: empresas ?? [Map<String, dynamic>.from(emp)],
+    );
+  }
+
   Future<void> iniciar({required String email, required String password, required String servidor}) async {
     _api.servidor = servidor.trim();
     await _db.guardarAjuste('servidor', _api.servidor);
@@ -81,8 +227,8 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
       'password': password,
       'dispositivo': {
         'identificador': identificador,
-        'nombre': kIsWeb ? 'POS web' : 'POS Android',
-        'plataforma': kIsWeb ? 'WEB' : 'ANDROID',
+        'nombre': _nombreEquipo(),
+        'plataforma': _plataformaActual(),
         'version_app': versionApp,
       },
     }, publica: true);
@@ -91,35 +237,29 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     final disp = r['dispositivo'] as Map<String, dynamic>?;
     if (disp == null || disp['caja_id'] == null) {
       throw const ErrorApi(
-          status: 422,
-          codigo: 'SIN_CAJA',
-          mensaje: 'Este equipo no quedó ligado a una caja: la sucursal tiene varias. Pide al administrador que asigne la caja.');
+        status: 422,
+        codigo: 'SIN_CAJA',
+        mensaje: 'Este equipo no quedó ligado a una caja: la sucursal tiene varias. Pide al administrador que asigne la caja.',
+      );
     }
-    final sucursalId = disp['sucursal_id'] as String;
-    final sucursal = (perfil['sucursales'] as List<dynamic>)
-        .cast<Map<String, dynamic>>()
-        .firstWhere((s) => s['id'] == sucursalId, orElse: () => {'nombre': 'Sucursal'});
-    final usuario = perfil['usuario'] as Map<String, dynamic>;
-    final s = Sesion(
-      usuario: [usuario['nombres'], usuario['apellidos']].whereType<String>().join(' '),
-      rol: ((perfil['empleado'] as Map)['rol'] as Map)['nombre'] as String,
-      empresa: (perfil['empresa'] as Map)['nombre_comercial'] as String,
-      sucursalId: sucursalId,
-      sucursal: sucursal['nombre'] as String,
+    final empresas = [for (final e in (r['empresas'] as List<dynamic>? ?? const [])) Map<String, dynamic>.from(e as Map)];
+    final s = _construirSesion(
+      perfil: perfil,
       dispositivoId: disp['id'] as String,
+      sucursalId: disp['sucursal_id'] as String,
       cajaId: disp['caja_id'] as String,
-      permisos: [for (final p in perfil['permisos'] as List<dynamic>) p as String],
+      empresas: empresas,
     );
 
-    // Otra empresa o sucursal: la réplica local ya no sirve (se conservan el servidor y la huella del equipo).
     final previa = await _db.ajusteJson('sesion');
     if (previa != null && (previa['sucursal_id'] != s.sucursalId || previa['empresa'] != s.empresa)) {
       final pendientes = await _db.porEnviar(limite: 1);
       if (pendientes.isNotEmpty) {
         throw const ErrorApi(
-            status: 409,
-            codigo: 'PENDIENTES',
-            mensaje: 'Hay operaciones sin sincronizar de la sesión anterior. Sincroniza con ese usuario antes de cambiar de sucursal.');
+          status: 409,
+          codigo: 'PENDIENTES',
+          mensaje: 'Hay operaciones sin sincronizar de la sesión anterior. Sincroniza antes de cambiar de sucursal.',
+        );
       }
       await _db.vaciar();
       await _db.guardarAjuste('servidor', _api.servidor);
@@ -129,7 +269,67 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     await _api.usarTokens(r['tokens'] as Map<String, dynamic>);
     _api.sucursalId = s.sucursalId;
     await _db.guardarAjusteJson('sesion', s.toJson());
+    await ref.read(temaProvider.notifier).definir(s.modoOscuro, sincronizarApi: false);
     state = AsyncData(s);
+  }
+
+  Future<void> cambiarSucursal(String sucursalId) async {
+    final actual = state.value;
+    if (actual == null || actual.sucursalId == sucursalId) return;
+    final pendientes = await _db.porEnviar(limite: 1);
+    if (pendientes.isNotEmpty) {
+      throw const ErrorApi(
+        status: 409,
+        codigo: 'PENDIENTES',
+        mensaje: 'Sincroniza las operaciones pendientes antes de cambiar de sucursal.',
+      );
+    }
+    _api.sucursalId = sucursalId;
+    final cajas = await _api.get('/cajas');
+    final listaCajas = (cajas['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+    final caja = listaCajas.firstWhere((c) => c['activo'] != false, orElse: () => {'id': actual.cajaId});
+    final suc = actual.sucursales.firstWhere((x) => x['id'] == sucursalId, orElse: () => {'nombre': 'Sucursal'});
+    final nueva = actual.copiar(
+      sucursalId: sucursalId,
+      sucursal: '${suc['nombre'] ?? 'Sucursal'}',
+      cajaId: '${caja['id'] ?? actual.cajaId}',
+    );
+    await _db.borrarAjuste('turno');
+    await _db.guardarAjuste('cursor', '0');
+    await _db.guardarAjusteJson('sesion', nueva.toJson());
+    state = AsyncData(nueva);
+  }
+
+  Future<void> cambiarOperadorPin({required String empleadoId, required String pin}) async {
+    final actual = state.value;
+    if (actual == null) return;
+    final r = await _api.post('/auth/pin', {'empleado_id': empleadoId, 'pin': pin});
+    await _api.usarTokens(r['tokens'] as Map<String, dynamic>);
+    final perfil = r['perfil'] as Map<String, dynamic>;
+    final nueva = _construirSesion(
+      perfil: perfil,
+      dispositivoId: actual.dispositivoId,
+      sucursalId: actual.sucursalId,
+      cajaId: actual.cajaId,
+      empresas: actual.empresas,
+    );
+    await _db.guardarAjusteJson('sesion', nueva.toJson());
+    state = AsyncData(nueva);
+  }
+
+  Future<void> refrescarPerfil() async {
+    final actual = state.value;
+    if (actual == null) return;
+    final perfil = await _api.get('/auth/me');
+    final nueva = _construirSesion(
+      perfil: perfil,
+      dispositivoId: actual.dispositivoId,
+      sucursalId: actual.sucursalId,
+      cajaId: actual.cajaId,
+      empresas: actual.empresas,
+    );
+    await _db.guardarAjusteJson('sesion', nueva.toJson());
+    state = AsyncData(nueva);
   }
 
   Future<void> cerrar() async {
@@ -141,5 +341,4 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
 
 final sesionProvider = AsyncNotifierProvider<SesionNotifier, Sesion?>(SesionNotifier.new);
 
-/// Sesión ya iniciada (las pantallas internas solo existen con sesión).
 final sesionActivaProvider = Provider<Sesion>((ref) => ref.watch(sesionProvider).requireValue!);

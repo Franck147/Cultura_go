@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../datos/base_local.dart';
 import '../estado/sesion.dart';
 import '../estado/sincronizacion.dart';
+import 'componentes.dart';
+import 'tema.dart';
 
 final _operacionesProvider = StreamProvider<List<OperacionLocal>>((ref) => ref.watch(baseLocalProvider).ultimasOperaciones());
 
@@ -13,6 +15,8 @@ final _fecha = DateFormat('d MMM HH:mm:ss', 'es_PE');
 const _nombres = {
   'venta.crear': 'Venta',
   'venta.anular': 'Anulación',
+  'venta.abonar': 'Abono al crédito',
+  'devolucion.crear': 'Devolución',
   'jornada.abrir': 'Apertura de jornada',
   'jornada.cerrar': 'Cierre de jornada',
   'turno.abrir': 'Apertura de turno',
@@ -26,59 +30,79 @@ class PantallaSincronizar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.paleta;
     final s = ref.watch(syncProvider);
     final pendientes = ref.watch(pendientesProvider).value ?? 0;
     final ops = ref.watch(_operacionesProvider).value ?? const [];
-    final t = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Sincronización')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Card.filled(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(s.enLinea == false ? Icons.cloud_off : Icons.cloud_done,
-                    color: s.enLinea == false ? t.colorScheme.error : t.colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(switch (s.enLinea) { true => 'En línea', false => 'Sin conexión', null => 'Conectando…' },
-                    style: t.textTheme.titleLarge),
-              ]),
-              const SizedBox(height: 8),
-              Text(s.ultima == null ? 'Aún no se sincroniza' : 'Última sincronización: ${_fecha.format(s.ultima!)}'),
-              Text(pendientes == 0 ? 'Todo enviado' : '$pendientes operaciones por enviar'),
-              if (s.relojDesfasado)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text('La hora del equipo difiere más de 5 minutos de la del servidor: corrígela, la fecha de los tickets depende de ella.',
-                      style: TextStyle(color: t.colorScheme.error)),
-                ),
-              if (s.error != null)
-                Padding(padding: const EdgeInsets.only(top: 8), child: Text(s.error!, style: TextStyle(color: t.colorScheme.error))),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: s.sincronizando ? null : () => ref.read(syncProvider.notifier).sincronizar(),
-                icon: s.sincronizando
-                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.sync),
-                label: Text(s.sincronizando ? 'Sincronizando…' : 'Sincronizar ahora'),
+      body: EntradaAnimada(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TarjetaCultura(
+              titulo: switch (s.enLinea) {
+                true => 'En línea',
+                false => 'Sin conexión',
+                null => 'Conectando…',
+              },
+              acciones: InsigniaCultura(
+                texto: pendientes == 0 ? 'Al día' : '$pendientes pendiente(s)',
+                tono: s.enLinea == false ? TonoInsignia.rojo : pendientes > 0 ? TonoInsignia.ambar : TonoInsignia.verde,
               ),
-            ]),
-          ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.ultima == null ? 'Aún no se sincroniza en esta sesión.' : 'Última sincronización: ${_fecha.format(s.ultima!)}',
+                    style: TextStyle(color: p.tenue),
+                  ),
+                  if (s.relojDesfasado) ...[
+                    const SizedBox(height: 10),
+                    const BannerAviso(
+                      texto: 'La hora del equipo difiere más de 5 minutos de la del servidor: corrígela para evitar errores en tickets.',
+                      tono: TonoInsignia.rojo,
+                    ),
+                  ],
+                  if (s.error != null) ...[
+                    const SizedBox(height: 10),
+                    BannerAviso(texto: s.error!, tono: TonoInsignia.rojo),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: s.sincronizando ? null : () => ref.read(syncProvider.notifier).sincronizar(),
+                    icon: s.sincronizando
+                        ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.sync),
+                    label: Text(s.sincronizando ? 'Sincronizando…' : 'Sincronizar ahora'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            TarjetaCultura(
+              titulo: 'Cola de operaciones offline',
+              child: ops.isEmpty
+                  ? const EstadoVacio(texto: 'Nada pendiente de sincronizar')
+                  : Column(
+                      children: [
+                        for (final o in ops) ...[
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(_nombres[o.tipo] ?? o.tipo),
+                            subtitle: Text([_fecha.format(o.creadoEn.toLocal()), if (o.error != null) o.error!].join('\n')),
+                            isThreeLine: o.error != null,
+                            trailing: _Estado(o.estado),
+                          ),
+                          Divider(height: 1, color: p.borde),
+                        ],
+                      ],
+                    ),
+            ),
+          ],
         ),
-        const SizedBox(height: 20),
-        Text('Operaciones del equipo', style: t.textTheme.titleMedium),
-        if (ops.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Nada guardado sin conexión.')),
-        for (final o in ops)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(_nombres[o.tipo] ?? o.tipo),
-            subtitle: Text([_fecha.format(o.creadoEn.toLocal()), if (o.error != null) o.error!].join('\n')),
-            isThreeLine: o.error != null,
-            trailing: _Estado(o.estado),
-          ),
-      ]),
+      ),
     );
   }
 }
@@ -89,14 +113,12 @@ class _Estado extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme;
-    final (texto, color) = switch (estado) {
-      EstadoOperacion.aplicada || EstadoOperacion.duplicada => ('Enviada', c.primary),
-      EstadoOperacion.rechazada => ('Rechazada', c.error),
-      EstadoOperacion.conflicto => ('Conflicto', c.error),
-      EstadoOperacion.omitida => ('En espera', c.tertiary),
-      _ => ('Por enviar', c.onSurfaceVariant),
+    final (texto, tono) = switch (estado) {
+      EstadoOperacion.aplicada || EstadoOperacion.duplicada => ('Enviada', TonoInsignia.verde),
+      EstadoOperacion.rechazada || EstadoOperacion.conflicto => (estado, TonoInsignia.rojo),
+      EstadoOperacion.omitida => ('En espera', TonoInsignia.ambar),
+      _ => ('Por enviar', TonoInsignia.gris),
     };
-    return Text(texto, style: TextStyle(color: color, fontWeight: FontWeight.w600));
+    return InsigniaCultura(texto: texto, tono: tono);
   }
 }
