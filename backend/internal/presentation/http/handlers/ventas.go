@@ -55,6 +55,16 @@ func (h Ventas) Crear(c *gin.Context) {
 		return
 	}
 	k := &conv{}
+	cmd := ventaCmd(k, req)
+	if k.fallo(c) {
+		return
+	}
+	v, existente, err := h.Svc.Registrar(c.Request.Context(), cmd)
+	responder(c, estadoCreacion(existente), v, err, aVenta)
+}
+
+// ventaCmd: VentaCrear del contrato → comando del caso de uso (online y sync).
+func ventaCmd(k *conv, req openapi.VentaCrear) app.RegistrarVenta {
 	cmd := app.RegistrarVenta{ID: req.Id, TipoComprobante: domain.TipoComprobante(req.TipoComprobante), SerieID: req.SerieId,
 		Numero: req.Numero, TurnoID: req.TurnoCajaId, ClienteID: req.ClienteId, VendedorID: req.VendedorId,
 		EsOffline: req.EsOffline != nil && *req.EsOffline, FechaEmision: req.FechaEmision, Observaciones: texto(req.Observaciones),
@@ -83,11 +93,7 @@ func (h Ventas) Crear(c *gin.Context) {
 	for _, p := range req.Pagos {
 		cmd.Pagos = append(cmd.Pagos, pagoCmd(k, p))
 	}
-	if k.fallo(c) {
-		return
-	}
-	v, existente, err := h.Svc.Registrar(c.Request.Context(), cmd)
-	responder(c, estadoCreacion(existente), v, err, aVenta)
+	return cmd
 }
 
 func pagoCmd(k *conv, p openapi.PagoInput) app.PagoCmd {
@@ -134,6 +140,15 @@ func (h Ventas) Devolver(c *gin.Context) {
 		return
 	}
 	k := &conv{}
+	cmd := devolucionCmd(k, req)
+	if k.fallo(c) {
+		return
+	}
+	d, existente, err := h.Svc.Devolver(c.Request.Context(), id, cmd)
+	responder(c, estadoCreacion(existente), d, err, aDevolucion)
+}
+
+func devolucionCmd(k *conv, req openapi.DevolucionCrear) app.DevolucionCmd {
 	cmd := app.DevolucionCmd{ID: req.Id, Tipo: string(req.Tipo), MotivoCodigo: texto(req.MotivoCodigo), Motivo: req.Motivo,
 		ReintegraStock: req.ReintegraStock == nil || *req.ReintegraStock}
 	for _, l := range req.Lineas {
@@ -143,11 +158,7 @@ func (h Ventas) Devolver(c *gin.Context) {
 	if r := req.Reembolso; r != nil {
 		cmd.Reembolso = &app.ReembolsoCmd{MetodoPagoID: r.MetodoPagoId, Monto: k.dec("reembolso.monto", r.Monto)}
 	}
-	if k.fallo(c) {
-		return
-	}
-	d, existente, err := h.Svc.Devolver(c.Request.Context(), id, cmd)
-	responder(c, estadoCreacion(existente), d, err, aDevolucion)
+	return cmd
 }
 
 // ---------------------------------------------------------------- Salida

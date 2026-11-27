@@ -71,6 +71,27 @@ func Error(c *gin.Context, err error) {
 	Problem(c, est.status, e.Codigo, est.titulo, detalle, campos)
 }
 
+// Construir arma el Problem de un error sin escribirlo (p. ej. el resultado de
+// cada operación de un lote de sincronización). Oculta el detalle de los internos.
+func Construir(err error, instancia, traceID string) Problema {
+	e := shared.Como(err)
+	est, ok := estados[e.Tipo]
+	if !ok {
+		est = estados[shared.TipoInterno]
+	}
+	detalle := e.Mensaje
+	if e.Tipo == shared.TipoInterno {
+		slog.Error("error interno en operación", "error", err, ClaveRequestID, traceID)
+		detalle = "Ocurrió un error inesperado. Comparta el trace_id con soporte."
+	}
+	p := Problema{Type: "urn:culturafit:problema:" + strings.ToLower(e.Codigo), Title: est.titulo, Status: est.status,
+		Code: e.Codigo, Detail: detalle, Instance: instancia, TraceID: traceID}
+	for _, f := range e.Campos {
+		p.Errors = append(p.Errors, CampoProblema{Campo: f.Campo, Mensaje: f.Mensaje})
+	}
+	return p
+}
+
 func Problem(c *gin.Context, status int, codigo, titulo, detalle string, campos []CampoProblema) {
 	c.Header("Content-Type", TipoProblema)
 	c.AbortWithStatusJSON(status, Problema{

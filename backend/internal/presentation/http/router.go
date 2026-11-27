@@ -15,6 +15,7 @@ import (
 	dashboardapp "culturafit/backend/internal/application/dashboard"
 	"culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
+	syncapp "culturafit/backend/internal/application/sincronizacion"
 	ventasapp "culturafit/backend/internal/application/ventas"
 	"culturafit/backend/internal/presentation/http/handlers"
 	"culturafit/backend/internal/presentation/http/middleware"
@@ -45,6 +46,7 @@ type Dependencias struct {
 	Caja       *cajaapp.Servicio
 	Clientes   *clientesapp.Servicio
 	Dashboard  *dashboardapp.Servicio
+	Sync       *syncapp.Servicio
 }
 
 func NuevoRouter(d Dependencias) (*gin.Engine, error) {
@@ -218,6 +220,13 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 
 	if d.Dashboard != nil {
 		api.GET("/dashboard", handlers.Dashboard{Svc: d.Dashboard}.Obtener)
+	}
+
+	if d.Sync != nil {
+		h := handlers.Sync{Svc: d.Sync}
+		api.GET("/sync/estado", h.Estado)
+		api.GET("/sync/pull", h.Pull)
+		api.POST("/sync/push", h.Push)
 	}
 
 	return r, nil

@@ -4,9 +4,9 @@ ERP + POS omnicanal multi-sucursal para la cadena de suplementos deportivos Cult
 
 | Carpeta | Contenido | Estado |
 |---|---|---|
-| [`database/`](database/README.md) | Esquema PostgreSQL 16/17: 15 migraciones, catálogos SUNAT, Kardex, funciones transaccionales, pruebas | Fase 1 ✔ |
+| [`database/`](database/README.md) | Esquema PostgreSQL 16/17: 16 migraciones, catálogos SUNAT, Kardex, funciones transaccionales, pruebas | Fase 1 ✔ |
 | [`api/openapi.yaml`](api/openapi.yaml) | Contrato REST v1 (104 operaciones): auth/RBAC, catálogo, inventario, compras, POS, caja, clientes, dashboard, sync | Fase 2 ✔ |
-| [`backend/`](backend/README.md) | API en Go con Clean Architecture (98 de 104 operaciones) | Fase 3: Auth/RBAC, contexto, catálogo, Inventario/Kardex, compras, Ventas/Caja, Clientes y Dashboard ✔ · Sync pendiente |
+| [`backend/`](backend/README.md) | API en Go con Clean Architecture (101 de 104 operaciones) | Fase 3: Auth/RBAC, contexto, catálogo, Inventario/Kardex, compras, Ventas/Caja, Clientes, Dashboard y Sync offline ✔ |
 | [`docs/sync-offline.md`](docs/sync-offline.md) | Protocolo de sincronización POS offline ↔ servidor | Fase 2 ✔ |
 | [`docs/pendientes.md`](docs/pendientes.md) | **Qué falta**: operaciones, integraciones, app, despliegue y deuda técnica | — |
 | `app/` | POS Flutter (Riverpod + Drift + escáner + impresión ESC/POS) | Fase 4 |

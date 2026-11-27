@@ -18,11 +18,13 @@ import (
 	dashboardapp "culturafit/backend/internal/application/dashboard"
 	inventarioapp "culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
+	syncapp "culturafit/backend/internal/application/sincronizacion"
 	ventasapp "culturafit/backend/internal/application/ventas"
 	"culturafit/backend/internal/infrastructure/config"
 	"culturafit/backend/internal/infrastructure/postgres"
 	"culturafit/backend/internal/infrastructure/security"
 	httpapi "culturafit/backend/internal/presentation/http"
+	"culturafit/backend/internal/presentation/http/handlers"
 )
 
 type Opciones struct {
@@ -65,14 +67,18 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	inventarioRepo := postgres.NuevoInventarioRepo(p)
 	cajaRepo := postgres.NuevoCajaRepo(p)
 	caja := cajaapp.NuevoServicio(cajaapp.Dependencias{Tx: tx, Caja: cajaRepo, Contexto: consultas})
+	clientes := clientesapp.NuevoServicio(clientesapp.Dependencias{Tx: tx, Clientes: postgres.NuevoClientesRepo(p)})
+	ventas := ventasapp.NuevoServicio(ventasapp.Dependencias{
+		Tx: tx, Ventas: postgres.NuevoVentasRepo(p), Caja: caja, CajaRepo: cajaRepo, Contexto: consultas})
 
 	return httpapi.NuevoRouter(httpapi.Dependencias{
 		Caja:     caja,
-		Clientes: clientesapp.NuevoServicio(clientesapp.Dependencias{Tx: tx, Clientes: postgres.NuevoClientesRepo(p)}),
+		Clientes: clientes,
+		Ventas:   ventas,
+		Sync: syncapp.NuevoServicio(syncapp.Dependencias{Tx: tx, Sync: postgres.NuevoSyncRepo(p),
+			Aplicadores: handlers.AplicadoresSync(ventas, caja, clientes), Logger: o.Logger}),
 		Dashboard: dashboardapp.NuevoServicio(dashboardapp.Dependencias{
 			Dashboard: postgres.NuevoDashboardRepo(p), Caja: cajaRepo, Inventario: inventarioRepo}),
-		Ventas: ventasapp.NuevoServicio(ventasapp.Dependencias{
-			Tx: tx, Ventas: postgres.NuevoVentasRepo(p), Caja: caja, CajaRepo: cajaRepo, Contexto: consultas}),
 		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{
 			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas}),
 		Inventario: inventarioapp.NuevoServicio(inventarioapp.Dependencias{

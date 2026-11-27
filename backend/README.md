@@ -11,9 +11,9 @@ API REST del ERP/POS en Go con Clean Architecture.
 | **Inventario/Kardex** (stock, mínimos, Kardex, lotes por vencer, reposición, ajustes, transferencias) y **Compras** | ✔ Fase 3 |
 | **Ventas/POS** (registrar online/offline, historial, KPIs, abonos, anulación, devoluciones) y **Caja** (cajas, jornadas, turnos con cierre ciego, movimientos, conceptos) | ✔ Fase 3 |
 | **Clientes** (CRM con métricas, alta idempotente por id y documento, consulta DNI/RUC con caché) y **Dashboard** (widgets de Inicio) | ✔ Fase 3 |
-| Sync | Fase 3 · pendiente: responde `501 NO_IMPLEMENTADO` |
+| **Sync offline** (estado, pull por `version_sync` con ventana segura y paginado, push idempotente por operación que reutiliza los casos de uso) | ✔ Fase 3 |
 
-98 de las 104 operaciones del contrato están implementadas. Responden 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan) y, en Ventas, `descargarArchivoVenta` (PDF/XML/CDR), `enviarVentaWhatsapp` y `reintentarComprobante` (SUNAT vía APIsPERU).
+101 de las 104 operaciones del contrato están implementadas. Responden 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan) y, en Ventas, `descargarArchivoVenta` (PDF/XML/CDR), `enviarVentaWhatsapp` y `reintentarComprobante` (SUNAT vía APIsPERU).
 
 | Pieza | Elección | Motivo |
 |---|---|---|
@@ -140,6 +140,19 @@ Todavía no se emite el comprobante electrónico: `comprobantes_electronicos.pay
 | Consulta DNI/RUC: caché `consultas_documentos` (180 días DNI, 7 días RUC); sin proveedor contratado responde la caché aunque esté vencida o `503 SERVICIO_EXTERNO`. El proveedor se conecta implementando `domain/clientes.Consultor` | `application/clientes.ConsultarDocumento` |
 | Dashboard de la sucursal y fecha (por defecto hoy): ventas, ticket, cobros por método, tendencia de 7 días completada con ceros, top 5 productos, reposición (10), variantes sin stock, clientes nuevos y la jornada del día | `application/dashboard` + `postgres.DashboardRepo` (vistas de `013_vistas.sql`) |
 
+## Sincronización offline
+
+Protocolo completo en [`../docs/sync-offline.md`](../docs/sync-offline.md).
+
+| Regla | Dónde |
+|---|---|
+| Pull: una consulta `UNION ALL` sobre las 27 tablas replicadas y `sync_eliminaciones`, ordenada por `version_sync`; `stock` solo de la sucursal activa; `version_sync` viaja como texto | `postgres.SyncRepo` |
+| Cursor seguro: avanza solo sobre filas con `updated_at` anterior a ahora − 2 min (ninguna transacción dura más de 30 s); las recientes se entregan igual y se repiten en el siguiente pull. Si el cursor no puede avanzar, `has_more` es `false` para no entrar en bucle | `domain/sincronizacion.CortarPagina` |
+| Push: cada operación en su propia transacción y en orden de `secuencia_local`, ejecutada por el **mismo caso de uso** que su endpoint online (mismas reglas, permisos e idempotencia por `id`) | `application/sincronizacion.Push` + `handlers.AplicadoresSync` |
+| Estados: lo ya aplicado responde `DUPLICADA`; lo rechazado repite su resultado; `CF005` (ya cerrado/anulado) es `DUPLICADA`; stock, duplicados e inmutables son `CONFLICTO`; errores transitorios y dependencias no aplicadas son `OMITIDA` y no se registran, para reintentarse | `domain/sincronizacion.ClasificarError` |
+| `jornada.abrir` sobre una sucursal que ya tiene jornada abierta se fusiona (devuelve el id existente); `cliente.guardar` con un documento ya registrado devuelve el id existente para que el POS remapee | `handlers/sync.go` |
+| Auditoría por lote y operación en `sync_lotes` / `sync_operaciones` (código de error hasta 40 caracteres, migración 016) | `postgres.SyncRepo` |
+
 ## Contrato REST
 
 [`../api/openapi.yaml`](../api/openapi.yaml): 104 operaciones en 12 grupos (Sistema, Auth, RBAC, Contexto, Catálogo, Inventario, Compras, Ventas, Clientes, Caja, Dashboard, Sync).
@@ -190,11 +203,13 @@ La primera vez, `internal/e2e` descarga los binarios de PostgreSQL 17 (~30 MB, q
 | `internal/e2e` · Auth/RBAC (10 escenarios) | Contra PostgreSQL 17 real, con migraciones y seeds, y **cada respuesta validada contra el contrato**: login y perfil; bloqueo tras 5 fallos (429); rotación de refresh con reintento; logout que invalida el access token al instante; cajero limitado a su sucursal (403) y sin permisos de administración; registro de dispositivo con caja y series; cambio de cajero por PIN; roles y empleados (permisos desconocidos, duplicados, ADMINISTRADOR protegido, desactivación con efecto inmediato, autor en la auditoría); cambio de contraseña que cierra las otras sesiones; cambio de empresa con aislamiento entre empresas |
 | `internal/e2e` · Clientes y dashboard (2 escenarios) | Alta normalizada, reenvío por id y por documento (200), RUC inválido, sin documento; edición parcial, permiso, documento duplicado (409), 404; búsqueda por nombre y documento, `con_deuda`, paginación sin repetidos; KPIs; consulta DNI sin proveedor (503), RUC inválido (400) y desde caché; dashboard que cuadra con `/ventas/resumen`, tendencia de 7 días, día sin operación y acceso del cajero. Al final del día de ventas: top producto, cobros por método y jornada cerrada |
 | `internal/e2e` · Caja y ventas (2 escenarios) | **Caja:** cajas (permiso, duplicado, sucursal ajena, edición parcial); jornada única e idempotente; turno que exige jornada, caja de la sucursal y uno por caja; cierre ciego (el cajero no ve esperado ni resumen hasta cerrar; el supervisor sí); ingresos/egresos con concepto del tipo, tope de efectivo, filtros y paginación; anulación con motivo; cierre con diferencia −5.00 y arqueo; `CAJA_CERRADA` tras cerrar; consolidación de jornada y KPIs. **Ventas:** `CAJA_CERRADA` sin turno; IGV/ICBPER/exonerado (169.66 + 30.54 + 2.00 + 1.00) con vuelto; `TOTAL_NO_CUADRA`; FEFO por lote; reenvío idempotente sin doble descuento; permisos de precio libre y descuento; boleta con descuentos, producto libre y vendedor; boleta > S/ 700, factura sin RUC, stock insuficiente, referencia Yape, sobrepago; factura con cliente guardado y pago mixto; crédito con abono idempotente; venta offline con numeración local, continuidad de la serie y número repetido; filtros (incluido `cliente_id`), búsqueda y paginación; anulación con reembolso; devolución parcial idempotente; KPIs con rango; arqueo final en 0.00; jornada con 6 ventas; stock final e invariante del Kardex |
+| `internal/e2e` · Sync offline (2 escenarios) | **Pull:** estado de sync, cabecera de sucursal obligatoria, cursor que no avanza dentro de la ventana segura, carga inicial paginada de 100 en 100 con cursor monótono, las 27 tablas presentes, stock solo de la sucursal activa, cambio reciente entregado sin mover el cursor. **Push:** dispositivo desconocido (400); un día offline enviado desordenado (jornada → turno → cliente → venta offline T002-000007 → egreso) aplicado en orden; venta descuadrada `RECHAZADA` y su anulación dependiente `OMITIDA`; contadores del lote; reenvío del lote todo `DUPLICADA` sin doble descuento de stock; remapeo de cliente por documento, fusión de jornada, devolución con reintegro, cierre ciego del turno (esperado 90.00, diferencia 0.00) y de la jornada; volver a cerrar un turno cerrado es `DUPLICADA` |
 | `internal/e2e` · Catálogo e inventario (5 escenarios) | Maestros (duplicados sin distinguir tildes, edición parcial, valores en uso no se borran, RUC inválido); producto con lote, precio por sucursal, margen e inventario inicial; escaneo por código de barras y código interno (pote 5 lb = 592 / 74 = 8); SKU compartido pote/servicio (2 potes = 120 servicios, costo base 0.9); combo con disponibilidad = mínimo de componentes; cajero sin costos; paginación sin repetidos que cuadra con los KPIs; edición con variante nueva y bloqueo de cambio de factor; conteo físico, idempotencia, merma, stock insuficiente; transferencia con recepción parcial y sucursal equivocada (403); Kardex con documento de origen y sin valorización para el cajero; lotes por vencer; compra con IGV, duplicado, borrador registrado en otra sucursal (403) y anulación; invariante stock = suma del Kardex al final |
 | `security_test.go` | JWT ida y vuelta, firma ajena, expiración, `alg=none`, refresh opaco, bcrypt, limitador |
 | `domain/auth` | Reglas de roles (ADMINISTRADOR protegido, permisos desconocidos) y de sucursales permitidas |
 | `domain/ventas` | Calculadora de IGV/ICBPER (gravado, exonerado, inafecto, descuento de línea y global prorrateado, cantidades fraccionarias, invariantes de cuadre), `TOTAL_NO_CUADRA`, pagos mixtos, crédito y sobrepago; devoluciones (prorrateo, total que cierra exacto, lo ya devuelto, reembolso, rebajas) |
 | `domain/clientes`, `domain/dashboard` | Dígito verificador del RUC, normalización y validación de clientes; tendencia completada con ceros |
+| `domain/sincronizacion` | Corte de página con ventana segura, clasificación de errores en estados de operación |
 | `domain/caja` | Cierre ciego, declarado (efectivo obligatorio, métodos sin movimientos), movimientos válidos y anulables |
 | `domain/catalogo`, `domain/inventario` | Código SKU normalizado, reglas de producto/combos/variantes, margen, cálculo de compras con y sin IGV, coherencia de ajustes |
 | `TestContratoEsValido` | `openapi.yaml` es OpenAPI 3.0 válido |
@@ -214,7 +229,6 @@ Patrón a seguir (el de Auth/RBAC): puertos en `domain/<módulo>`, servicio en `
 |---|---|---|
 | Comprobantes SUNAT | emitir boleta/factura al confirmar y NC/baja al anular o devolver (cola en `comprobantes_electronicos`), PDF ticket/A4 y WhatsApp; habilita `descargarArchivoVenta`, `enviarVentaWhatsapp` y `reintentarComprobante` | `infrastructure/apisperu`, `application/ventas` |
 | Consulta DNI/RUC | cliente HTTP del proveedor elegido que implemente `domain/clientes.Consultor` | `infrastructure/consultadoc` |
-| Sync | pull con ventana segura y push idempotente reutilizando los casos de uso | `application/sincronizacion/servicio.go` |
 | Imágenes en R2 | conversión a `.webp` ≤ 500×500 y subida S3-compatible | `infrastructure/almacenamiento` |
 
 Los mensajes de validación del contrato llegan hoy en inglés (kin-openapi); traducirlos es parte de la Fase 3.

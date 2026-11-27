@@ -1,26 +1,25 @@
 # Cultura Fit · Qué falta
 
-Estado al 26/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0–6).
+Estado al 27/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0–6).
 
 | Fase | Estado |
 |---|---|
-| 1 · Esquema PostgreSQL | ✔ Completa (15 migraciones, 70 tablas, Kardex, funciones transaccionales, pruebas) |
+| 1 · Esquema PostgreSQL | ✔ Completa (16 migraciones, 70 tablas, Kardex, funciones transaccionales, pruebas) |
 | 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 104 operaciones; `docs/sync-offline.md`) |
-| 3 · Backend Go | ◐ **98 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras, Ventas/Caja, Clientes y Dashboard |
+| 3 · Backend Go | ◐ **101 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras, Ventas/Caja, Clientes, Dashboard y Sync offline |
 | 4 · App Flutter (POS) | ✘ No iniciada |
 | Panel web administrativo | ◐ Next.js 16 en `web/`: consulta y acciones de Ventas, Caja, Productos e Inventario (ajustes, transferencias, compras) |
 | Despliegue (VPS + Dokploy) | ✘ No iniciado |
 
 ---
 
-## 1. Backend · operaciones del contrato pendientes (13)
+## 1. Backend · operaciones del contrato pendientes (3)
 
 Hoy responden `501 NO_IMPLEMENTADO`.
 
 | Módulo | Operaciones | Notas |
 |---|---|---|
 | **Ventas** (3) | descargar PDF/XML/CDR, enviar por WhatsApp, reintentar SUNAT | Dependen de la integración SUNAT (APIsPERU), del PDF y de WhatsApp (§2). El resto de Ventas y toda Caja ya están implementados |
-| **Sync offline** (3) | estado, pull, push | Protocolo definido en `docs/sync-offline.md` |
 | **Imágenes** | subida de archivos en `POST /productos/{id}/imagenes` | Conversión a `.webp` ≤ 500×500 y subida a Cloudflare R2. Las imágenes por URL ya funcionan |
 
 ## 2. Integraciones externas (nada implementado)
@@ -87,11 +86,12 @@ Iniciado en `web/` (Next.js 16, tipos generados desde `api/openapi.yaml`; ver `w
 
 - Los mensajes de validación del contrato salen en inglés (kin-openapi).
 - El limitador de intentos de login vive en memoria: sirve con una sola instancia de la API.
-- `application/sincronizacion/casos.go` es la interfaz de la Fase 2 que se reemplazará al implementar Sync.
+- Sync: `cliente.guardar` consulta y actualiza en transacciones separadas (dos POS editando el mismo cliente a la vez: gana el último); el pull envía filas completas (`to_jsonb`), incluido `empleados.pin_hash` por diseño para el cambio de cajero offline.
+- Sync: no hay prueba de dos lotes del mismo dispositivo procesándose en paralelo; la idempotencia descansa en los `id` de cada caso de uso.
 - Ventas/Caja: no se emite aún el comprobante electrónico al confirmar, anular o devolver (llega con APIsPERU); una devolución de una venta al crédito no reduce su saldo pendiente; la exportación (catálogo 07 `40`) se acumula en `op_inafectas` porque la base no tiene columna propia.
 - Ventas/Caja: no hay prueba de concurrencia sobre la API (dos POS con el mismo `id` a la vez); la idempotencia en carrera se resuelve releyendo tras el `23505`, pero no está ejercitada.
 - Faltan pruebas de carga y de concurrencia sobre la API (la de la base ya existe).
 
 ## Orden sugerido
 
-1. ~~Ventas/Caja~~ ✔ → 2. ~~Clientes y Dashboard~~ ✔ → 3. Sync → 4. Despliegue y CI → 5. SUNAT (APIsPERU) y PDF → 6. App Flutter → 7. Configuración y reportes → 8. Panel web.
+1. ~~Ventas/Caja~~ ✔ → 2. ~~Clientes y Dashboard~~ ✔ → 3. ~~Sync~~ ✔ → 4. Despliegue y CI → 5. SUNAT (APIsPERU) y PDF → 6. App Flutter → 7. Configuración y reportes → 8. Panel web.

@@ -238,3 +238,13 @@ X-Sucursal-Id: {{sucursal}}
 GET {{base}}/jornadas?limit=10
 Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
+
+### 24. Sync offline · estado (versión actual y hora del servidor)
+GET {{base}}/sync/estado
+Authorization: Bearer {{token}}
+
+### 25. Sync offline · pull desde cero (cursor vacío = carga inicial)
+# Repite con el "cursor" devuelto mientras "has_more" sea true.
+GET {{base}}/sync/pull?limit=200
+Authorization: Bearer {{token}}
+X-Sucursal-Id: {{sucursal}}

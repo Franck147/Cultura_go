@@ -170,23 +170,27 @@ func (h Caja) CerrarTurno(c *gin.Context) {
 		return
 	}
 	k := &conv{}
+	cmd := cerrarTurnoCmd(k, id, req)
+	if k.fallo(c) {
+		return
+	}
+	t, err := h.Svc.CerrarTurno(c.Request.Context(), cmd)
+	responder(c, http.StatusOK, t, err, aTurno)
+}
+
+func cerrarTurnoCmd(k *conv, id shared.ID, req openapi.TurnoCerrar) app.CerrarTurno {
 	cmd := app.CerrarTurno{TurnoID: id, TipoCierre: domain.TipoCierre(req.TipoCierre), Declarado: map[shared.ID]shared.Decimal{},
 		Observaciones: texto(req.Observaciones)}
 	for _, d := range req.Declarado {
 		if _, repetido := cmd.Declarado[d.MetodoPagoId]; repetido {
-			respuesta.Error(c, shared.Validacion("Método declarado dos veces", shared.ErrorCampo{Campo: "declarado.metodo_pago_id", Mensaje: d.MetodoPagoId.String()}))
-			return
+			k.errs = append(k.errs, shared.ErrorCampo{Campo: "declarado.metodo_pago_id", Mensaje: "método declarado dos veces"})
 		}
 		cmd.Declarado[d.MetodoPagoId] = k.dec("declarado.monto", d.Monto)
 	}
 	if req.ConteoDenominaciones != nil {
 		cmd.Conteo = *req.ConteoDenominaciones
 	}
-	if k.fallo(c) {
-		return
-	}
-	t, err := h.Svc.CerrarTurno(c.Request.Context(), cmd)
-	responder(c, http.StatusOK, t, err, aTurno)
+	return cmd
 }
 
 // ---------------------------------------------------------------- Movimientos
@@ -207,14 +211,18 @@ func (h Caja) CrearMovimiento(c *gin.Context) {
 		return
 	}
 	k := &conv{}
-	cmd := app.RegistrarMovimiento{ID: req.Id, Tipo: domain.TipoMovimiento(req.Tipo), ConceptoID: req.ConceptoId,
-		MetodoPagoID: req.MetodoPagoId, Monto: k.dec("monto", req.Monto), Descripcion: texto(req.Descripcion),
-		DocumentoRef: texto(req.DocumentoRef), TurnoID: req.TurnoCajaId, Fecha: req.Fecha}
+	cmd := movimientoCmd(k, req)
 	if k.fallo(c) {
 		return
 	}
 	m, existente, err := h.Svc.RegistrarMovimiento(c.Request.Context(), cmd)
 	responder(c, estadoCreacion(existente), m, err, aMovimiento)
+}
+
+func movimientoCmd(k *conv, req openapi.MovimientoCajaCrear) app.RegistrarMovimiento {
+	return app.RegistrarMovimiento{ID: req.Id, Tipo: domain.TipoMovimiento(req.Tipo), ConceptoID: req.ConceptoId,
+		MetodoPagoID: req.MetodoPagoId, Monto: k.dec("monto", req.Monto), Descripcion: texto(req.Descripcion),
+		DocumentoRef: texto(req.DocumentoRef), TurnoID: req.TurnoCajaId, Fecha: req.Fecha}
 }
 
 func (h Caja) AnularMovimiento(c *gin.Context) {
