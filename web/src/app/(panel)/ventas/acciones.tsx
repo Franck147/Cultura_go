@@ -12,7 +12,7 @@ import { Campo, FormularioAccion, Modal, aCantidad, aDinero, campo } from "@/com
 
 type Venta = components["schemas"]["Venta"];
 
-const INVALIDAR = ["ventas", "venta", "ventas-resumen", "ventas-ultimas", "movimientos", "cajas", "turnos", "stock", "productos", "cajas-kpis"];
+const INVALIDAR = ["dashboard", "ventas", "venta", "ventas-resumen", "ventas-ultimas", "movimientos", "cajas", "turnos", "stock", "productos", "cajas-kpis"];
 
 const MOTIVOS_ANULACION = [
   { codigo: "01", texto: "Anulación de la operación" },

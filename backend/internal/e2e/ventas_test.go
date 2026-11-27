@@ -630,6 +630,18 @@ func TestVentasPOS(t *testing.T) {
 	if p := obtenerProducto(t, ka, productoDe(t, prot)); stockDe(t, p.Variantes[0]) != "3" {
 		t.Errorf("stock final de la proteína: 10 − 8 vendidas (la anulada reingresó) + 1 devuelta = 3, hay %s", stockDe(t, p.Variantes[0]))
 	}
+	var dash openapi.Dashboard
+	ka.llamar(t, http.MethodGet, "/dashboard", nil).json(t, &dash)
+	if len(dash.TopProductos) == 0 || dash.TopProductos[0].Descripcion != "Proteína E2E 1 kg" || dash.Jornada == nil || dash.Jornada.Estado != "CERRADA" {
+		t.Errorf("dashboard tras el día de ventas: top %+v, jornada %+v", dash.TopProductos, dash.Jornada)
+	}
+	metodos := map[string]bool{}
+	for _, c := range dash.CobrosPorMetodo {
+		metodos[c.Metodo] = true
+	}
+	if !metodos["Efectivo"] || !metodos["Yape"] {
+		t.Errorf("cobros por método: %+v", dash.CobrosPorMetodo)
+	}
 	TestInvarianteKardex(t)
 }
 

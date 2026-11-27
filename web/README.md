@@ -4,7 +4,8 @@ Panel administrativo en **Next.js 16** (App Router, React 19, Tailwind 4) que co
 
 | Pantalla | Consulta | Acciones | Permisos |
 |---|---|---|---|
-| **Inicio** | Jornada abierta, ventas e ingresos del día, efectivo, productos, últimas ventas y "reponer pronto" | — | cada widget según su permiso |
+| **Inicio** | `GET /dashboard`: jornada, vendido y ticket, clientes nuevos, sin stock, ventas de 7 días, cobros por método, más vendidos, reponer pronto, últimas ventas | — | `dashboard.ver` |
+| **Clientes** | Cartera con compras, total, deuda y última compra; búsqueda y filtro con deuda | **Crear** (con consulta RENIEC/SUNAT cuando haya proveedor) y **editar** | `clientes.ver`, `clientes.crear`, `clientes.editar` |
 | **Ventas** | KPIs por rango, historial con filtros y detalle (IGV/ICBPER, pagos, devoluciones) | **Anular** (con reembolso al turno) y **devolver** por unidades con reembolso estimado | `ventas.ver`, `ventas.anular`, `ventas.devolucion` |
 | **Caja** | Cajas y turnos (cierre ciego), jornadas, movimientos | **Abrir/cerrar jornada**, **abrir turno**, **ingreso/egreso**, **cerrar turno con arqueo** (ciego o declarado, con resultado y diferencia), **anular movimiento**, **crear/editar cajas** | `turnos.ver`, `jornadas.*`, `turnos.*`, `caja.*`, `cajas.gestionar` |
 | **Productos** | Catálogo con variantes, precio y stock | **Crear** (precio, códigos, inventario inicial con lote), **editar** precios/costos/datos, activar/desactivar, **eliminar** | `productos.*` |
@@ -46,5 +47,5 @@ Tras editar el contrato: `npm run api:tipos` y `npm run build`.
 
 ## Pendiente
 
-- Clientes, Dashboard consolidado y reportes (esperan sus endpoints en la API).
+- Reportes y exportación (esperan sus endpoints en la API).
 - Tokens en `localStorage`: aceptable para la intranet de la tienda; para exponerlo en internet conviene mover la sesión a cookies `httpOnly` con un BFF (route handlers de Next).

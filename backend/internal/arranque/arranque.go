@@ -13,7 +13,9 @@ import (
 	authapp "culturafit/backend/internal/application/auth"
 	cajaapp "culturafit/backend/internal/application/caja"
 	catalogoapp "culturafit/backend/internal/application/catalogo"
+	clientesapp "culturafit/backend/internal/application/clientes"
 	"culturafit/backend/internal/application/contexto"
+	dashboardapp "culturafit/backend/internal/application/dashboard"
 	inventarioapp "culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
 	ventasapp "culturafit/backend/internal/application/ventas"
@@ -65,7 +67,10 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	caja := cajaapp.NuevoServicio(cajaapp.Dependencias{Tx: tx, Caja: cajaRepo, Contexto: consultas})
 
 	return httpapi.NuevoRouter(httpapi.Dependencias{
-		Caja: caja,
+		Caja:     caja,
+		Clientes: clientesapp.NuevoServicio(clientesapp.Dependencias{Tx: tx, Clientes: postgres.NuevoClientesRepo(p)}),
+		Dashboard: dashboardapp.NuevoServicio(dashboardapp.Dependencias{
+			Dashboard: postgres.NuevoDashboardRepo(p), Caja: cajaRepo, Inventario: inventarioRepo}),
 		Ventas: ventasapp.NuevoServicio(ventasapp.Dependencias{
 			Tx: tx, Ventas: postgres.NuevoVentasRepo(p), Caja: caja, CajaRepo: cajaRepo, Contexto: consultas}),
 		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{

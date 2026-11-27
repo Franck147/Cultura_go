@@ -6,7 +6,7 @@ Estado al 26/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0�
 |---|---|
 | 1 · Esquema PostgreSQL | ✔ Completa (15 migraciones, 70 tablas, Kardex, funciones transaccionales, pruebas) |
 | 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 104 operaciones; `docs/sync-offline.md`) |
-| 3 · Backend Go | ◐ **91 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras y Ventas/Caja |
+| 3 · Backend Go | ◐ **98 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras, Ventas/Caja, Clientes y Dashboard |
 | 4 · App Flutter (POS) | ✘ No iniciada |
 | Panel web administrativo | ◐ Next.js 16 en `web/`: consulta y acciones de Ventas, Caja, Productos e Inventario (ajustes, transferencias, compras) |
 | Despliegue (VPS + Dokploy) | ✘ No iniciado |
@@ -20,8 +20,6 @@ Hoy responden `501 NO_IMPLEMENTADO`.
 | Módulo | Operaciones | Notas |
 |---|---|---|
 | **Ventas** (3) | descargar PDF/XML/CDR, enviar por WhatsApp, reintentar SUNAT | Dependen de la integración SUNAT (APIsPERU), del PDF y de WhatsApp (§2). El resto de Ventas y toda Caja ya están implementados |
-| **Clientes** (6) | listar, crear, obtener, editar, KPIs, consulta DNI/RUC | La consulta necesita un proveedor externo (ver §2) |
-| **Dashboard** (1) | widgets de Inicio | Las vistas de la base ya existen (`v_ventas_diarias`, `v_cobros_por_metodo`, `v_reponer_pronto`…) |
 | **Sync offline** (3) | estado, pull, push | Protocolo definido en `docs/sync-offline.md` |
 | **Imágenes** | subida de archivos en `POST /productos/{id}/imagenes` | Conversión a `.webp` ≤ 500×500 y subida a Cloudflare R2. Las imágenes por URL ya funcionan |
 
@@ -67,7 +65,7 @@ Todo pendiente:
 Iniciado en `web/` (Next.js 16, tipos generados desde `api/openapi.yaml`; ver `web/README.md`). Falta:
 
 - Variantes con atributos (sabor/tamaño), combos, imágenes, categorías/marcas/proveedores y precios por sucursal: hoy se crean por la API; el panel crea productos de una sola presentación.
-- Clientes, Dashboard consolidado, reportes y exportación (dependen de sus endpoints).
+- Reportes y exportación (dependen de sus endpoints).
 - Sesión en cookies `httpOnly` (BFF) antes de exponerlo en internet; hoy los tokens viven en `localStorage`.
 - Los listados ordenan por `id` (UUIDv7). Ventas registradas con un UUIDv4 (por ejemplo, desde `api.http` con `{{$guid}}`) aparecen fuera de orden: conviene ordenar por `fecha_emision` con cursor compuesto en la API.
 
@@ -96,4 +94,4 @@ Iniciado en `web/` (Next.js 16, tipos generados desde `api/openapi.yaml`; ver `w
 
 ## Orden sugerido
 
-1. ~~Ventas/Caja~~ ✔ → 2. Clientes y Dashboard → 3. Sync → 4. Despliegue y CI → 5. SUNAT (APIsPERU) y PDF → 6. App Flutter → 7. Configuración y reportes → 8. Panel web.
+1. ~~Ventas/Caja~~ ✔ → 2. ~~Clientes y Dashboard~~ ✔ → 3. Sync → 4. Despliegue y CI → 5. SUNAT (APIsPERU) y PDF → 6. App Flutter → 7. Configuración y reportes → 8. Panel web.

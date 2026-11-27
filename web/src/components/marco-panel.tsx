@@ -4,16 +4,17 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Boxes, Dumbbell, LayoutDashboard, LogOut, Menu, Package, Receipt, Store, Wallet, X } from "lucide-react";
+import { Boxes, Dumbbell, LayoutDashboard, LogOut, Menu, Package, Receipt, Store, Users, Wallet, X } from "lucide-react";
 import { api } from "@/lib/api/cliente";
 import { cambiarSucursal, cerrarSesionLocal, tienePermiso, useSesion } from "@/lib/sesion";
 import { Cargando } from "@/components/ui";
 import { Avisos } from "@/components/formulario";
 
 const MENU = [
-  { href: "/inicio", etiqueta: "Inicio", icono: LayoutDashboard, permiso: null },
+  { href: "/inicio", etiqueta: "Inicio", icono: LayoutDashboard, permiso: "dashboard.ver" },
   { href: "/ventas", etiqueta: "Ventas", icono: Receipt, permiso: "ventas.ver" },
   { href: "/caja", etiqueta: "Caja", icono: Wallet, permiso: "turnos.ver" },
+  { href: "/clientes", etiqueta: "Clientes", icono: Users, permiso: "clientes.ver" },
   { href: "/productos", etiqueta: "Productos", icono: Package, permiso: "productos.ver" },
   { href: "/inventario", etiqueta: "Inventario", icono: Boxes, permiso: "inventario.ver" },
 ] as const;

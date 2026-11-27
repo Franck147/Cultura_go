@@ -13,7 +13,7 @@ import { cantidad, hoyLima, soles } from "@/lib/formato";
 import { BuscadorProducto, type StockVariante } from "@/components/buscador-producto";
 import { Campo, FormularioAccion, Modal, aCantidad, campo } from "@/components/formulario";
 
-const INVALIDAR = ["stock", "productos", "productos-kpis", "reposicion", "lotes-por-vencer", "ajustes", "transferencias", "compras"];
+const INVALIDAR = ["dashboard", "stock", "productos", "productos-kpis", "reposicion", "lotes-por-vencer", "ajustes", "transferencias", "compras"];
 
 type TipoAjuste = components["schemas"]["TipoAjuste"];
 type Transferencia = components["schemas"]["Transferencia"];

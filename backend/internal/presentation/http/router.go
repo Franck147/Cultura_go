@@ -10,7 +10,9 @@ import (
 	authapp "culturafit/backend/internal/application/auth"
 	cajaapp "culturafit/backend/internal/application/caja"
 	"culturafit/backend/internal/application/catalogo"
+	clientesapp "culturafit/backend/internal/application/clientes"
 	"culturafit/backend/internal/application/contexto"
+	dashboardapp "culturafit/backend/internal/application/dashboard"
 	"culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
 	ventasapp "culturafit/backend/internal/application/ventas"
@@ -41,6 +43,8 @@ type Dependencias struct {
 	Inventario *inventario.Servicio
 	Ventas     *ventasapp.Servicio
 	Caja       *cajaapp.Servicio
+	Clientes   *clientesapp.Servicio
+	Dashboard  *dashboardapp.Servicio
 }
 
 func NuevoRouter(d Dependencias) (*gin.Engine, error) {
@@ -200,6 +204,20 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.POST("/movimientos-caja", h.CrearMovimiento)
 		api.POST("/movimientos-caja/:id/anular", h.AnularMovimiento)
 		api.GET("/conceptos-caja", h.Conceptos)
+	}
+
+	if d.Clientes != nil {
+		h := handlers.Clientes{Svc: d.Clientes}
+		api.GET("/clientes", h.Listar)
+		api.POST("/clientes", h.Crear)
+		api.GET("/clientes/kpis", h.Kpis)
+		api.GET("/clientes/:id", h.Obtener)
+		api.PATCH("/clientes/:id", h.Actualizar)
+		api.GET("/consultas/documento/:tipo/:numero", h.ConsultarDocumento)
+	}
+
+	if d.Dashboard != nil {
+		api.GET("/dashboard", handlers.Dashboard{Svc: d.Dashboard}.Obtener)
 	}
 
 	return r, nil

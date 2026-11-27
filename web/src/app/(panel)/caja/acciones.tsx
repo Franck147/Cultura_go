@@ -17,7 +17,7 @@ type Turno = components["schemas"]["Turno"];
 type Jornada = components["schemas"]["Jornada"];
 type Movimiento = components["schemas"]["MovimientoCaja"];
 
-const INVALIDAR = ["cajas", "turnos", "jornadas", "jornada-actual", "movimientos", "cajas-kpis"];
+const INVALIDAR = ["dashboard", "cajas", "turnos", "jornadas", "jornada-actual", "movimientos", "cajas-kpis"];
 
 // ---------------------------------------------------------------- Jornada
 

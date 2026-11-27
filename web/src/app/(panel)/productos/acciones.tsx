@@ -14,7 +14,7 @@ type Producto = components["schemas"]["Producto"];
 type ProductoCrear = components["schemas"]["ProductoCrear"];
 type Afectacion = components["schemas"]["AfectacionIgv"];
 
-const INVALIDAR = ["productos", "productos-kpis", "stock", "reposicion", "lotes-por-vencer"];
+const INVALIDAR = ["dashboard", "productos", "productos-kpis", "stock", "reposicion", "lotes-por-vencer"];
 
 function useMaestros() {
   const categorias = useQuery({ queryKey: ["categorias"], queryFn: () => ok(api.GET("/categorias", { params: { query: { activo: true } } })) });

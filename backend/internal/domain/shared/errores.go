@@ -40,6 +40,7 @@ const (
 	CodigoTotalNoCuadra       = "TOTAL_NO_CUADRA"
 	CodigoCajaCerrada         = "CAJA_CERRADA"
 	CodigoNoImplementado      = "NO_IMPLEMENTADO"
+	CodigoServicioExterno     = "SERVICIO_EXTERNO"
 	CodigoInterno             = "ERROR_INTERNO"
 )
 
@@ -93,6 +94,9 @@ func NoAutenticado(codigo, mensaje string) *Error {
 	return nuevo(TipoNoAutenticado, codigo, mensaje)
 }
 func SinPermiso(codigo, mensaje string) *Error { return nuevo(TipoSinPermiso, codigo, mensaje) }
+func ServicioExterno(mensaje string) *Error {
+	return nuevo(TipoServicioExterno, CodigoServicioExterno, mensaje)
+}
 func NoImplementado(mensaje string) *Error {
 	return nuevo(TipoNoImplementado, CodigoNoImplementado, mensaje)
 }

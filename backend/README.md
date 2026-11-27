@@ -10,9 +10,10 @@ API REST del ERP/POS en Go con Clean Architecture.
 | **Catálogo** (categorías, marcas, atributos, SKUs, proveedores, productos con variantes/combos/precios por sucursal, escaneo de códigos) | ✔ Fase 3 |
 | **Inventario/Kardex** (stock, mínimos, Kardex, lotes por vencer, reposición, ajustes, transferencias) y **Compras** | ✔ Fase 3 |
 | **Ventas/POS** (registrar online/offline, historial, KPIs, abonos, anulación, devoluciones) y **Caja** (cajas, jornadas, turnos con cierre ciego, movimientos, conceptos) | ✔ Fase 3 |
-| Clientes, Dashboard, Sync | Fase 3 · pendiente: responden `501 NO_IMPLEMENTADO` |
+| **Clientes** (CRM con métricas, alta idempotente por id y documento, consulta DNI/RUC con caché) y **Dashboard** (widgets de Inicio) | ✔ Fase 3 |
+| Sync | Fase 3 · pendiente: responde `501 NO_IMPLEMENTADO` |
 
-91 de las 104 operaciones del contrato están implementadas. Responden 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan) y, en Ventas, `descargarArchivoVenta` (PDF/XML/CDR), `enviarVentaWhatsapp` y `reintentarComprobante` (SUNAT vía APIsPERU).
+98 de las 104 operaciones del contrato están implementadas. Responden 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan) y, en Ventas, `descargarArchivoVenta` (PDF/XML/CDR), `enviarVentaWhatsapp` y `reintentarComprobante` (SUNAT vía APIsPERU).
 
 | Pieza | Elección | Motivo |
 |---|---|---|
@@ -129,6 +130,16 @@ En desarrollo, sin `JWT_SECRET` se usa un secreto aleatorio (las sesiones no sob
 
 Todavía no se emite el comprobante electrónico: `comprobantes_electronicos.payload` debe guardar exactamente lo enviado a APIsPERU, así que se crea con esa integración. Ventas y devoluciones ya exponen `comprobante` cuando exista.
 
+## Clientes y dashboard
+
+| Regla | Dónde |
+|---|---|
+| Alta idempotente: el mismo `id` o el mismo documento en la empresa devuelven `200` con el registro vigente (el POS remapea su id local) | `application/clientes.Crear` |
+| DNI de 8 dígitos y RUC con dígito verificador módulo 11 (igual que `fn_ruc_valido`), validados en el dominio para responder `400` con el campo exacto; nombres y correos normalizados | `domain/clientes.Normalizar` |
+| Métricas por cliente (compras, total, última compra, deuda, recurrente con 2+ compras) con un `LATERAL` sobre sus ventas completadas; listado alfabético con cursor compuesto y búsqueda sin tildes por nombre, documento o teléfono | `postgres.ClientesRepo` |
+| Consulta DNI/RUC: caché `consultas_documentos` (180 días DNI, 7 días RUC); sin proveedor contratado responde la caché aunque esté vencida o `503 SERVICIO_EXTERNO`. El proveedor se conecta implementando `domain/clientes.Consultor` | `application/clientes.ConsultarDocumento` |
+| Dashboard de la sucursal y fecha (por defecto hoy): ventas, ticket, cobros por método, tendencia de 7 días completada con ceros, top 5 productos, reposición (10), variantes sin stock, clientes nuevos y la jornada del día | `application/dashboard` + `postgres.DashboardRepo` (vistas de `013_vistas.sql`) |
+
 ## Contrato REST
 
 [`../api/openapi.yaml`](../api/openapi.yaml): 104 operaciones en 12 grupos (Sistema, Auth, RBAC, Contexto, Catálogo, Inventario, Compras, Ventas, Clientes, Caja, Dashboard, Sync).
@@ -177,11 +188,13 @@ La primera vez, `internal/e2e` descarga los binarios de PostgreSQL 17 (~30 MB, q
 | Prueba | Verifica |
 |---|---|
 | `internal/e2e` · Auth/RBAC (10 escenarios) | Contra PostgreSQL 17 real, con migraciones y seeds, y **cada respuesta validada contra el contrato**: login y perfil; bloqueo tras 5 fallos (429); rotación de refresh con reintento; logout que invalida el access token al instante; cajero limitado a su sucursal (403) y sin permisos de administración; registro de dispositivo con caja y series; cambio de cajero por PIN; roles y empleados (permisos desconocidos, duplicados, ADMINISTRADOR protegido, desactivación con efecto inmediato, autor en la auditoría); cambio de contraseña que cierra las otras sesiones; cambio de empresa con aislamiento entre empresas |
+| `internal/e2e` · Clientes y dashboard (2 escenarios) | Alta normalizada, reenvío por id y por documento (200), RUC inválido, sin documento; edición parcial, permiso, documento duplicado (409), 404; búsqueda por nombre y documento, `con_deuda`, paginación sin repetidos; KPIs; consulta DNI sin proveedor (503), RUC inválido (400) y desde caché; dashboard que cuadra con `/ventas/resumen`, tendencia de 7 días, día sin operación y acceso del cajero. Al final del día de ventas: top producto, cobros por método y jornada cerrada |
 | `internal/e2e` · Caja y ventas (2 escenarios) | **Caja:** cajas (permiso, duplicado, sucursal ajena, edición parcial); jornada única e idempotente; turno que exige jornada, caja de la sucursal y uno por caja; cierre ciego (el cajero no ve esperado ni resumen hasta cerrar; el supervisor sí); ingresos/egresos con concepto del tipo, tope de efectivo, filtros y paginación; anulación con motivo; cierre con diferencia −5.00 y arqueo; `CAJA_CERRADA` tras cerrar; consolidación de jornada y KPIs. **Ventas:** `CAJA_CERRADA` sin turno; IGV/ICBPER/exonerado (169.66 + 30.54 + 2.00 + 1.00) con vuelto; `TOTAL_NO_CUADRA`; FEFO por lote; reenvío idempotente sin doble descuento; permisos de precio libre y descuento; boleta con descuentos, producto libre y vendedor; boleta > S/ 700, factura sin RUC, stock insuficiente, referencia Yape, sobrepago; factura con cliente guardado y pago mixto; crédito con abono idempotente; venta offline con numeración local, continuidad de la serie y número repetido; filtros (incluido `cliente_id`), búsqueda y paginación; anulación con reembolso; devolución parcial idempotente; KPIs con rango; arqueo final en 0.00; jornada con 6 ventas; stock final e invariante del Kardex |
 | `internal/e2e` · Catálogo e inventario (5 escenarios) | Maestros (duplicados sin distinguir tildes, edición parcial, valores en uso no se borran, RUC inválido); producto con lote, precio por sucursal, margen e inventario inicial; escaneo por código de barras y código interno (pote 5 lb = 592 / 74 = 8); SKU compartido pote/servicio (2 potes = 120 servicios, costo base 0.9); combo con disponibilidad = mínimo de componentes; cajero sin costos; paginación sin repetidos que cuadra con los KPIs; edición con variante nueva y bloqueo de cambio de factor; conteo físico, idempotencia, merma, stock insuficiente; transferencia con recepción parcial y sucursal equivocada (403); Kardex con documento de origen y sin valorización para el cajero; lotes por vencer; compra con IGV, duplicado, borrador registrado en otra sucursal (403) y anulación; invariante stock = suma del Kardex al final |
 | `security_test.go` | JWT ida y vuelta, firma ajena, expiración, `alg=none`, refresh opaco, bcrypt, limitador |
 | `domain/auth` | Reglas de roles (ADMINISTRADOR protegido, permisos desconocidos) y de sucursales permitidas |
 | `domain/ventas` | Calculadora de IGV/ICBPER (gravado, exonerado, inafecto, descuento de línea y global prorrateado, cantidades fraccionarias, invariantes de cuadre), `TOTAL_NO_CUADRA`, pagos mixtos, crédito y sobrepago; devoluciones (prorrateo, total que cierra exacto, lo ya devuelto, reembolso, rebajas) |
+| `domain/clientes`, `domain/dashboard` | Dígito verificador del RUC, normalización y validación de clientes; tendencia completada con ceros |
 | `domain/caja` | Cierre ciego, declarado (efectivo obligatorio, métodos sin movimientos), movimientos válidos y anulables |
 | `domain/catalogo`, `domain/inventario` | Código SKU normalizado, reglas de producto/combos/variantes, margen, cálculo de compras con y sin IGV, coherencia de ajustes |
 | `TestContratoEsValido` | `openapi.yaml` es OpenAPI 3.0 válido |
@@ -200,8 +213,7 @@ Patrón a seguir (el de Auth/RBAC): puertos en `domain/<módulo>`, servicio en `
 | Módulo | Implementar | Ubicación |
 |---|---|---|
 | Comprobantes SUNAT | emitir boleta/factura al confirmar y NC/baja al anular o devolver (cola en `comprobantes_electronicos`), PDF ticket/A4 y WhatsApp; habilita `descargarArchivoVenta`, `enviarVentaWhatsapp` y `reintentarComprobante` | `infrastructure/apisperu`, `application/ventas` |
-| Clientes | CRUD con métricas (`v_clientes_metricas`) y consulta DNI/RUC con caché `consultas_documentos` | `infrastructure/postgres/clientes_repo.go`, `infrastructure/reniec` |
-| Dashboard | agregar las vistas de ventas, cobros, reposición y jornada | `application/dashboard` |
+| Consulta DNI/RUC | cliente HTTP del proveedor elegido que implemente `domain/clientes.Consultor` | `infrastructure/consultadoc` |
 | Sync | pull con ventana segura y push idempotente reutilizando los casos de uso | `application/sincronizacion/servicio.go` |
 | Imágenes en R2 | conversión a `.webp` ≤ 500×500 y subida S3-compatible | `infrastructure/almacenamiento` |
 
