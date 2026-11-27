@@ -7,7 +7,7 @@ Estado al 27/11/2026, comparado con el prompt maestro (fases 1–4 y módulos 0�
 | 1 · Esquema PostgreSQL | ✔ Completa (16 migraciones, 70 tablas, Kardex, funciones transaccionales, pruebas) |
 | 2 · Clean Architecture + contrato REST + sync | ✔ Completa (`api/openapi.yaml`, 104 operaciones; `docs/sync-offline.md`) |
 | 3 · Backend Go | ◐ **101 de 104 operaciones**: Auth/RBAC, contexto, catálogo, inventario/Kardex, compras, Ventas/Caja, Clientes, Dashboard y Sync offline |
-| 4 · App Flutter (POS) | ✘ No iniciada |
+| 4 · App Flutter (POS) | ◐ Android en `pos/`: login y registro del equipo, catálogo local, venta de tickets online y offline, caja con cierre ciego, sincronización push/pull |
 | Panel web administrativo | ◐ Next.js 16 en `web/`: consulta y acciones de Ventas, Caja, Productos e Inventario (ajustes, transferencias, compras) |
 | Despliegue (VPS + Dokploy) | ✘ No iniciado |
 
@@ -48,16 +48,17 @@ El contrato v1 cubre auth, inventario, POS, caja, clientes y sync. Faltan, con e
 
 ## 4. Fase 4 · App Flutter (POS)
 
-Todo pendiente:
+Hecho (ver `pos/README.md`): proyecto Android con Riverpod y Drift, réplica de las 27 tablas y cola local, login con registro del dispositivo, catálogo con búsqueda y lector USB/Bluetooth, carrito con ICBPER, cobro con vuelto o billeteras, tickets online y offline con la serie de la caja, apertura y cierre ciego del turno (también offline), sincronización automática con indicador de pendientes y errores.
 
-- Proyecto Flutter (Android, Windows, Web) con Riverpod.
-- Cliente Dart generado desde `api/openapi.yaml`.
-- Drift: réplica de las 27 tablas de sincronización y cola local de operaciones.
-- Login, registro del dispositivo, cambio de cajero por PIN, selector de sucursal.
-- POS: escaneo por cámara y lector USB, carrito con variantes, descuentos, cliente, pago mixto, vuelto, venta offline con la serie de la caja.
-- Impresión térmica ESC/POS (Bluetooth BLE/serial, USB y sistema; 58 y 80 mm).
-- Jornada, turnos y arqueo ciego desde el POS.
-- Sincronización push/pull según `docs/sync-offline.md`, con indicador de pendientes y conflictos.
+Falta:
+
+- Impresión térmica ESC/POS (Bluetooth BLE/serial, USB y sistema; 58 y 80 mm) y PDF del ticket.
+- Escaneo por cámara.
+- Cambio de cajero por PIN (también offline) y selector de sucursal.
+- Cliente en la venta, descuentos, precio libre, pago mixto y crédito.
+- Anulaciones, devoluciones y movimientos de caja desde el POS.
+- Boletas y facturas (SUNAT queda fuera por ahora).
+- Versión Windows (requiere Visual Studio con C++) y firma de la app para publicarla.
 
 ## 5. Panel web administrativo
 

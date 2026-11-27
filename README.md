@@ -9,7 +9,7 @@ ERP + POS omnicanal multi-sucursal para la cadena de suplementos deportivos Cult
 | [`backend/`](backend/README.md) | API en Go con Clean Architecture (101 de 104 operaciones) | Fase 3: Auth/RBAC, contexto, catálogo, Inventario/Kardex, compras, Ventas/Caja, Clientes, Dashboard y Sync offline ✔ |
 | [`docs/sync-offline.md`](docs/sync-offline.md) | Protocolo de sincronización POS offline ↔ servidor | Fase 2 ✔ |
 | [`docs/pendientes.md`](docs/pendientes.md) | **Qué falta**: operaciones, integraciones, app, despliegue y deuda técnica | — |
-| `app/` | POS Flutter (Riverpod + Drift + escáner + impresión ESC/POS) | Fase 4 |
+| [`pos/`](pos/README.md) | POS Android en Flutter 3.50 (Riverpod + Drift): login con registro del equipo, venta con lector de códigos, cobro con vuelto, caja con cierre ciego, venta offline y sincronización | Fase 4 en curso: tickets online y offline ✔ · impresión, PIN y cámara pendientes |
 | [`web/`](web/README.md) | Panel administrativo en Next.js 16 (ventas, caja, productos, inventario) sobre la misma API | En curso: Inicio (dashboard), ventas, caja, clientes, productos e inventario ✔ |
 
 Arranque local rápido (requiere PostgreSQL con una base `culturafit` en UTF-8):

@@ -33,6 +33,8 @@ $env:Path = "$goHome\bin;$env:Path"
 $env:DATABASE_URL = 'postgres://postgres:postgres@127.0.0.1:5432/culturafit?sslmode=disable'
 $env:APP_ENTORNO = 'desarrollo'
 $env:HTTP_ADDR = ':8080'
+# Panel web (3000) y POS Flutter en modo web (5080) durante el desarrollo
+$env:CORS_ORIGENES = 'http://localhost:3000,http://localhost:5080'
 # Secreto fijo SOLO para desarrollo: así las sesiones sobreviven a reiniciar la API
 $env:JWT_SECRET = 'solo-desarrollo-local-no-usar-en-produccion-32+'
 

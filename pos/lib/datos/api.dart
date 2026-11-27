@@ -1,0 +1,179 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// Error de la API en formato Problem Details (RFC 9457) o falta de conexión.
+class ErrorApi implements Exception {
+  const ErrorApi({this.status, required this.codigo, required this.mensaje, this.campos = const []});
+
+  const ErrorApi.sinConexion()
+      : status = null,
+        codigo = 'SIN_CONEXION',
+        mensaje = 'No hay conexión con el servidor',
+        campos = const [];
+
+  final int? status;
+  final String codigo;
+  final String mensaje;
+  final List<String> campos;
+
+  /// Sin respuesta del servidor (red caída, timeout): la operación puede ir a la cola offline.
+  bool get sinConexion => status == null;
+
+  factory ErrorApi.de(Object e) {
+    if (e is ErrorApi) return e;
+    if (e is DioException) {
+      final r = e.response;
+      if (r == null) return const ErrorApi.sinConexion();
+      final d = r.data;
+      if (d is Map) {
+        return ErrorApi(
+          status: r.statusCode,
+          codigo: '${d['code'] ?? 'ERROR'}',
+          mensaje: '${d['detail'] ?? d['title'] ?? 'Error ${r.statusCode}'}',
+          campos: [
+            for (final c in (d['errors'] as List<dynamic>? ?? const []))
+              '${(c as Map)['campo']}: ${c['mensaje']}',
+          ],
+        );
+      }
+      return ErrorApi(status: r.statusCode, codigo: 'HTTP_${r.statusCode}', mensaje: 'Error ${r.statusCode}');
+    }
+    return ErrorApi(codigo: 'ERROR', mensaje: '$e', status: 0);
+  }
+
+  @override
+  String toString() => campos.isEmpty ? mensaje : '$mensaje (${campos.join('; ')})';
+}
+
+/// Servidor por defecto en desarrollo: el emulador Android ve la PC en 10.0.2.2.
+String servidorPorDefecto() =>
+    kIsWeb ? 'http://localhost:8080/api/v1' : 'http://10.0.2.2:8080/api/v1';
+
+class Tokens {
+  const Tokens(this.acceso, this.refresco);
+  final String acceso, refresco;
+}
+
+/// Guarda los tokens en el almacén seguro del sistema (Keystore en Android).
+class AlmacenTokens {
+  static const _s = FlutterSecureStorage();
+
+  Future<Tokens?> leer() async {
+    final a = await _s.read(key: 'access_token');
+    final r = await _s.read(key: 'refresh_token');
+    return a == null || r == null ? null : Tokens(a, r);
+  }
+
+  Future<void> guardar(Tokens t) async {
+    await _s.write(key: 'access_token', value: t.acceso);
+    await _s.write(key: 'refresh_token', value: t.refresco);
+  }
+
+  Future<void> borrar() async {
+    await _s.delete(key: 'access_token');
+    await _s.delete(key: 'refresh_token');
+  }
+}
+
+/// Cliente HTTP: agrega token y sucursal, renueva el access token una vez ante
+/// un 401 y reintenta (todas las escrituras del POS llevan id: reintentar es seguro).
+class Api {
+  Api(this._tokens) {
+    _dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (o, h) {
+        if (_acceso != null && o.extra['publica'] != true) o.headers['Authorization'] = 'Bearer $_acceso';
+        if (sucursalId != null && o.extra['sinSucursal'] != true) o.headers['X-Sucursal-Id'] = sucursalId;
+        h.next(o);
+      },
+      onError: (e, h) async {
+        final o = e.requestOptions;
+        if (e.response?.statusCode == 401 && o.extra['publica'] != true && o.extra['reintento'] != true) {
+          if (await _renovar()) {
+            try {
+              o.extra['reintento'] = true;
+              o.headers['Authorization'] = 'Bearer $_acceso';
+              return h.resolve(await _dio.fetch(o));
+            } on DioException catch (e2) {
+              return h.next(e2);
+            }
+          }
+          sesionVencida?.call();
+        }
+        h.next(e);
+      },
+    ));
+  }
+
+  final AlmacenTokens _tokens;
+  final _dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 6),
+    receiveTimeout: const Duration(seconds: 20),
+    sendTimeout: const Duration(seconds: 20),
+    contentType: 'application/json',
+  ));
+  String? _acceso, _refresco;
+  String? sucursalId;
+  void Function()? sesionVencida;
+  Future<bool>? _renovando;
+
+  set servidor(String url) => _dio.options.baseUrl = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+  String get servidor => _dio.options.baseUrl;
+
+  bool get tieneTokens => _acceso != null;
+
+  Future<void> cargarTokens() async {
+    final t = await _tokens.leer();
+    _acceso = t?.acceso;
+    _refresco = t?.refresco;
+  }
+
+  Future<void> usarTokens(Map<String, dynamic> par) async {
+    _acceso = par['access_token'] as String;
+    _refresco = par['refresh_token'] as String;
+    await _tokens.guardar(Tokens(_acceso!, _refresco!));
+  }
+
+  Future<void> olvidarTokens() async {
+    _acceso = _refresco = null;
+    await _tokens.borrar();
+  }
+
+  /// Una sola renovación a la vez: las peticiones que fallan juntas esperan la misma.
+  Future<bool> _renovar() {
+    final enCurso = _renovando;
+    if (enCurso != null) return enCurso;
+    final f = _renovacion();
+    _renovando = f;
+    f.whenComplete(() => _renovando = null);
+    return f;
+  }
+
+  Future<bool> _renovacion() async {
+    if (_refresco == null) return false;
+    try {
+      final r = await _dio.post<Map<String, dynamic>>('/auth/refresh',
+          data: {'refresh_token': _refresco}, options: Options(extra: {'publica': true}));
+      await usarTokens(r.data!);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> get(String ruta, {Map<String, dynamic>? query, bool sinSucursal = false}) =>
+      _llamar(() => _dio.get<Map<String, dynamic>>(ruta,
+          queryParameters: query, options: Options(extra: {'sinSucursal': sinSucursal})));
+
+  Future<Map<String, dynamic>> post(String ruta, Object? cuerpo, {bool publica = false, Duration? espera}) =>
+      _llamar(() => _dio.post<Map<String, dynamic>>(ruta,
+          data: cuerpo, options: Options(extra: {'publica': publica}, receiveTimeout: espera)));
+
+  Future<Map<String, dynamic>> _llamar(Future<Response<Map<String, dynamic>>> Function() f) async {
+    try {
+      return (await f()).data ?? const {};
+    } catch (e) {
+      throw ErrorApi.de(e);
+    }
+  }
+}
