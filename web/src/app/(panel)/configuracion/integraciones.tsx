@@ -125,6 +125,61 @@ export function SeccionIntegraciones() {
   );
 }
 
+function EditarSuscripcion({ s }: { s: components["schemas"]["Suscripcion"] }) {
+  const [planCodigo, setPlanCodigo] = useState<"BASICO" | "EMPRESARIAL">(s.plan.codigo === "BASICO" ? "BASICO" : "EMPRESARIAL");
+  const [estado, setEstado] = useState(s.estado);
+  const [fin, setFin] = useState(s.fin ?? "");
+  const [auto, setAuto] = useState(s.renovacion_automatica ?? true);
+  const [obs, setObs] = useState(s.observaciones ?? "");
+
+  const guardar = useAccion(
+    () =>
+      ok(
+        api.PATCH("/suscripcion", {
+          body: {
+            plan_codigo: planCodigo,
+            estado,
+            fin: fin || undefined,
+            renovacion_automatica: auto,
+            observaciones: obs.trim() || undefined,
+          },
+        }),
+      ),
+    { invalidar: ["suscripcion"], exito: "Suscripción actualizada" },
+  );
+
+  return (
+    <Tarjeta titulo="Administrar plan y vigencia">
+      <FormularioAccion onEnviar={() => guardar.mutate(undefined)} onCancelar={() => {}} enviando={guardar.isPending} error={guardar.error} textoEnviar="Guardar plan">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Campo etiqueta="Plan">
+            <select value={planCodigo} onChange={(e) => setPlanCodigo(e.target.value as "BASICO" | "EMPRESARIAL")} className={campo}>
+              <option value="BASICO">Básico</option>
+              <option value="EMPRESARIAL">Empresarial</option>
+            </select>
+          </Campo>
+          <Campo etiqueta="Estado">
+            <select value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)} className={campo}>
+              <option value="PRUEBA">Prueba</option>
+              <option value="ACTIVA">Activa</option>
+              <option value="VENCIDA">Vencida</option>
+              <option value="SUSPENDIDA">Suspendida</option>
+              <option value="CANCELADA">Cancelada</option>
+            </select>
+          </Campo>
+          <Campo etiqueta="Vigencia hasta">
+            <input type="date" value={fin} onChange={(e) => setFin(e.target.value)} className={campo} />
+          </Campo>
+          <Campo etiqueta="Observaciones" className="sm:col-span-3">
+            <input value={obs} maxLength={300} onChange={(e) => setObs(e.target.value)} className={campo} />
+          </Campo>
+        </div>
+        <Interruptor activo={auto} onCambiar={setAuto} etiqueta="Renovación automática" />
+      </FormularioAccion>
+    </Tarjeta>
+  );
+}
+
 export function SeccionSuscripcion() {
   const sub = useQuery({ queryKey: ["suscripcion"], queryFn: () => ok(api.GET("/suscripcion")) });
   if (sub.isPending) return <Cargando />;
@@ -182,6 +237,8 @@ export function SeccionSuscripcion() {
           })}
         </div>
       </Tarjeta>
+
+      <EditarSuscripcion key={s.plan.codigo + s.estado + (s.fin ?? "")} s={s} />
     </div>
   );
 }

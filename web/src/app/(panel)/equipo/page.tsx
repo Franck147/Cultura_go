@@ -1,21 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus, Search, ShieldCheck } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Mail, Pencil, Plus, Search, ShieldCheck, XCircle } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
+import { avisar } from "@/lib/avisos";
+import { fechaHora } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
 import { Boton, Cargando, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
-import { FormEmpleado, FormRol } from "./formularios";
+import { FormEmpleado, FormInvitarEmpleado, FormRol } from "./formularios";
 
 type Empleado = components["schemas"]["Empleado"];
 type Rol = components["schemas"]["Rol"];
-type Pestana = "empleados" | "roles";
+type Pestana = "empleados" | "invitaciones" | "roles";
 
 export default function PaginaEquipo() {
+  const qc = useQueryClient();
   const { sesion } = useSucursal();
   const puedeEmp = tienePermiso(sesion, "empleados.gestionar");
   const puedeRoles = tienePermiso(sesion, "roles.gestionar");
@@ -24,6 +27,8 @@ export default function PaginaEquipo() {
   const [texto, setTexto] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [modalEmp, setModalEmp] = useState<{ item?: Empleado } | null>(null);
+  const [modalInvitar, setModalInvitar] = useState(false);
+  const [ultimoEnlace, setUltimoEnlace] = useState<string | null>(null);
   const [modalRol, setModalRol] = useState<{ item?: Rol } | null>(null);
 
   const listaEmp = usePaginado(
@@ -31,6 +36,11 @@ export default function PaginaEquipo() {
     (cursor) => ok(api.GET("/empleados", { params: { query: { q: busqueda || undefined, limit: 25, cursor } } })),
     puedeEmp && pestana === "empleados",
   );
+  const invitaciones = useQuery({
+    queryKey: ["invitaciones"],
+    enabled: puedeEmp && pestana === "invitaciones",
+    queryFn: () => ok(api.GET("/empleados/invitaciones")),
+  });
   const roles = useQuery({
     queryKey: ["roles"],
     enabled: puedeRoles && pestana === "roles",
@@ -42,18 +52,33 @@ export default function PaginaEquipo() {
   }
 
   const pestanas: { id: Pestana; etiqueta: string }[] = [
-    ...(puedeEmp ? [{ id: "empleados" as const, etiqueta: "Empleados" }] : []),
+    ...(puedeEmp ? [{ id: "empleados" as const, etiqueta: "Empleados" }, { id: "invitaciones" as const, etiqueta: "Invitaciones" }] : []),
     ...(puedeRoles ? [{ id: "roles" as const, etiqueta: "Roles y permisos" }] : []),
   ];
+
+  async function revocar(id: string) {
+    try {
+      await ok(api.DELETE("/empleados/invitaciones/{id}", { params: { path: { id } } }));
+      avisar("Invitación revocada");
+      await qc.invalidateQueries({ queryKey: ["invitaciones"] });
+    } catch {
+      avisar("No se pudo revocar la invitación", "error");
+    }
+  }
 
   return (
     <PaginaAnimada>
       <Encabezado
         titulo="Equipo y roles"
-        descripcion="Personal por sucursal, PIN rápido de cajero y matriz de permisos RBAC"
+        descripcion="Personal por sucursal, invitaciones por correo, PIN de cajero y matriz RBAC"
         acciones={
           pestana === "empleados" && puedeEmp ? (
-            <Boton onClick={() => setModalEmp({})}><Plus className="size-4" /> Nuevo empleado</Boton>
+            <div className="flex gap-2">
+              <Boton variante="secundario" onClick={() => setModalInvitar(true)}><Mail className="size-4" /> Invitar</Boton>
+              <Boton onClick={() => setModalEmp({})}><Plus className="size-4" /> Nuevo empleado</Boton>
+            </div>
+          ) : pestana === "invitaciones" && puedeEmp ? (
+            <Boton onClick={() => setModalInvitar(true)}><Mail className="size-4" /> Invitar empleado</Boton>
           ) : pestana === "roles" && puedeRoles ? (
             <Boton onClick={() => setModalRol({})}><Plus className="size-4" /> Nuevo rol</Boton>
           ) : undefined
@@ -61,6 +86,21 @@ export default function PaginaEquipo() {
       />
 
       {pestanas.length > 1 && <PestanasAnimadas pestanas={pestanas} activa={pestana} onCambiar={setPestana} idGrupo="equipo" />}
+
+      {ultimoEnlace && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-marca/40 bg-marca-suave px-4 py-3 text-sm text-tinta">
+          <span className="truncate font-mono text-xs">{ultimoEnlace}</span>
+          <Boton
+            variante="secundario"
+            onClick={() => {
+              void navigator.clipboard?.writeText(ultimoEnlace);
+              avisar("Enlace de invitación copiado");
+            }}
+          >
+            <Copy className="size-4" /> Copiar enlace
+          </Boton>
+        </div>
+      )}
 
       {pestana === "empleados" && puedeEmp && (
         <Tarjeta>
@@ -118,6 +158,50 @@ export default function PaginaEquipo() {
         </Tarjeta>
       )}
 
+      {pestana === "invitaciones" && puedeEmp && (
+        <Tarjeta>
+          {invitaciones.isPending ? <Cargando /> : invitaciones.error ? <MensajeError error={invitaciones.error} /> : (invitaciones.data?.data ?? []).length === 0 ? (
+            <Vacio texto="No hay invitaciones registradas" />
+          ) : (
+            <div className={estiloTabla.contenedor}>
+              <table className={estiloTabla.tabla}>
+                <thead>
+                  <tr>
+                    <th className={estiloTabla.th}>Invitado</th>
+                    <th className={estiloTabla.th}>Rol</th>
+                    <th className={estiloTabla.th}>Expira</th>
+                    <th className={estiloTabla.th}>Estado</th>
+                    <th className={estiloTabla.th}><span className="sr-only">Acción</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(invitaciones.data?.data ?? []).map((inv) => (
+                    <tr key={inv.id} className={estiloTabla.fila}>
+                      <td className={estiloTabla.td}>
+                        <p className="font-medium text-tinta">{[inv.nombres, inv.apellidos].filter(Boolean).join(" ")}</p>
+                        <p className="text-xs text-tenue">{inv.email}</p>
+                      </td>
+                      <td className={estiloTabla.td}>{inv.rol.nombre}</td>
+                      <td className={`${estiloTabla.td} text-tenue`}>{fechaHora(inv.expira_en)}</td>
+                      <td className={estiloTabla.td}>
+                        <Insignia tono={inv.estado === "ACEPTADA" ? "verde" : inv.estado === "PENDIENTE" ? "azul" : "gris"}>{inv.estado}</Insignia>
+                      </td>
+                      <td className={`${estiloTabla.td} text-right`}>
+                        {inv.estado === "PENDIENTE" && (
+                          <button type="button" onClick={() => void revocar(inv.id)} className="rounded p-1.5 text-tenue hover:bg-red-50 hover:text-red-600" aria-label={`Revocar invitación ${inv.email}`}>
+                            <XCircle className="size-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Tarjeta>
+      )}
+
       {pestana === "roles" && puedeRoles && (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {roles.isPending ? <Cargando /> : roles.error ? <MensajeError error={roles.error} /> : (roles.data?.data ?? []).map((r) => (
@@ -145,6 +229,7 @@ export default function PaginaEquipo() {
       )}
 
       {modalEmp && <FormEmpleado key={modalEmp.item?.id ?? "nuevo"} empleado={modalEmp.item} onCerrar={() => setModalEmp(null)} />}
+      {modalInvitar && <FormInvitarEmpleado onCerrar={() => setModalInvitar(false)} onCreada={(link) => { if (link) setUltimoEnlace(link); }} />}
       {modalRol && <FormRol key={modalRol.item?.id ?? "nuevo"} rol={modalRol.item} onCerrar={() => setModalRol(null)} />}
     </PaginaAnimada>
   );

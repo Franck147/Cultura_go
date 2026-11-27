@@ -260,3 +260,96 @@ export function FormRol({ rol, onCerrar }: { rol?: Rol; onCerrar: () => void }) 
     </Modal>
   );
 }
+
+export function FormInvitarEmpleado({ onCerrar, onCreada }: { onCerrar: () => void; onCreada?: (enlace?: string) => void }) {
+  const roles = useQuery({ queryKey: ["roles"], queryFn: () => ok(api.GET("/roles")) });
+  const sucursales = useQuery({ queryKey: ["sucursales-lista"], queryFn: () => ok(api.GET("/sucursales", { params: { query: { todas: true } } })) });
+
+  const rolesActivos = (roles.data?.data ?? []).filter((r) => r.activo);
+  const sucs = sucursales.data?.data ?? [];
+
+  const [email, setEmail] = useState("");
+  const [nombres, setNombres] = useState("");
+  const [apellidos, setApellidos] = useState("");
+  const [rolId, setRolId] = useState("");
+  const [cargo, setCargo] = useState("");
+  const [todas, setTodas] = useState(true);
+  const [sucursalesSel, setSucursalesSel] = useState<string[]>([]);
+  const [sucursalPred, setSucursalPred] = useState("");
+
+  const rolFinal = rolId || rolesActivos[0]?.id || "";
+
+  const accion = useAccion(
+    () =>
+      ok(
+        api.POST("/empleados/invitar", {
+          body: {
+            email: email.trim(),
+            nombres: nombres.trim(),
+            apellidos: apellidos.trim() || undefined,
+            rol_id: rolFinal,
+            cargo: cargo.trim() || undefined,
+            todas_sucursales: todas,
+            sucursales: todas ? undefined : sucursalesSel,
+            sucursal_predeterminada_id: sucursalPred || undefined,
+          },
+        }),
+      ),
+    {
+      invalidar: ["invitaciones"],
+      exito: "Invitación enviada",
+      alTerminar: (res) => {
+        onCreada?.(res.enlace_dev);
+        onCerrar();
+      },
+    },
+  );
+
+  function alternarSucursal(id: string) {
+    setSucursalesSel((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  return (
+    <Modal titulo="Invitar empleado por correo" descripcion="El usuario recibirá un enlace para crear su contraseña (válido 72 h)" onCerrar={onCerrar} ancho="max-w-2xl">
+      {roles.isPending || sucursales.isPending ? (
+        <Cargando />
+      ) : (
+        <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Enviar invitación">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo etiqueta="Correo"><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={campo} /></Campo>
+            <Campo etiqueta="Rol">
+              <select value={rolFinal} onChange={(e) => setRolId(e.target.value)} className={campo}>
+                {rolesActivos.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
+              </select>
+            </Campo>
+            <Campo etiqueta="Nombres"><input required minLength={2} maxLength={80} value={nombres} onChange={(e) => setNombres(e.target.value)} className={campo} /></Campo>
+            <Campo etiqueta="Apellidos"><input maxLength={80} value={apellidos} onChange={(e) => setApellidos(e.target.value)} className={campo} /></Campo>
+            <Campo etiqueta="Cargo (opcional)"><input maxLength={60} value={cargo} onChange={(e) => setCargo(e.target.value)} className={campo} /></Campo>
+            <Campo etiqueta="Sucursal predeterminada">
+              <select value={sucursalPred} onChange={(e) => setSucursalPred(e.target.value)} className={campo}>
+                <option value="">Automática</option>
+                {sucs.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+              </select>
+            </Campo>
+          </div>
+          <div className="space-y-2 rounded-xl border border-borde p-3">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} className="size-4 accent-marca" />
+              Acceso a todas las sucursales
+            </label>
+            {!todas && (
+              <div className="grid gap-2 pt-2 sm:grid-cols-2">
+                {sucs.map((s) => (
+                  <label key={s.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={sucursalesSel.includes(s.id)} onChange={() => alternarSucursal(s.id)} className="size-4 accent-marca" />
+                    <span>{s.nombre}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        </FormularioAccion>
+      )}
+    </Modal>
+  );
+}

@@ -11,6 +11,8 @@ import {
   ChevronDown,
   CreditCard,
   Dumbbell,
+  FileSpreadsheet,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -30,8 +32,8 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { api, ok } from "@/lib/api/cliente";
-import { cambiarSucursal, cerrarSesionLocal, iniciarSesion, tienePermiso, useSesion } from "@/lib/sesion";
+import { cambiarContextoBff, logoutBff } from "@/lib/api/cliente";
+import { cambiarSucursal, cerrarSesionLocal, establecerSesion, tienePermiso, useSesion } from "@/lib/sesion";
 import { useAlternarTema } from "@/lib/hooks";
 import { CURVA } from "@/components/animacion";
 import { BuscadorGlobal } from "@/components/buscador-global";
@@ -49,6 +51,7 @@ const MENU_PRINCIPAL: ItemMenu[] = [
   { href: "/inicio", etiqueta: "Inicio", icono: LayoutDashboard, visible: (puede) => puede("dashboard.ver") },
   { href: "/vender", etiqueta: "Vender", icono: ShoppingBag, visible: (puede) => puede("ventas.crear") },
   { href: "/ventas", etiqueta: "Ventas", icono: Receipt, visible: (puede) => puede("ventas.ver") },
+  { href: "/cotizaciones", etiqueta: "Cotizaciones", icono: FileText, visible: (puede) => puede("cotizaciones.ver") },
   { href: "/inventario", etiqueta: "Inventario", icono: Boxes, visible: (puede) => puede("inventario.ver") },
   { href: "/productos", etiqueta: "Productos", icono: Package, visible: (puede) => puede("productos.ver") },
   { href: "/caja", etiqueta: "Caja", icono: Wallet, visible: (puede) => puede("turnos.ver") || puede("jornadas.ver") },
@@ -62,6 +65,7 @@ const MENU_PRINCIPAL: ItemMenu[] = [
 ];
 
 const MENU_GESTION: ItemMenu[] = [
+  { href: "/cuentas-por-pagar", etiqueta: "Cuentas por pagar", icono: FileSpreadsheet, visible: (puede) => puede("cxp.ver") },
   { href: "/proveedores", etiqueta: "Proveedores", icono: Truck, visible: (puede) => puede("proveedores.gestionar") },
   {
     href: "/equipo",
@@ -130,7 +134,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
   async function salir() {
     setAvatarAbierto(false);
     try {
-      await api.POST("/auth/logout", { body: { refresh_token: sesion?.refreshToken, todas_las_sesiones: false } });
+      await logoutBff();
     } finally {
       cerrarSesionLocal();
       queryClient.clear();
@@ -142,8 +146,8 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
     if (!empresaId || empresaId === perfil.empresa.id || cambiandoEmpresa) return;
     setCambiandoEmpresa(true);
     try {
-      const r = await ok(api.POST("/auth/contexto", { body: { empresa_id: empresaId } }));
-      iniciarSesion(r.tokens, r.perfil, r.empresas);
+      const r = await cambiarContextoBff(empresaId);
+      establecerSesion(r.perfil, r.empresas);
       queryClient.clear();
     } finally {
       setCambiandoEmpresa(false);

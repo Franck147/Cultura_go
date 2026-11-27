@@ -5,97 +5,132 @@ import type { components } from "./api/esquema";
 import { aplicarTema } from "./tema";
 
 export type Perfil = components["schemas"]["Perfil"];
-export type TokenPar = components["schemas"]["TokenPar"];
 export type EmpresaAcceso = components["schemas"]["EmpresaAcceso"];
 
 export type Sesion = {
-  accessToken: string;
-  refreshToken: string;
   perfil: Perfil;
   sucursalId: string;
   empresas?: EmpresaAcceso[];
 };
 
-const CLAVE = "culturafit.sesion";
+const CLAVE_SUCURSAL = "culturafit.sucursal_id";
 const oyentes = new Set<() => void>();
-let actual: Sesion | null = null;
-let cargada = false;
+let actual: Sesion | null | undefined = undefined;
+let hidratando: Promise<void> | null = null;
 
-function cargar() {
-  if (cargada || typeof window === "undefined") return;
-  cargada = true;
+function leerSucursalGuardada(): string {
+  if (typeof window === "undefined") return "";
   try {
-    const crudo = window.localStorage.getItem(CLAVE);
-    actual = crudo ? (JSON.parse(crudo) as Sesion) : null;
+    return window.localStorage.getItem(CLAVE_SUCURSAL) ?? "";
   } catch {
-    actual = null;
+    return "";
   }
 }
 
-function guardar(s: Sesion | null) {
-  actual = s;
+function guardarSucursal(sucursalId: string) {
+  if (typeof window === "undefined") return;
   try {
-    if (s) window.localStorage.setItem(CLAVE, JSON.stringify(s));
-    else window.localStorage.removeItem(CLAVE);
+    if (sucursalId) window.localStorage.setItem(CLAVE_SUCURSAL, sucursalId);
+    else window.localStorage.removeItem(CLAVE_SUCURSAL);
   } catch {
-    // modo privado o almacenamiento bloqueado: la sesión queda solo en memoria
+    // sin almacenamiento disponible
   }
+}
+
+function notificar() {
   oyentes.forEach((o) => o());
 }
 
-export function obtenerSesion(): Sesion | null {
-  cargar();
-  return actual;
+function elegirSucursal(perfil: Perfil, preferida?: string): string {
+  const act = preferida && perfil.sucursales.some((s) => s.id === preferida) ? preferida : "";
+  if (act) return act;
+  return (
+    perfil.sucursales.find((s) => s.id === perfil.sucursal_predeterminada_id)?.id ??
+    perfil.sucursales[0]?.id ??
+    ""
+  );
 }
 
-export function iniciarSesion(tokens: TokenPar, perfil: Perfil, empresas?: EmpresaAcceso[]) {
-  const predeterminada =
-    perfil.sucursales.find((s) => s.id === perfil.sucursal_predeterminada_id) ?? perfil.sucursales[0];
+export async function hidratarSesion(): Promise<void> {
+  if (typeof window === "undefined") return;
+  if (actual !== undefined) return;
+  if (hidratando) return hidratando;
+  hidratando = (async () => {
+    try {
+      const r = await fetch("/api/auth/sesion", { credentials: "include", cache: "no-store" });
+      if (!r.ok) {
+        actual = null;
+        return;
+      }
+      const d = (await r.json()) as { perfil: Perfil; empresas?: EmpresaAcceso[] };
+      establecerSesion(d.perfil, d.empresas);
+    } catch {
+      actual = null;
+    } finally {
+      hidratando = null;
+      notificar();
+    }
+  })();
+  return hidratando;
+}
+
+export function establecerSesion(perfil: Perfil, empresas?: EmpresaAcceso[]) {
   if (typeof perfil.preferencias?.modo_oscuro === "boolean") {
     aplicarTema(perfil.preferencias.modo_oscuro);
   }
-  guardar({
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
+  const sucursalId = elegirSucursal(perfil, actual?.sucursalId ?? leerSucursalGuardada());
+  guardarSucursal(sucursalId);
+  actual = {
     perfil,
-    sucursalId: predeterminada?.id ?? "",
-    empresas: empresas ?? actual?.empresas ?? [perfil.empresa],
-  });
+    sucursalId,
+    empresas: empresas ?? (actual ? actual.empresas : undefined) ?? [perfil.empresa],
+  };
+  notificar();
 }
 
-export function actualizarTokens(tokens: TokenPar) {
-  const s = obtenerSesion();
-  if (s) guardar({ ...s, accessToken: tokens.access_token, refreshToken: tokens.refresh_token });
+export function obtenerSesion(): Sesion | null | undefined {
+  return actual;
 }
 
 export function actualizarPerfil(perfil: Perfil) {
-  const s = obtenerSesion();
-  if (!s) return;
-  const sucursalValida = perfil.sucursales.some((x) => x.id === s.sucursalId)
-    ? s.sucursalId
-    : (perfil.sucursales.find((x) => x.id === perfil.sucursal_predeterminada_id) ?? perfil.sucursales[0])?.id ?? "";
-  const empresas = s.empresas?.map((e) => (e.id === perfil.empresa.id ? perfil.empresa : e));
-  guardar({ ...s, perfil, sucursalId: sucursalValida, empresas });
+  if (!actual) return;
+  const sucursalId = elegirSucursal(perfil, actual.sucursalId);
+  guardarSucursal(sucursalId);
+  const empresas = actual.empresas?.map((e) => (e.id === perfil.empresa.id ? perfil.empresa : e));
+  actual = { ...actual, perfil, sucursalId, empresas };
+  notificar();
 }
 
 export function actualizarPreferenciasLocal(modoOscuro: boolean) {
-  const s = obtenerSesion();
-  if (!s) return;
-  guardar({ ...s, perfil: { ...s.perfil, preferencias: { ...s.perfil.preferencias, modo_oscuro: modoOscuro } } });
+  if (!actual) return;
+  actual = {
+    ...actual,
+    perfil: { ...actual.perfil, preferencias: { ...actual.perfil.preferencias, modo_oscuro: modoOscuro } },
+  };
+  notificar();
 }
 
 export function cambiarSucursal(sucursalId: string) {
-  const s = obtenerSesion();
-  if (s) guardar({ ...s, sucursalId });
+  if (!actual) return;
+  guardarSucursal(sucursalId);
+  actual = { ...actual, sucursalId };
+  notificar();
 }
 
 export function cerrarSesionLocal() {
-  guardar(null);
+  actual = null;
+  guardarSucursal("");
+  notificar();
 }
 
 function suscribir(o: () => void) {
   oyentes.add(o);
-  return () => oyentes.delete(o);
+  if (typeof window !== "undefined" && actual === undefined && !hidratando) {
+    void hidratarSesion();
+  }
+  return () => {
+    oyentes.delete(o);
+  };
 }
 
 export function useSesion(): Sesion | null | undefined {

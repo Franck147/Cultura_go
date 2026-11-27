@@ -210,6 +210,8 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
   });
   const [proveedor, setProveedor] = useState("");
   const [tipoDoc, setTipoDoc] = useState<TipoDoc>("FACTURA");
+  const [condicionPago, setCondicionPago] = useState<"CONTADO" | "CREDITO">("CONTADO");
+  const [fechaVencimiento, setFechaVencimiento] = useState("");
   const [serie, setSerie] = useState("");
   const [numero, setNumero] = useState("");
   const [fecha, setFecha] = useState(hoyLima());
@@ -221,13 +223,15 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
     params: { header: cabecera },
     body: {
       id: uuidv7(), proveedor_id: proveedor || undefined, tipo_documento: tipoDoc, serie: serie || undefined, numero: numero || undefined,
-      fecha_emision: fecha, registrar: true, moneda: "PEN", condicion_pago: "CONTADO", origen: "MANUAL",
+      fecha_emision: fecha, fecha_vencimiento: condicionPago === "CREDITO" && fechaVencimiento ? fechaVencimiento : undefined,
+      registrar: true, moneda: "PEN", condicion_pago: condicionPago, origen: "MANUAL",
+      generar_cuenta_por_pagar: condicionPago === "CREDITO" && !!proveedor,
       detalles: lineas.map((l) => ({
         variante_id: l.v.variante_id, cantidad: aCantidad(l.cantidad), costo_unitario: l.costo.replace(",", "."),
         codigo_lote: l.lote || undefined, fecha_vencimiento: l.vence || undefined, actualizar_costo: true,
       })),
     },
-  })), { invalidar: INVALIDAR, exito: (c) => `Compra registrada por ${soles(c.total)}`, alTerminar: onCerrar });
+  })), { invalidar: [...INVALIDAR, "cxp"], exito: (c) => `Compra registrada por ${soles(c.total)}`, alTerminar: onCerrar });
 
   return (
     <Modal titulo="Registrar compra" descripcion="Ingresa la mercadería al stock con su costo y lote" onCerrar={onCerrar} ancho="max-w-4xl">
@@ -248,6 +252,15 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
           <Campo etiqueta="Fecha de emisión"><input type="date" required value={fecha} onChange={(e) => setFecha(e.target.value)} className={campo} /></Campo>
           <Campo etiqueta="Serie"><input maxLength={4} value={serie} onChange={(e) => setSerie(e.target.value.toUpperCase())} className={campo} placeholder="F001" /></Campo>
           <Campo etiqueta="Número"><input maxLength={20} value={numero} onChange={(e) => setNumero(e.target.value)} className={campo} /></Campo>
+          <Campo etiqueta="Condición de pago">
+            <select value={condicionPago} onChange={(e) => setCondicionPago(e.target.value as "CONTADO" | "CREDITO")} className={campo}>
+              <option value="CONTADO">Contado</option>
+              <option value="CREDITO">Crédito (genera CxP)</option>
+            </select>
+          </Campo>
+          {condicionPago === "CREDITO" && (
+            <Campo etiqueta="Vencimiento"><input type="date" value={fechaVencimiento} onChange={(e) => setFechaVencimiento(e.target.value)} className={campo} /></Campo>
+          )}
         </div>
         <BuscadorProducto onElegir={(v) => !lineas.some((l) => l.v.variante_id === v.variante_id) && setLineas([...lineas, { v, cantidad: "", costo: v.costo_promedio ?? "", lote: "", vence: "" }])} />
         {lineas.length > 0 && (

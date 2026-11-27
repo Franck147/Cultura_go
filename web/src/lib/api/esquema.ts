@@ -157,6 +157,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/recuperar-clave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Solicita enlace o token para restablecer contraseña */
+        post: operations["recuperarClave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/restablecer-clave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restablece contraseña usando un token de recuperación vigente */
+        post: operations["restablecerClave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/aceptar-invitacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acepta una invitación de empleado, fija contraseña inicial e inicia sesión */
+        post: operations["aceptarInvitacion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permisos": {
         parameters: {
             query?: never;
@@ -240,6 +291,56 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["actualizarEmpleado"];
+        trace?: never;
+    };
+    "/empleados/invitaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listarInvitaciones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empleados/invitar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["invitarEmpleado"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empleados/invitaciones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revocarInvitacion"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/empresa": {
@@ -569,7 +670,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["actualizarSuscripcion"];
         trace?: never;
     };
     "/ubigeos": {
@@ -1802,6 +1903,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cotizaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listarCotizaciones"];
+        put?: never;
+        post: operations["crearCotizacion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cotizaciones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: operations["obtenerCotizacion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["actualizarCotizacion"];
+        trace?: never;
+    };
+    "/cotizaciones/{id}/convertir-venta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["convertirCotizacionAVenta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuentas-por-pagar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listarCuentasPorPagar"];
+        put?: never;
+        post: operations["crearCuentaPorPagar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuentas-por-pagar/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: operations["obtenerCuentaPorPagar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuentas-por-pagar/{id}/pagos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["registrarPagoCuentaPorPagar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cuentas-por-pagar/{id}/anular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["anularCuentaPorPagar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2367,6 +2590,15 @@ export interface components {
                 productos: number;
             };
         };
+        SuscripcionActualizar: {
+            /** @enum {string} */
+            plan_codigo?: "BASICO" | "EMPRESARIAL";
+            /** @enum {string} */
+            estado?: "PRUEBA" | "ACTIVA" | "VENCIDA" | "SUSPENDIDA" | "CANCELADA";
+            fin?: components["schemas"]["Fecha"];
+            renovacion_automatica?: boolean;
+            observaciones?: string;
+        };
         Ubigeo: {
             codigo: string;
             departamento: string;
@@ -2858,6 +3090,8 @@ export interface components {
              * @default true
              */
             registrar: boolean;
+            /** @description Crea cuenta por pagar vinculada (automático si condicion_pago=CREDITO y hay proveedor) */
+            generar_cuenta_por_pagar?: boolean;
             detalles: {
                 variante_id: components["schemas"]["Uuid"];
                 cantidad: components["schemas"]["Cantidad"];
@@ -3727,6 +3961,200 @@ export interface components {
             total_compras: components["schemas"]["Dinero"];
             items: components["schemas"]["ReporteCompraItem"][];
         };
+        RecuperarClaveRequest: {
+            /** Format: email */
+            email: string;
+        };
+        RecuperarClaveResponse: {
+            mensaje: string;
+            token_dev?: string;
+            enlace_dev?: string;
+        };
+        RestablecerClaveRequest: {
+            token: string;
+            password_nueva: string;
+        };
+        AceptarInvitacionRequest: {
+            token: string;
+            password: string;
+            telefono?: string;
+        };
+        InvitarEmpleadoRequest: {
+            /** Format: email */
+            email: string;
+            nombres: string;
+            apellidos?: string;
+            rol_id: components["schemas"]["Uuid"];
+            cargo?: string;
+            /** @default false */
+            todas_sucursales: boolean;
+            sucursales?: components["schemas"]["Uuid"][];
+            sucursal_predeterminada_id?: components["schemas"]["Uuid"];
+        };
+        InvitacionEmpleado: {
+            id: components["schemas"]["Uuid"];
+            /** Format: email */
+            email: string;
+            nombres: string;
+            apellidos?: string | null;
+            rol: components["schemas"]["RolResumen"];
+            cargo?: string | null;
+            todas_sucursales: boolean;
+            sucursales: components["schemas"]["Uuid"][];
+            sucursal_predeterminada_id?: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            estado: "PENDIENTE" | "ACEPTADA" | "REVOCADA" | "EXPIRADA";
+            expira_en: components["schemas"]["FechaHora"];
+            aceptada_en?: components["schemas"]["FechaHora"];
+            created_at: components["schemas"]["FechaHora"];
+            enlace_dev?: string;
+        };
+        /** @enum {string} */
+        EstadoCotizacion: "BORRADOR" | "ENVIADA" | "ACEPTADA" | "RECHAZADA" | "CONVERTIDA" | "VENCIDA" | "ANULADA";
+        ClienteCotizacion: {
+            id?: components["schemas"]["Uuid"];
+            tipo_documento?: components["schemas"]["TipoDocumentoIdentidad"];
+            numero_documento?: string | null;
+            nombre?: string | null;
+            telefono?: string | null;
+        };
+        LineaCotizacionInput: {
+            variante_id?: components["schemas"]["Uuid"];
+            descripcion?: string;
+            unidad_medida?: string;
+            cantidad: components["schemas"]["Cantidad"];
+            precio_unitario: components["schemas"]["PrecioUnitario"];
+            descuento?: components["schemas"]["Dinero"];
+        };
+        LineaCotizacion: {
+            id: components["schemas"]["Uuid"];
+            item: number;
+            variante_id?: components["schemas"]["Uuid"];
+            codigo?: string | null;
+            descripcion: string;
+            unidad_medida: string;
+            cantidad: components["schemas"]["Cantidad"];
+            precio_unitario: components["schemas"]["PrecioUnitario"];
+            descuento: components["schemas"]["Dinero"];
+            total: components["schemas"]["Dinero"];
+        };
+        CotizacionGuardar: {
+            cliente_id?: components["schemas"]["Uuid"];
+            cliente?: components["schemas"]["ClienteSnapshot"];
+            cliente_telefono?: string;
+            vendedor_id?: components["schemas"]["Uuid"];
+            fecha_vencimiento?: components["schemas"]["Fecha"];
+            descuento_global?: components["schemas"]["Dinero"];
+            estado?: components["schemas"]["EstadoCotizacion"];
+            observaciones?: string;
+            terminos?: string;
+            lineas: components["schemas"]["LineaCotizacionInput"][];
+        };
+        CotizacionResumen: {
+            id: components["schemas"]["Uuid"];
+            numero: string;
+            estado: components["schemas"]["EstadoCotizacion"];
+            fecha_emision: components["schemas"]["FechaHora"];
+            fecha_vencimiento?: components["schemas"]["Fecha"];
+            sucursal_id: components["schemas"]["Uuid"];
+            sucursal: string;
+            usuario: string;
+            cliente_nombre?: string | null;
+            cliente_telefono?: string | null;
+            total: components["schemas"]["Dinero"];
+            venta_id?: components["schemas"]["Uuid"];
+        };
+        Cotizacion: {
+            id: components["schemas"]["Uuid"];
+            numero: string;
+            estado: components["schemas"]["EstadoCotizacion"];
+            fecha_emision: components["schemas"]["FechaHora"];
+            fecha_vencimiento?: components["schemas"]["Fecha"];
+            sucursal: components["schemas"]["Referencia"];
+            usuario: components["schemas"]["Referencia"];
+            cliente?: components["schemas"]["ClienteCotizacion"];
+            moneda: string;
+            subtotal: components["schemas"]["Dinero"];
+            descuento_items: components["schemas"]["Dinero"];
+            descuento_global: components["schemas"]["Dinero"];
+            total: components["schemas"]["Dinero"];
+            venta_id?: components["schemas"]["Uuid"];
+            observaciones?: string | null;
+            terminos?: string | null;
+            lineas: components["schemas"]["LineaCotizacion"][];
+        };
+        PaginaCotizaciones: {
+            data: components["schemas"]["CotizacionResumen"][];
+            next_cursor?: string | null;
+        };
+        ConvertirCotizacionRequest: {
+            serie_id?: components["schemas"]["Uuid"];
+            turno_caja_id?: components["schemas"]["Uuid"];
+            observaciones?: string;
+            pagos?: components["schemas"]["PagoInput"][];
+        };
+        /** @enum {string} */
+        EstadoCuentaPorPagar: "PENDIENTE" | "PARCIAL" | "PAGADA" | "ANULADA";
+        PagoCuentaPorPagar: {
+            id: components["schemas"]["Uuid"];
+            metodo_pago_id: components["schemas"]["Uuid"];
+            metodo: string;
+            movimiento_caja_id?: components["schemas"]["Uuid"];
+            monto: components["schemas"]["Dinero"];
+            referencia?: string | null;
+            observacion?: string | null;
+            usuario: string;
+            fecha: components["schemas"]["FechaHora"];
+        };
+        PagoCuentaPorPagarCrear: {
+            metodo_pago_id: components["schemas"]["Uuid"];
+            monto: components["schemas"]["Dinero"];
+            referencia?: string;
+            observacion?: string;
+            /** @default true */
+            registrar_egreso_caja: boolean;
+        };
+        CuentaPorPagarCrear: {
+            proveedor_id: components["schemas"]["Uuid"];
+            compra_id?: components["schemas"]["Uuid"];
+            documento_referencia?: string;
+            concepto: string;
+            fecha_emision?: components["schemas"]["Fecha"];
+            fecha_vencimiento?: components["schemas"]["Fecha"];
+            monto_total: components["schemas"]["Dinero"];
+            observaciones?: string;
+        };
+        CuentaPorPagar: {
+            id: components["schemas"]["Uuid"];
+            sucursal_id: components["schemas"]["Uuid"];
+            sucursal: string;
+            proveedor: components["schemas"]["Referencia"];
+            compra_id?: components["schemas"]["Uuid"];
+            documento_referencia?: string | null;
+            concepto: string;
+            fecha_emision: components["schemas"]["Fecha"];
+            fecha_vencimiento?: components["schemas"]["Fecha"];
+            moneda: string;
+            monto_total: components["schemas"]["Dinero"];
+            monto_pagado: components["schemas"]["Dinero"];
+            saldo_pendiente: components["schemas"]["Dinero"];
+            estado: components["schemas"]["EstadoCuentaPorPagar"];
+            observaciones?: string | null;
+            anulada_en?: components["schemas"]["FechaHora"];
+            motivo_anulacion?: string | null;
+            pagos: components["schemas"]["PagoCuentaPorPagar"][];
+        };
+        ResumenCuentasPorPagar: {
+            total_pendiente: components["schemas"]["Dinero"];
+            total_vencido: components["schemas"]["Dinero"];
+            total_pagado: components["schemas"]["Dinero"];
+            cantidad_abiertas: number;
+        };
+        PaginaCuentasPorPagar: {
+            data: components["schemas"]["CuentaPorPagar"][];
+            resumen: components["schemas"]["ResumenCuentasPorPagar"];
+            next_cursor?: string | null;
+        };
     };
     responses: {
         /** @description Error con Problem Details (RFC 9457); `code` indica la causa */
@@ -4072,6 +4500,85 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    recuperarClave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecuperarClaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Solicitud procesada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecuperarClaveResponse"];
+                };
+            };
+            400: components["responses"]["Validacion"];
+            429: components["responses"]["DemasiadosIntentos"];
+            default: components["responses"]["Error"];
+        };
+    };
+    restablecerClave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestablecerClaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Contraseña restablecida */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Validacion"];
+            422: components["responses"]["ReglaNegocio"];
+            default: components["responses"]["Error"];
+        };
+    };
+    aceptarInvitacion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AceptarInvitacionRequest"];
+            };
+        };
+        responses: {
+            /** @description Invitación aceptada y sesión iniciada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            400: components["responses"]["Validacion"];
+            422: components["responses"]["ReglaNegocio"];
+            default: components["responses"]["Error"];
+        };
+    };
     listarPermisos: {
         parameters: {
             query?: never;
@@ -4251,6 +4758,78 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Empleado"];
                 };
+            };
+            404: components["responses"]["NoEncontrado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listarInvitaciones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invitaciones de empleados */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["InvitacionEmpleado"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    invitarEmpleado: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitarEmpleadoRequest"];
+            };
+        };
+        responses: {
+            /** @description Invitación creada y enviada por correo */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitacionEmpleado"];
+                };
+            };
+            400: components["responses"]["Validacion"];
+            409: components["responses"]["Conflicto"];
+            default: components["responses"]["Error"];
+        };
+    };
+    revocarInvitacion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invitación revocada */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: components["responses"]["NoEncontrado"];
             default: components["responses"]["Error"];
@@ -5045,6 +5624,32 @@ export interface operations {
                     "application/json": components["schemas"]["Suscripcion"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    actualizarSuscripcion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuscripcionActualizar"];
+            };
+        };
+        responses: {
+            /** @description Suscripción actualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suscripcion"];
+                };
+            };
+            400: components["responses"]["Validacion"];
             default: components["responses"]["Error"];
         };
     };
@@ -7707,6 +8312,304 @@ export interface operations {
             };
             400: components["responses"]["Validacion"];
             401: components["responses"]["NoAutenticado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listarCotizaciones: {
+        parameters: {
+            query?: {
+                /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
+                q?: components["parameters"]["Busqueda"];
+                estado?: components["schemas"]["EstadoCotizacion"];
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                limit?: components["parameters"]["Limite"];
+                /** @description Valor opaco `next_cursor` de la página anterior */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cotizaciones de la sucursal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaCotizaciones"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    crearCotizacion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CotizacionGuardar"];
+            };
+        };
+        responses: {
+            /** @description Cotización creada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cotizacion"];
+                };
+            };
+            400: components["responses"]["Validacion"];
+            default: components["responses"]["Error"];
+        };
+    };
+    obtenerCotizacion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cotización */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cotizacion"];
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    actualizarCotizacion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CotizacionGuardar"];
+            };
+        };
+        responses: {
+            /** @description Cotización actualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cotizacion"];
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
+            422: components["responses"]["ReglaNegocio"];
+            default: components["responses"]["Error"];
+        };
+    };
+    convertirCotizacionAVenta: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConvertirCotizacionRequest"];
+            };
+        };
+        responses: {
+            /** @description Venta generada desde la cotización */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venta"];
+                };
+            };
+            409: components["responses"]["Conflicto"];
+            422: components["responses"]["ReglaNegocio"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listarCuentasPorPagar: {
+        parameters: {
+            query?: {
+                proveedor_id?: components["schemas"]["Uuid"];
+                estado?: components["schemas"]["EstadoCuentaPorPagar"];
+                solo_vencidas?: boolean;
+                /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
+                q?: components["parameters"]["Busqueda"];
+                limit?: components["parameters"]["Limite"];
+                /** @description Valor opaco `next_cursor` de la página anterior */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cuentas por pagar y resumen KPI */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaCuentasPorPagar"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    crearCuentaPorPagar: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CuentaPorPagarCrear"];
+            };
+        };
+        responses: {
+            /** @description Cuenta por pagar creada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaPorPagar"];
+                };
+            };
+            400: components["responses"]["Validacion"];
+            default: components["responses"]["Error"];
+        };
+    };
+    obtenerCuentaPorPagar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detalle de cuenta por pagar */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaPorPagar"];
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    registrarPagoCuentaPorPagar: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PagoCuentaPorPagarCrear"];
+            };
+        };
+        responses: {
+            /** @description Pago registrado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaPorPagar"];
+                };
+            };
+            422: components["responses"]["ReglaNegocio"];
+            default: components["responses"]["Error"];
+        };
+    };
+    anularCuentaPorPagar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoRequest"];
+            };
+        };
+        responses: {
+            /** @description Cuenta por pagar anulada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaPorPagar"];
+                };
+            };
+            409: components["responses"]["Conflicto"];
+            422: components["responses"]["ReglaNegocio"];
             default: components["responses"]["Error"];
         };
     };
