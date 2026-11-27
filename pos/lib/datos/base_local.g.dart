@@ -1162,18 +1162,6 @@ class $CatalogoTable extends Catalogo
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _icbperMeta = const VerificationMeta('icbper');
-  @override
-  late final GeneratedColumn<bool> icbper = GeneratedColumn<bool>(
-    'icbper',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("icbper" IN (0, 1))',
-    ),
-  );
   static const VerificationMeta _skuIdMeta = const VerificationMeta('skuId');
   @override
   late final GeneratedColumn<String> skuId = GeneratedColumn<String>(
@@ -1222,7 +1210,6 @@ class $CatalogoTable extends Catalogo
     codigo,
     codigos,
     precio,
-    icbper,
     skuId,
     factor,
     stockSku,
@@ -1275,14 +1262,6 @@ class $CatalogoTable extends Catalogo
       );
     } else if (isInserting) {
       context.missing(_precioMeta);
-    }
-    if (data.containsKey('icbper')) {
-      context.handle(
-        _icbperMeta,
-        icbper.isAcceptableOrUnknown(data['icbper']!, _icbperMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_icbperMeta);
     }
     if (data.containsKey('sku_id')) {
       context.handle(
@@ -1339,10 +1318,6 @@ class $CatalogoTable extends Catalogo
         DriftSqlType.int,
         data['${effectivePrefix}precio'],
       )!,
-      icbper: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}icbper'],
-      )!,
       skuId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}sku_id'],
@@ -1374,7 +1349,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
   final String? codigo;
   final String codigos;
   final int precio;
-  final bool icbper;
   final String? skuId;
   final double factor;
   final double? stockSku;
@@ -1385,7 +1359,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     this.codigo,
     required this.codigos,
     required this.precio,
-    required this.icbper,
     this.skuId,
     required this.factor,
     this.stockSku,
@@ -1401,7 +1374,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     }
     map['codigos'] = Variable<String>(codigos);
     map['precio'] = Variable<int>(precio);
-    map['icbper'] = Variable<bool>(icbper);
     if (!nullToAbsent || skuId != null) {
       map['sku_id'] = Variable<String>(skuId);
     }
@@ -1422,7 +1394,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
           : Value(codigo),
       codigos: Value(codigos),
       precio: Value(precio),
-      icbper: Value(icbper),
       skuId: skuId == null && nullToAbsent
           ? const Value.absent()
           : Value(skuId),
@@ -1445,7 +1416,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
       codigo: serializer.fromJson<String?>(json['codigo']),
       codigos: serializer.fromJson<String>(json['codigos']),
       precio: serializer.fromJson<int>(json['precio']),
-      icbper: serializer.fromJson<bool>(json['icbper']),
       skuId: serializer.fromJson<String?>(json['skuId']),
       factor: serializer.fromJson<double>(json['factor']),
       stockSku: serializer.fromJson<double?>(json['stockSku']),
@@ -1461,7 +1431,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
       'codigo': serializer.toJson<String?>(codigo),
       'codigos': serializer.toJson<String>(codigos),
       'precio': serializer.toJson<int>(precio),
-      'icbper': serializer.toJson<bool>(icbper),
       'skuId': serializer.toJson<String?>(skuId),
       'factor': serializer.toJson<double>(factor),
       'stockSku': serializer.toJson<double?>(stockSku),
@@ -1475,7 +1444,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     Value<String?> codigo = const Value.absent(),
     String? codigos,
     int? precio,
-    bool? icbper,
     Value<String?> skuId = const Value.absent(),
     double? factor,
     Value<double?> stockSku = const Value.absent(),
@@ -1486,7 +1454,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     codigo: codigo.present ? codigo.value : this.codigo,
     codigos: codigos ?? this.codigos,
     precio: precio ?? this.precio,
-    icbper: icbper ?? this.icbper,
     skuId: skuId.present ? skuId.value : this.skuId,
     factor: factor ?? this.factor,
     stockSku: stockSku.present ? stockSku.value : this.stockSku,
@@ -1501,7 +1468,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
       codigo: data.codigo.present ? data.codigo.value : this.codigo,
       codigos: data.codigos.present ? data.codigos.value : this.codigos,
       precio: data.precio.present ? data.precio.value : this.precio,
-      icbper: data.icbper.present ? data.icbper.value : this.icbper,
       skuId: data.skuId.present ? data.skuId.value : this.skuId,
       factor: data.factor.present ? data.factor.value : this.factor,
       stockSku: data.stockSku.present ? data.stockSku.value : this.stockSku,
@@ -1517,7 +1483,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
           ..write('codigo: $codigo, ')
           ..write('codigos: $codigos, ')
           ..write('precio: $precio, ')
-          ..write('icbper: $icbper, ')
           ..write('skuId: $skuId, ')
           ..write('factor: $factor, ')
           ..write('stockSku: $stockSku, ')
@@ -1533,7 +1498,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
     codigo,
     codigos,
     precio,
-    icbper,
     skuId,
     factor,
     stockSku,
@@ -1548,7 +1512,6 @@ class ItemCatalogo extends DataClass implements Insertable<ItemCatalogo> {
           other.codigo == this.codigo &&
           other.codigos == this.codigos &&
           other.precio == this.precio &&
-          other.icbper == this.icbper &&
           other.skuId == this.skuId &&
           other.factor == this.factor &&
           other.stockSku == this.stockSku &&
@@ -1561,7 +1524,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   final Value<String?> codigo;
   final Value<String> codigos;
   final Value<int> precio;
-  final Value<bool> icbper;
   final Value<String?> skuId;
   final Value<double> factor;
   final Value<double?> stockSku;
@@ -1573,7 +1535,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     this.codigo = const Value.absent(),
     this.codigos = const Value.absent(),
     this.precio = const Value.absent(),
-    this.icbper = const Value.absent(),
     this.skuId = const Value.absent(),
     this.factor = const Value.absent(),
     this.stockSku = const Value.absent(),
@@ -1586,7 +1547,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     this.codigo = const Value.absent(),
     this.codigos = const Value.absent(),
     required int precio,
-    required bool icbper,
     this.skuId = const Value.absent(),
     this.factor = const Value.absent(),
     this.stockSku = const Value.absent(),
@@ -1595,7 +1555,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
   }) : varianteId = Value(varianteId),
        nombre = Value(nombre),
        precio = Value(precio),
-       icbper = Value(icbper),
        busqueda = Value(busqueda);
   static Insertable<ItemCatalogo> custom({
     Expression<String>? varianteId,
@@ -1603,7 +1562,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     Expression<String>? codigo,
     Expression<String>? codigos,
     Expression<int>? precio,
-    Expression<bool>? icbper,
     Expression<String>? skuId,
     Expression<double>? factor,
     Expression<double>? stockSku,
@@ -1616,7 +1574,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
       if (codigo != null) 'codigo': codigo,
       if (codigos != null) 'codigos': codigos,
       if (precio != null) 'precio': precio,
-      if (icbper != null) 'icbper': icbper,
       if (skuId != null) 'sku_id': skuId,
       if (factor != null) 'factor': factor,
       if (stockSku != null) 'stock_sku': stockSku,
@@ -1631,7 +1588,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     Value<String?>? codigo,
     Value<String>? codigos,
     Value<int>? precio,
-    Value<bool>? icbper,
     Value<String?>? skuId,
     Value<double>? factor,
     Value<double?>? stockSku,
@@ -1644,7 +1600,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
       codigo: codigo ?? this.codigo,
       codigos: codigos ?? this.codigos,
       precio: precio ?? this.precio,
-      icbper: icbper ?? this.icbper,
       skuId: skuId ?? this.skuId,
       factor: factor ?? this.factor,
       stockSku: stockSku ?? this.stockSku,
@@ -1670,9 +1625,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
     }
     if (precio.present) {
       map['precio'] = Variable<int>(precio.value);
-    }
-    if (icbper.present) {
-      map['icbper'] = Variable<bool>(icbper.value);
     }
     if (skuId.present) {
       map['sku_id'] = Variable<String>(skuId.value);
@@ -1700,7 +1652,6 @@ class CatalogoCompanion extends UpdateCompanion<ItemCatalogo> {
           ..write('codigo: $codigo, ')
           ..write('codigos: $codigos, ')
           ..write('precio: $precio, ')
-          ..write('icbper: $icbper, ')
           ..write('skuId: $skuId, ')
           ..write('factor: $factor, ')
           ..write('stockSku: $stockSku, ')
@@ -2851,7 +2802,6 @@ typedef $$CatalogoTableCreateCompanionBuilder = CatalogoCompanion Function({
   Value<String?> codigo,
   Value<String> codigos,
   required int precio,
-  required bool icbper,
   Value<String?> skuId,
   Value<double> factor,
   Value<double?> stockSku,
@@ -2864,7 +2814,6 @@ typedef $$CatalogoTableUpdateCompanionBuilder = CatalogoCompanion Function({
   Value<String?> codigo,
   Value<String> codigos,
   Value<int> precio,
-  Value<bool> icbper,
   Value<String?> skuId,
   Value<double> factor,
   Value<double?> stockSku,
@@ -2903,11 +2852,6 @@ class $$CatalogoTableFilterComposer
 
   ColumnFilters<int> get precio => $composableBuilder(
     column: $table.precio,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get icbper => $composableBuilder(
-    column: $table.icbper,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2966,11 +2910,6 @@ class $$CatalogoTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<bool> get icbper => $composableBuilder(
-    column: $table.icbper,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get skuId => $composableBuilder(
     column: $table.skuId,
     builder: (column) => ColumnOrderings(column),
@@ -3017,9 +2956,6 @@ class $$CatalogoTableAnnotationComposer
 
   GeneratedColumn<int> get precio =>
       $composableBuilder(column: $table.precio, builder: (column) => column);
-
-  GeneratedColumn<bool> get icbper =>
-      $composableBuilder(column: $table.icbper, builder: (column) => column);
 
   GeneratedColumn<String> get skuId =>
       $composableBuilder(column: $table.skuId, builder: (column) => column);
@@ -3070,7 +3006,6 @@ class $$CatalogoTableTableManager
                 Value<String?> codigo = const Value.absent(),
                 Value<String> codigos = const Value.absent(),
                 Value<int> precio = const Value.absent(),
-                Value<bool> icbper = const Value.absent(),
                 Value<String?> skuId = const Value.absent(),
                 Value<double> factor = const Value.absent(),
                 Value<double?> stockSku = const Value.absent(),
@@ -3082,7 +3017,6 @@ class $$CatalogoTableTableManager
                 codigo: codigo,
                 codigos: codigos,
                 precio: precio,
-                icbper: icbper,
                 skuId: skuId,
                 factor: factor,
                 stockSku: stockSku,
@@ -3096,7 +3030,6 @@ class $$CatalogoTableTableManager
                 Value<String?> codigo = const Value.absent(),
                 Value<String> codigos = const Value.absent(),
                 required int precio,
-                required bool icbper,
                 Value<String?> skuId = const Value.absent(),
                 Value<double> factor = const Value.absent(),
                 Value<double?> stockSku = const Value.absent(),
@@ -3108,7 +3041,6 @@ class $$CatalogoTableTableManager
                 codigo: codigo,
                 codigos: codigos,
                 precio: precio,
-                icbper: icbper,
                 skuId: skuId,
                 factor: factor,
                 stockSku: stockSku,

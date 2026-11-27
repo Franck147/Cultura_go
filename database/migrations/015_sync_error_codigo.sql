@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 016 · Códigos de error de la API en sync_operaciones (Fase 3 · Sync)
+-- Cultura Fit · 015 · Códigos de error de la API en sync_operaciones (Fase 3 · Sync)
 --
 -- El push guarda el `code` del Problem Details de cada operación rechazada
 -- (TOTAL_NO_CUADRA, SUCURSAL_NO_PERMITIDA, CAJA_CERRADA…), más largos que los

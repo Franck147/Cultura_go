@@ -7,7 +7,7 @@ type Decimal = decimal.Decimal
 
 var Cero = decimal.Zero
 
-// RedondearMoneda redondea a 2 decimales (half-up), como exige SUNAT en totales.
+// RedondearMoneda redondea a 2 decimales (half-up).
 func RedondearMoneda(d Decimal) Decimal { return d.Round(2) }
 
 func DecimalDe(s string) (Decimal, error) { return decimal.NewFromString(s) }

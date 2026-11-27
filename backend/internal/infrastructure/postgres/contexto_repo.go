@@ -26,24 +26,24 @@ func (r *ContextoRepo) Empresa(ctx context.Context, empresaID shared.ID) (contex
 		        coalesce(e.whatsapp, ''), coalesce(e.email::text, ''), coalesce(e.sitio_web, ''),
 		        coalesce(e.direccion_fiscal, ''),
 		        (SELECT count(*) FROM sucursales s WHERE s.empresa_id = e.id AND s.activo AND s.deleted_at IS NULL),
-		        c.modo_operacion, c.requiere_caja_abierta, c.permitir_stock_negativo, c.tipo_comprobante_defecto,
-		        c.usar_nombre_corto, c.usar_variantes, c.facturador_habilitado, c.igv_porcentaje, c.icbper_monto,
-		        c.monto_boleta_identificar, c.dias_alerta_vencimiento, coalesce(c.ticket_nota_pie, ''),
+		        c.modo_operacion, c.requiere_caja_abierta, c.permitir_stock_negativo,
+		        c.usar_nombre_corto, c.usar_variantes,
+		        c.dias_alerta_vencimiento, coalesce(c.ticket_nota_pie, ''),
 		        c.ticket_mostrar_terminos, coalesce(c.ticket_terminos, '')
 		   FROM empresas e JOIN empresa_configuracion c ON c.empresa_id = e.id
 		  WHERE e.id = $1 AND e.deleted_at IS NULL`, empresaID).
 		Scan(&e.ID, &e.RUC, &e.RazonSocial, &e.NombreComercial, &e.Rubro, &e.Descripcion, &e.LogoURL, &e.Moneda,
 			&e.SimboloMoneda, &e.Whatsapp, &e.Email, &e.SitioWeb, &e.DireccionFiscal, &e.TotalSucursales,
-			&c.ModoOperacion, &c.RequiereCajaAbierta, &c.PermitirStockNegativo, &c.TipoComprobanteDefecto,
-			&c.UsarNombreCorto, &c.UsarVariantes, &c.FacturadorHabilitado, &c.IGVPorcentaje, &c.ICBPERMonto,
-			&c.MontoBoletaIdentificar, &c.DiasAlertaVencimiento, &c.TicketNotaPie, &c.TicketMostrarTerminos, &c.TicketTerminos)
+			&c.ModoOperacion, &c.RequiereCajaAbierta, &c.PermitirStockNegativo,
+			&c.UsarNombreCorto, &c.UsarVariantes,
+			&c.DiasAlertaVencimiento, &c.TicketNotaPie, &c.TicketMostrarTerminos, &c.TicketTerminos)
 	if err != nil {
 		return e, Traducir(err)
 	}
 
 	filas, err := db.Query(ctx,
 		`SELECT id, tipo, entidad, titular, coalesce(numero_cuenta, ''), coalesce(cci, ''), coalesce(telefono, ''), coalesce(qr_url, '')
-		   FROM cuentas_cobro WHERE empresa_id = $1 AND activo AND mostrar_en_comprobantes ORDER BY orden, entidad`, empresaID)
+		   FROM cuentas_cobro WHERE empresa_id = $1 AND activo AND mostrar_en_tickets ORDER BY orden, entidad`, empresaID)
 	if err != nil {
 		return e, Traducir(err)
 	}
@@ -88,16 +88,16 @@ func (r *ContextoRepo) MetodosPago(ctx context.Context, empresaID, sucursalID sh
 
 func (r *ContextoRepo) Series(ctx context.Context, empresaID, sucursalID shared.ID, cajaID *shared.ID) ([]contexto.Serie, error) {
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
-		`SELECT id, tipo_comprobante, serie, correlativo_actual, caja_id, activo
+		`SELECT id, serie, correlativo_actual, caja_id, activo
 		   FROM series
 		  WHERE empresa_id = $1 AND sucursal_id = $2 AND ($3::uuid IS NULL OR caja_id = $3)
-		  ORDER BY tipo_comprobante, serie`, empresaID, sucursalID, cajaID)
+		  ORDER BY serie`, empresaID, sucursalID, cajaID)
 	if err != nil {
 		return nil, Traducir(err)
 	}
 	ss, err := pgx.CollectRows(filas, func(f pgx.CollectableRow) (contexto.Serie, error) {
 		var s contexto.Serie
-		return s, f.Scan(&s.ID, &s.TipoComprobante, &s.Serie, &s.CorrelativoActual, &s.CajaID, &s.Activo)
+		return s, f.Scan(&s.ID, &s.Serie, &s.CorrelativoActual, &s.CajaID, &s.Activo)
 	})
 	return ss, Traducir(err)
 }

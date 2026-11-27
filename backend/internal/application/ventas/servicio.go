@@ -20,7 +20,6 @@ const (
 	permisoPrecioLibre = "ventas.precio_libre"
 	permisoDescuento   = "ventas.descuento"
 	permisoCredito     = "ventas.credito"
-	permisoFacturador  = "facturador.emitir"
 )
 
 type Dependencias struct {
@@ -78,7 +77,6 @@ type LineaCmd struct {
 	Cantidad       shared.Decimal
 	PrecioUnitario shared.Decimal
 	Descuento      shared.Decimal
-	Afectacion     string
 	UnidadMedida   string
 }
 
@@ -98,10 +96,9 @@ type ClienteCmd struct {
 	Guardar         bool
 }
 
-// RegistrarVenta llega del POS (online u offline) o del facturador.
+// RegistrarVenta llega del POS (online u offline).
 type RegistrarVenta struct {
 	ID              shared.ID
-	TipoComprobante domain.TipoComprobante
 	SerieID         *shared.ID
 	Numero          *int
 	TurnoID         *shared.ID
@@ -118,10 +115,10 @@ type RegistrarVenta struct {
 	TotalEsperado   shared.Decimal
 }
 
-// Registrar procesa una venta en una sola transacción: recalcula impuestos y
-// totales (deben coincidir con total_esperado), resuelve cliente, turno, serie
+// Registrar procesa una venta en una sola transacción: recalcula totales
+// (deben coincidir con total_esperado), resuelve cliente, turno, serie
 // y número, inserta la venta en BORRADOR con líneas y pagos y la confirma con
-// fn_confirmar_venta (stock FEFO y reglas SUNAT). Reenviar el mismo id
+// fn_confirmar_venta (stock FEFO). Reenviar el mismo id
 // devuelve la venta existente (existente = true).
 func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Venta, bool, error) {
 	a, err := actor(ctx)
@@ -133,16 +130,10 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 	}
 
 	v := domain.Venta{ID: cmd.ID, EmpresaID: a.EmpresaID, SucursalID: a.SucursalID, UsuarioID: a.UsuarioID,
-		TipoComprobante: cmd.TipoComprobante, Origen: "POS", AfectaInventario: true, AfectaCaja: true,
-		EsOffline: cmd.EsOffline, Moneda: "PEN", Estado: domain.Borrador, FechaEmision: s.d.Reloj.Ahora(),
+		Origen: "POS", EsOffline: cmd.EsOffline, Moneda: "PEN", Estado: domain.Borrador, FechaEmision: s.d.Reloj.Ahora(),
 		DescuentoGlobal: cmd.DescuentoGlobal, Observaciones: cmd.Observaciones}
 	if cmd.Origen != "" {
 		v.Origen = cmd.Origen
-	}
-	if v.Origen == "FACTURADOR" {
-		if err := exigir(a, permisoFacturador, "Emitir desde el facturador"); err != nil {
-			return v, false, err
-		}
 	}
 	if cmd.EsOffline {
 		if cmd.FechaEmision == nil || cmd.SerieID == nil || cmd.Numero == nil {
@@ -173,7 +164,7 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 		if err := s.armarLineas(ctx, a, &v, cmd.Lineas); err != nil {
 			return err
 		}
-		if err := domain.Calcular(&v, domain.Tasas{IGVPorcentaje: cfg.IGVPorcentaje, ICBPERMonto: cfg.ICBPERMonto}); err != nil {
+		if err := domain.Calcular(&v); err != nil {
 			return err
 		}
 		if err := v.VerificarTotal(cmd.TotalEsperado); err != nil {
@@ -181,9 +172,6 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 		}
 		if err := s.resolverCliente(ctx, a, &v, cmd); err != nil {
 			return err
-		}
-		if v.TipoComprobante == domain.Factura && (v.Cliente == nil || v.Cliente.TipoDocumento != "6") {
-			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "Una factura requiere un cliente con RUC")
 		}
 		if cmd.VendedorID != nil {
 			if _, ok, err := s.d.Ventas.EsEmpleado(ctx, a.EmpresaID, *cmd.VendedorID); err != nil {
@@ -242,7 +230,7 @@ func (s *Servicio) ventaExistente(ctx context.Context, a shared.Actor, id shared
 	return v, true, cajaapp.EnSucursal(a, v.SucursalID)
 }
 
-// armarLineas toma descripción, código, afectación e ICBPER del catálogo. Un
+// armarLineas toma descripción y código del catálogo. Un
 // precio distinto al de lista (o un producto libre) exige ventas.precio_libre;
 // un descuento, ventas.descuento.
 func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Venta, lineas []LineaCmd) error {
@@ -259,7 +247,7 @@ func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Ve
 	for i, lc := range lineas {
 		c := fmt.Sprintf("lineas[%d]", i)
 		l := domain.Linea{ID: shared.NuevoID(), Cantidad: lc.Cantidad, PrecioUnitario: lc.PrecioUnitario, Descuento: lc.Descuento,
-			Afectacion: domain.Afectacion(lc.Afectacion), UnidadMedida: lc.UnidadMedida, Descripcion: lc.Descripcion}
+			UnidadMedida: lc.UnidadMedida, Descripcion: lc.Descripcion}
 		if l.Descuento.IsPositive() {
 			if err := exigir(a, permisoDescuento, "Aplicar un descuento"); err != nil {
 				return err
@@ -273,7 +261,7 @@ func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Ve
 				return shared.Validacion("Un producto libre necesita descripción", campo(c+".descripcion", "obligatoria sin variante_id"))
 			}
 			if l.UnidadMedida == "" {
-				l.UnidadMedida = "NIU"
+				l.UnidadMedida = "UND"
 			}
 		} else {
 			vv, ok := vars[*lc.VarianteID]
@@ -291,10 +279,7 @@ func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Ve
 			}
 			pid := vv.ProductoID
 			l.VarianteID, l.ProductoID, l.Codigo, l.Descripcion = &vv.ID, &pid, vv.Codigo, vv.Descripcion
-			l.UnidadMedida, l.AplicaICBPER = vv.UnidadMedida, vv.AplicaICBPER
-			if l.Afectacion == "" {
-				l.Afectacion = vv.Afectacion
-			}
+			l.UnidadMedida = vv.UnidadMedida
 		}
 		v.Lineas = append(v.Lineas, l)
 	}
@@ -346,17 +331,15 @@ func (s *Servicio) numerar(ctx context.Context, a shared.Actor, v *domain.Venta,
 		switch {
 		case serie.SucursalID != v.SucursalID:
 			return serieInvalida("La serie " + serie.Serie + " es de otra sucursal")
-		case serie.TipoComprobante != string(v.TipoComprobante):
-			return serieInvalida("La serie " + serie.Serie + " no es de " + string(v.TipoComprobante))
 		case !serie.Activa && !cmd.EsOffline:
 			return serieInvalida("La serie " + serie.Serie + " está inactiva")
 		case serie.CajaID != nil && v.CajaID != nil && *serie.CajaID != *v.CajaID:
 			return serieInvalida("La serie " + serie.Serie + " pertenece a otra caja")
 		}
 	} else {
-		serie, err = s.d.Ventas.SerieDeCaja(ctx, v.SucursalID, v.CajaID, v.TipoComprobante)
+		serie, err = s.d.Ventas.SerieDeCaja(ctx, v.SucursalID, v.CajaID)
 		if esNoEncontrado(err) {
-			return serieInvalida("No hay una serie activa de " + string(v.TipoComprobante) + " para la caja")
+			return serieInvalida("No hay una serie activa para la caja")
 		}
 		if err != nil {
 			return err
@@ -543,14 +526,10 @@ func (s *Servicio) Abonar(ctx context.Context, ventaID shared.ID, pc PagoCmd) (d
 
 // Anular: anulación total con fn_anular_venta (reingresa stock a los mismos
 // lotes y, si se reembolsa, registra el egreso por método en el turno abierto).
-// La nota de crédito o comunicación de baja SUNAT queda para la integración.
-func (s *Servicio) Anular(ctx context.Context, ventaID shared.ID, motivo, motivoCodigo string, reembolsar bool) (domain.Venta, error) {
+func (s *Servicio) Anular(ctx context.Context, ventaID shared.ID, motivo string, reembolsar bool) (domain.Venta, error) {
 	a, err := actor(ctx)
 	if err != nil {
 		return domain.Venta{}, err
-	}
-	if motivoCodigo == "" {
-		motivoCodigo = "01"
 	}
 	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		v, err := s.d.Ventas.PorID(ctx, a.EmpresaID, ventaID)
@@ -574,7 +553,7 @@ func (s *Servicio) Anular(ctx context.Context, ventaID shared.ID, motivo, motivo
 			}
 			turno = &t.ID
 		}
-		return s.d.Ventas.Anular(ctx, v.ID, a.UsuarioID, motivo, motivoCodigo, turno)
+		return s.d.Ventas.Anular(ctx, v.ID, a.UsuarioID, motivo, turno)
 	})
 	if err != nil {
 		return domain.Venta{}, err
@@ -590,7 +569,6 @@ type ReembolsoCmd struct {
 type DevolucionCmd struct {
 	ID             shared.ID
 	Tipo           string
-	MotivoCodigo   string
 	Motivo         string
 	ReintegraStock bool
 	Lineas         []domain.LineaDevolucion
@@ -617,7 +595,7 @@ func (s *Servicio) Devolver(ctx context.Context, ventaID shared.ID, cmd Devoluci
 			return err
 		}
 		d := domain.Devolucion{ID: cmd.ID, EmpresaID: a.EmpresaID, VentaID: v.ID, SucursalID: v.SucursalID, UsuarioID: a.UsuarioID,
-			Tipo: cmd.Tipo, MotivoCodigo: cmd.MotivoCodigo, Motivo: cmd.Motivo, ReintegraStock: cmd.ReintegraStock && v.AfectaInventario,
+			Tipo: cmd.Tipo, Motivo: cmd.Motivo, ReintegraStock: cmd.ReintegraStock,
 			Lineas: cmd.Lineas, Fecha: s.d.Reloj.Ahora(), Estado: "REGISTRADA", Documento: v.NumeroCompleto()}
 		if cmd.Reembolso != nil {
 			metodos, err := s.metodos(ctx, a)

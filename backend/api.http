@@ -100,7 +100,6 @@ Content-Type: application/json
 
 {
   "id": "{{$guid}}",
-  "tipo_comprobante": "TICKET",
   "lineas": [{ "variante_id": "{{creatina}}", "cantidad": "2", "precio_unitario": "119.00" }],
   "pagos": [{ "metodo_pago_id": "{{efectivo}}", "monto": "238.00" }],
   "total_esperado": "230.00"
@@ -115,14 +114,13 @@ Content-Type: application/json
 
 {
   "id": "{{$guid}}",
-  "tipo_comprobante": "TICKET",
   "lineas": [{ "variante_id": "{{creatina}}", "cantidad": "2", "precio_unitario": "119.00" }],
   "pagos": [{ "metodo_pago_id": "{{efectivo}}", "monto": "238.00", "monto_recibido": "250.00" }],
   "total_esperado": "238.00"
 }
 
-### 12. Boleta con cliente (se guarda en el CRM) y pago mixto efectivo + Yape
-# @name boleta
+### 12. Ticket con cliente (se guarda en el CRM) y pago mixto efectivo + Yape
+# @name ventaCliente
 POST {{base}}/ventas
 Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
@@ -130,7 +128,6 @@ Content-Type: application/json
 
 {
   "id": "{{$guid}}",
-  "tipo_comprobante": "BOLETA",
   "cliente": { "tipo_documento": "1", "numero_documento": "87654321", "nombre": "Cliente de prueba" },
   "lineas": [{ "variante_id": "{{creatina}}", "cantidad": "1", "precio_unitario": "119.00" }],
   "pagos": [
@@ -140,12 +137,12 @@ Content-Type: application/json
   "total_esperado": "119.00"
 }
 
-### 13. Detalle del ticket (líneas con IGV, pagos, devoluciones)
+### 13. Detalle del ticket (líneas, pagos, devoluciones)
 GET {{base}}/ventas/{{venta.response.body.$.id}}
 Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
 
-### 14. Historial de hoy (filtros: estado, tipo_comprobante, cliente_id, usuario_id, con_saldo, q, desde, hasta)
+### 14. Historial de hoy (filtros: estado, cliente_id, usuario_id, con_saldo, q, desde, hasta)
 GET {{base}}/ventas?limit=20
 Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
@@ -164,14 +161,13 @@ Content-Type: application/json
 {
   "id": "{{$guid}}",
   "tipo": "DEVOLUCION_PARCIAL",
-  "motivo_codigo": "07",
   "motivo": "Envase dañado",
   "lineas": [{ "venta_detalle_id": "{{venta.response.body.$.lineas[0].id}}", "cantidad": "1" }],
   "reembolso": { "metodo_pago_id": "{{efectivo}}", "monto": "119.00" }
 }
 
-### 17. Anular la boleta (reingresa el stock y registra el egreso por lo cobrado)
-POST {{base}}/ventas/{{boleta.response.body.$.id}}/anular
+### 17. Anular el ticket (reingresa el stock y registra el egreso por lo cobrado)
+POST {{base}}/ventas/{{ventaCliente.response.body.$.id}}/anular
 Authorization: Bearer {{token}}
 X-Sucursal-Id: {{sucursal}}
 Content-Type: application/json

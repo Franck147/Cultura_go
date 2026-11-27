@@ -14,32 +14,20 @@ type Venta = components["schemas"]["Venta"];
 
 const INVALIDAR = ["dashboard", "ventas", "venta", "ventas-resumen", "ventas-ultimas", "movimientos", "cajas", "turnos", "stock", "productos", "cajas-kpis"];
 
-const MOTIVOS_ANULACION = [
-  { codigo: "01", texto: "Anulación de la operación" },
-  { codigo: "02", texto: "Anulación por error en el RUC" },
-  { codigo: "06", texto: "Devolución total" },
-];
-
 export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () => void }) {
   const { cabecera } = useSucursal();
   const [motivo, setMotivo] = useState("");
-  const [codigo, setCodigo] = useState("01");
   const [reembolsar, setReembolsar] = useState(Number(venta.total_pagado) > 0);
   const accion = useAccion(
     () => ok(api.POST("/ventas/{id}/anular", {
       params: { path: { id: venta.id }, header: cabecera },
-      body: { motivo, motivo_codigo: codigo, reembolsar },
+      body: { motivo, reembolsar },
     })),
     { invalidar: INVALIDAR, exito: `Venta ${venta.numero_completo} anulada`, alTerminar: onCerrar },
   );
   return (
     <Modal titulo={`Anular ${venta.numero_completo}`} descripcion="Reingresa todo el stock a sus lotes. No se puede deshacer." onCerrar={onCerrar}>
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Anular venta" peligro>
-        <Campo etiqueta="Tipo">
-          <select value={codigo} onChange={(e) => setCodigo(e.target.value)} className={campo}>
-            {MOTIVOS_ANULACION.map((m) => <option key={m.codigo} value={m.codigo}>{m.codigo} · {m.texto}</option>)}
-          </select>
-        </Campo>
         <Campo etiqueta="Motivo">
           <input required minLength={3} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} placeholder="Ej.: el cliente desistió de la compra" />
         </Campo>
@@ -48,9 +36,6 @@ export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () =>
             <input type="checkbox" checked={reembolsar} onChange={(e) => setReembolsar(e.target.checked)} className="mt-0.5 size-4 accent-marca" />
             <span>Devolver al cliente lo cobrado ({soles(venta.total_pagado)}) como egreso del turno abierto, por el mismo método de pago.</span>
           </label>
-        )}
-        {venta.tipo_comprobante !== "TICKET" && (
-          <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">La nota de crédito o la comunicación de baja ante SUNAT se emitirá cuando se integre APIsPERU.</p>
         )}
       </FormularioAccion>
     </Modal>
@@ -93,7 +78,6 @@ export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () 
       body: {
         id: uuidv7(),
         tipo: todo ? "DEVOLUCION_TOTAL" : "DEVOLUCION_PARCIAL",
-        motivo_codigo: "07",
         motivo,
         reintegra_stock: reintegra,
         lineas: elegidas.map((l) => ({ venta_detalle_id: l.id, cantidad: aCantidad(cantidades[l.id]) })),

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Cultura Fit · Seed 002 · Datos de demostración (SOLO desarrollo)
 --
--- Empresa con el RUC de pruebas SUNAT beta, 3 sucursales en Huamanga, cajas,
+-- Empresa demo, 3 sucursales en Huamanga, cajas,
 -- series, usuarios, catálogo de suplementos con SKU compartido (pote/scoop),
 -- combo, servicio, lotes con vencimiento y stock inicial vía Kardex.
 --
@@ -61,8 +61,7 @@ BEGIN
     SELECT v_empresa, id, 'ACTIVA', current_date FROM planes WHERE codigo = 'EMPRESARIAL';
 
     UPDATE empresa_configuracion
-       SET facturador_habilitado = true,
-           ticket_nota_pie       = '¡Gracias por entrenar con Cultura Fit!',
+       SET ticket_nota_pie         = '¡Gracias por entrenar con Cultura Fit!',
            dias_alerta_vencimiento = 60
      WHERE empresa_id = v_empresa;
 
@@ -71,8 +70,8 @@ BEGIN
 
     -- Sucursales, cajas y series ---------------------------------------------
     FOR i IN 1..3 LOOP
-        INSERT INTO sucursales (empresa_id, codigo, nombre, codigo_establecimiento_sunat, direccion, ubigeo, es_principal)
-        VALUES (v_empresa, 'S0' || i, 'Sucursal ' || i, lpad((i - 1)::text, 4, '0'), 'Por definir', '050101', i = 1)
+        INSERT INTO sucursales (empresa_id, codigo, nombre, direccion, ubigeo, es_principal)
+        VALUES (v_empresa, 'S0' || i, 'Sucursal ' || i, 'Por definir', '050101', i = 1)
         RETURNING id INTO v_id;
         v_suc := v_suc || v_id;
 
@@ -80,12 +79,8 @@ BEGIN
         VALUES (v_empresa, v_id, 'C1', 'Caja 1')
         RETURNING id INTO v_caja;
 
-        INSERT INTO series (empresa_id, sucursal_id, caja_id, tipo_comprobante, serie) VALUES
-            (v_empresa, v_id, v_caja, 'TICKET',       'T00' || i),
-            (v_empresa, v_id, v_caja, 'BOLETA',       'B00' || i),
-            (v_empresa, v_id, v_caja, 'FACTURA',      'F00' || i),
-            (v_empresa, v_id, v_caja, 'NOTA_CREDITO', 'BC0' || i),
-            (v_empresa, v_id, v_caja, 'NOTA_CREDITO', 'FC0' || i);
+        INSERT INTO series (empresa_id, sucursal_id, caja_id, serie) VALUES
+            (v_empresa, v_id, v_caja, 'T00' || i);
     END LOOP;
 
     -- Empleados ---------------------------------------------------------------
@@ -176,7 +171,7 @@ BEGIN
         (v_empresa, v_v_combo, v_v_crea, 1);
 
     INSERT INTO productos (empresa_id, categoria_id, tipo, nombre, nombre_corto, unidad_medida)
-    VALUES (v_empresa, v_cat_bat, 'SERVICIO', 'Batido preparado', 'BATIDO', 'ZZ') RETURNING id INTO v_p_batido;
+    VALUES (v_empresa, v_cat_bat, 'SERVICIO', 'Batido preparado', 'BATIDO', 'SRV') RETURNING id INTO v_p_batido;
     INSERT INTO producto_variantes (empresa_id, producto_id, codigo, precio_venta, es_principal)
     VALUES (v_empresa, v_p_batido, 'SRV-BATIDO', 12.00, true);
 

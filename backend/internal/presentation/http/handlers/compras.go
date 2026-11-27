@@ -104,14 +104,14 @@ func aCompra(x domain.Compra) openapi.Compra {
 	return openapi.Compra{Id: x.ID, SucursalId: x.SucursalID, Proveedor: refP(x.ProveedorID, x.Proveedor),
 		TipoDocumento: openapi.CompraTipoDocumento(x.TipoDocumento), Serie: opcional(x.Serie), Numero: opcional(x.Numero),
 		FechaEmision: fechaOut(x.FechaEmision), FechaVencimiento: fechaOutP(x.FechaVencimiento), Moneda: x.Moneda,
-		TipoCambio: decimalP(&x.TipoCambio), CondicionPago: &condicion, Subtotal: dinero(x.Subtotal), Igv: dinero(x.IGV),
+		TipoCambio: decimalP(&x.TipoCambio), CondicionPago: &condicion, Subtotal: dinero(x.Subtotal),
 		OtrosCargos: dineroP(&x.OtrosCargos), Total: dinero(x.Total), MontoPagado: dineroP(&x.MontoPagado),
 		Estado: openapi.CompraEstado(x.Estado), Origen: &origen, ArchivoUrl: opcional(x.ArchivoURL),
 		Observaciones: opcional(x.Observaciones), RegistradaEn: x.RegistradaEn,
 		Detalles: mapear(x.Detalles, func(d domain.DetalleCompra) openapi.CompraDetalle {
 			return openapi.CompraDetalle{Id: d.ID, Item: d.Item, VarianteId: d.VarianteID, Descripcion: d.Descripcion,
 				Cantidad: cantidad(d.Cantidad), CostoUnitario: decimalTxt(d.CostoUnitario), Descuento: dineroP(&d.Descuento),
-				Subtotal: dinero(d.Subtotal), Igv: dinero(d.IGV), Total: dinero(d.Total), Lote: opcional(d.CodigoLote),
+				Subtotal: dinero(d.Subtotal), Total: dinero(d.Total), Lote: opcional(d.CodigoLote),
 				FechaVencimiento: fechaOutP(d.FechaVencimiento)}
 		})}
 }

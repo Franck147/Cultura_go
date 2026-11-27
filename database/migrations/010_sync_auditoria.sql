@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 011 · Sincronización offline-first y auditoría
+-- Cultura Fit · 010 · Sincronización offline-first y auditoría
 --
 -- PULL (servidor -> POS): cada tabla sincronizable tiene `version_sync` (reloj
 -- lógico global). El POS pide `WHERE empresa_id = $1 AND version_sync > $cursor`
@@ -149,7 +149,7 @@ DECLARE
         'empresas', 'suscripciones', 'empresa_integraciones', 'usuarios', 'planes', 'dispositivos',
         'proveedores', 'lotes', 'jornadas', 'turnos_caja', 'ventas', 'devoluciones', 'compras',
         'stock_lotes', 'transferencias', 'transferencia_detalles', 'ajustes_inventario',
-        'movimientos_caja', 'comprobantes_electronicos', 'sunat_resumenes', 'envios_whatsapp'];
+        'movimientos_caja'];
     tablas_auditoria_total CONSTANT text[] := ARRAY[
         'empresas', 'empresa_configuracion', 'empresa_integraciones', 'suscripciones', 'sucursales', 'usuarios',
         'roles', 'rol_permisos', 'empleados', 'empleado_sucursales', 'cajas', 'cuentas_cobro', 'metodos_pago',
@@ -186,7 +186,7 @@ $$;
 
 -- Columnas que se cambian en cada venta no se auditan (correlativo, saldos)
 CREATE TRIGGER trg_series_auditoria
-    AFTER INSERT OR DELETE OR UPDATE OF serie, tipo_comprobante, sucursal_id, caja_id, activo ON series
+    AFTER INSERT OR DELETE OR UPDATE OF serie, sucursal_id, caja_id, activo ON series
     FOR EACH ROW EXECUTE FUNCTION tg_auditar();
 
 CREATE TRIGGER trg_stock_auditoria

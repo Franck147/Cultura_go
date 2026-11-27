@@ -19,16 +19,15 @@ type Productos struct {
 
 type vistaPrecios struct {
 	verCostos bool
-	igv       shared.Decimal
 }
 
 func (h Productos) vista(c *gin.Context) (vistaPrecios, bool) {
-	ver, igv, err := h.Svc.VistaPrecios(c.Request.Context())
+	ver, err := h.Svc.VistaPrecios(c.Request.Context())
 	if err != nil {
 		respuesta.Error(c, err)
 		return vistaPrecios{}, false
 	}
-	return vistaPrecios{ver, igv}, true
+	return vistaPrecios{ver}, true
 }
 
 func (h Productos) Listar(c *gin.Context) {
@@ -73,7 +72,6 @@ func (h Productos) Crear(c *gin.Context) {
 	cmd := app.ProductoCmd{
 		Tipo: (*domain.TipoProducto)(req.Tipo), Nombre: &req.Nombre, NombreCorto: req.NombreCorto,
 		Descripcion: req.Descripcion, CategoriaID: req.CategoriaId, MarcaID: req.MarcaId, UnidadMedida: req.UnidadMedida,
-		AfectacionIGV: (*string)(req.AfectacionIgv), AplicaICBPER: req.AplicaIcbper,
 		Variantes: mapear(req.Variantes, func(v openapi.VarianteInput) app.VarianteCmd { return aVarianteCmd(k, v) }),
 	}
 	if req.Imagenes != nil {
@@ -96,7 +94,7 @@ func (h Productos) Actualizar(c *gin.Context) {
 	k := &conv{}
 	cmd := app.ProductoCmd{
 		Nombre: req.Nombre, NombreCorto: req.NombreCorto, Descripcion: req.Descripcion, CategoriaID: req.CategoriaId,
-		MarcaID: req.MarcaId, AfectacionIGV: (*string)(req.AfectacionIgv), AplicaICBPER: req.AplicaIcbper, Activo: req.Activo,
+		MarcaID: req.MarcaId, Activo: req.Activo,
 	}
 	if req.Variantes != nil {
 		cmd.Variantes = mapear(*req.Variantes, func(v openapi.VarianteInput) app.VarianteCmd { return aVarianteCmd(k, v) })
@@ -137,12 +135,11 @@ func (h Productos) Escanear(c *gin.Context) {
 		return
 	}
 	resumen := openapi.ProductoResumen{Id: p.ID, Nombre: p.Nombre, NombreCorto: opcional(p.NombreCorto),
-		Tipo: openapi.TipoProducto(p.Tipo), AfectacionIgv: openapi.AfectacionIgv(p.AfectacionIGV),
-		AplicaIcbper: p.AplicaICBPER, UnidadMedida: p.UnidadMedida}
+		Tipo: openapi.TipoProducto(p.Tipo), UnidadMedida: p.UnidadMedida}
 	if len(p.Imagenes) > 0 {
 		resumen.ImagenUrl = &p.Imagenes[0].URL
 	}
-	c.JSON(http.StatusOK, openapi.VarianteEscaneada{Producto: resumen, Variante: aVariante(variante, p, v)})
+	c.JSON(http.StatusOK, openapi.VarianteEscaneada{Producto: resumen, Variante: aVariante(variante, v)})
 }
 
 // AgregarImagen acepta JSON con URL externa. La subida de archivos (conversión
@@ -229,14 +226,14 @@ func aProducto(p domain.Producto, v vistaPrecios) openapi.Producto {
 	return openapi.Producto{
 		Id: p.ID, Tipo: openapi.TipoProducto(p.Tipo), Nombre: p.Nombre, NombreCorto: opcional(p.NombreCorto),
 		Descripcion: opcional(p.Descripcion), Categoria: refP(p.CategoriaID, p.CategoriaNombre), Marca: refP(p.MarcaID, p.MarcaNombre),
-		UnidadMedida: p.UnidadMedida, AfectacionIgv: openapi.AfectacionIgv(p.AfectacionIGV), AplicaIcbper: p.AplicaICBPER,
+		UnidadMedida: p.UnidadMedida,
 		TieneVariantes: p.TieneVariantes, Activo: p.Activo, Imagenes: mapear(p.Imagenes, aImagen),
-		Variantes: mapear(p.Variantes, func(x domain.Variante) openapi.Variante { return aVariante(x, p, v) }),
+		Variantes: mapear(p.Variantes, func(x domain.Variante) openapi.Variante { return aVariante(x, v) }),
 		CreatedAt: &creado, UpdatedAt: &actualizado,
 	}
 }
 
-func aVariante(x domain.Variante, p domain.Producto, v vistaPrecios) openapi.Variante {
+func aVariante(x domain.Variante, v vistaPrecios) openapi.Variante {
 	precioSucursal := x.PrecioVenta
 	if x.PrecioEnSucursal != nil {
 		precioSucursal = *x.PrecioEnSucursal
@@ -261,7 +258,7 @@ func aVariante(x domain.Variante, p domain.Producto, v vistaPrecios) openapi.Var
 	if v.verCostos {
 		r.CostoReferencial = decimalP(&x.CostoReferencial)
 		if x.CostoReferencial.IsPositive() {
-			r.MargenPorcentaje = decimalP(domain.Margen(precioSucursal, x.CostoReferencial, v.igv, p.AfectacionIGV == "10"))
+			r.MargenPorcentaje = decimalP(domain.Margen(precioSucursal, x.CostoReferencial))
 		}
 	}
 	return r

@@ -12,50 +12,31 @@ CREATE TABLE ubigeos (
 CREATE INDEX ix_ubigeos_busqueda ON ubigeos
     USING gin (f_normalizar(distrito || ' ' || provincia || ' ' || departamento) gin_trgm_ops);
 
--- Catálogo 06: tipos de documento de identidad
-CREATE TABLE sunat_tipos_documento (
+-- Tipos de documento de identidad
+CREATE TABLE tipos_documento_identidad (
     codigo      varchar(1) PRIMARY KEY,
     abreviatura varchar(10) NOT NULL,
     descripcion text NOT NULL,
     longitud    smallint
 );
 
--- Catálogo 03: unidades de medida comercial
-CREATE TABLE sunat_unidades_medida (
+-- Unidades de medida comercial
+CREATE TABLE unidades_medida (
     codigo      varchar(3) PRIMARY KEY,
     descripcion text NOT NULL,
     activo      boolean NOT NULL DEFAULT true
 );
 
--- Catálogo 07: tipo de afectación del IGV (+ tributo del catálogo 05)
-CREATE TABLE sunat_afectaciones_igv (
-    codigo         char(2) PRIMARY KEY,
-    descripcion    text NOT NULL,
-    tributo_codigo varchar(4) NOT NULL,
-    tributo_nombre varchar(10) NOT NULL,
-    es_gravada     boolean NOT NULL
-);
-
--- Catálogos 09 (nota de crédito) y 10 (nota de débito)
-CREATE TABLE sunat_motivos_nota (
-    tipo_nota   char(2) NOT NULL CHECK (tipo_nota IN ('07', '08')),
-    codigo      char(2) NOT NULL,
-    descripcion text NOT NULL,
-    PRIMARY KEY (tipo_nota, codigo)
-);
-
--- Caché de consultas RENIEC / SUNAT (ahorra créditos del proveedor de API)
+-- Caché de consultas DNI (RENIEC) (ahorra créditos del proveedor de API)
 CREATE TABLE consultas_documentos (
-    tipo_documento       varchar(1)  NOT NULL REFERENCES sunat_tipos_documento (codigo),
-    numero               varchar(15) NOT NULL,
-    nombre_razon_social  text,
-    direccion            text,
-    ubigeo               char(6),
-    estado_contribuyente text,
-    condicion_domicilio  text,
-    proveedor            text NOT NULL,
-    respuesta            jsonb NOT NULL,
-    consultado_en        timestamptz NOT NULL DEFAULT now(),
+    tipo_documento      varchar(1)  NOT NULL REFERENCES tipos_documento_identidad (codigo),
+    numero              varchar(15) NOT NULL,
+    nombre_razon_social text,
+    direccion           text,
+    ubigeo              char(6),
+    proveedor           text NOT NULL,
+    respuesta           jsonb NOT NULL,
+    consultado_en       timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tipo_documento, numero)
 );
 
@@ -104,7 +85,7 @@ CREATE TABLE usuarios (
     nombres             text NOT NULL,
     apellidos           text,
     telefono            varchar(20),
-    tipo_documento      varchar(1) REFERENCES sunat_tipos_documento (codigo),
+    tipo_documento      varchar(1) REFERENCES tipos_documento_identidad (codigo),
     numero_documento    varchar(15),
     avatar_url          text,
     preferencias        jsonb NOT NULL DEFAULT '{"modo_oscuro": false}',

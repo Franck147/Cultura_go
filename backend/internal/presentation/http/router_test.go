@@ -121,13 +121,13 @@ func TestMetodoNoDefinidoDevuelve405(t *testing.T) {
 }
 
 func TestValidacionDelCuerpoSegunContrato(t *testing.T) {
-	venta := `{"id":"no-es-uuid","tipo_comprobante":"RECIBO","lineas":[],"pagos":[],"total_esperado":"10"}`
+	venta := `{"id":"no-es-uuid","origen":"INVALIDO","lineas":[],"pagos":[],"total_esperado":"10"}`
 	w := hacer(nuevoRouter(t, nil, nil), http.MethodPost, "/api/v1/ventas", venta,
 		map[string]string{"X-Sucursal-Id": "0193b2c4-1d2e-7a00-8000-000000000001"})
 	p := validarProblem(t, w, http.StatusBadRequest, shared.CodigoValidacion)
 	errores, _ := p["errors"].([]any)
 	if len(errores) < 3 {
-		t.Errorf("se esperaban varios errores de campo (id, tipo_comprobante, lineas, total_esperado): %s", w.Body.String())
+		t.Errorf("se esperaban varios errores de campo (id, origen, lineas, total_esperado): %s", w.Body.String())
 	}
 }
 

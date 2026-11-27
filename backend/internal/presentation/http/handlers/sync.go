@@ -163,7 +163,7 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
 			}
-			_, err := ventas.Anular(ctx, req.VentaID, req.Motivo, texto(req.MotivoCodigo), req.Reembolsar == nil || *req.Reembolsar)
+			_, err := ventas.Anular(ctx, req.VentaID, req.Motivo, req.Reembolsar == nil || *req.Reembolsar)
 			return req.VentaID, err
 		}},
 		aplicador{"venta.abonar", "VENTA", "ACTUALIZAR", func(ctx context.Context, d json.RawMessage) (shared.ID, error) {

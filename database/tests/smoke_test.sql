@@ -19,7 +19,7 @@ $$;
 CREATE FUNCTION pg_temp.cerca(a numeric, b numeric) RETURNS boolean
 LANGUAGE sql AS $$ SELECT abs(a - b) < 0.0001 $$;
 
-CREATE FUNCTION pg_temp.nueva_venta(p_tipo text, p_serie text, p_turno uuid, p_cliente uuid DEFAULT NULL) RETURNS uuid
+CREATE FUNCTION pg_temp.nueva_venta(p_serie text, p_turno uuid, p_cliente uuid DEFAULT NULL) RETURNS uuid
 LANGUAGE plpgsql AS $$
 DECLARE
     t turnos_caja%ROWTYPE;
@@ -28,16 +28,16 @@ DECLARE
     v_id uuid;
 BEGIN
     SELECT * INTO t FROM turnos_caja WHERE id = p_turno;
-    SELECT * INTO s FROM series WHERE empresa_id = t.empresa_id AND serie = p_serie AND tipo_comprobante = p_tipo;
+    SELECT * INTO s FROM series WHERE empresa_id = t.empresa_id AND serie = p_serie;
     IF p_cliente IS NOT NULL THEN
         SELECT * INTO c FROM clientes WHERE id = p_cliente;
     END IF;
     INSERT INTO ventas (empresa_id, sucursal_id, caja_id, turno_caja_id, jornada_id, usuario_id, cliente_id,
                         cliente_tipo_documento, cliente_numero_documento, cliente_nombre,
-                        tipo_comprobante, serie_id, serie, numero)
+                        serie_id, serie, numero)
     VALUES (t.empresa_id, t.sucursal_id, t.caja_id, t.id, t.jornada_id, t.abierto_por, c.id,
             c.tipo_documento, c.numero_documento, c.nombre_razon_social,
-            p_tipo, s.id, s.serie, fn_siguiente_correlativo(s.id))
+            s.id, s.serie, fn_siguiente_correlativo(s.id))
     RETURNING id INTO v_id;
     RETURN v_id;
 END;
@@ -47,13 +47,12 @@ CREATE FUNCTION pg_temp.linea(p_venta uuid, p_item int, p_codigo text, p_cantida
 LANGUAGE plpgsql AS $$
 DECLARE
     v_total numeric := round(p_cantidad * p_precio, 2);
-    v_valor numeric := round(v_total / 1.18, 2);
     v_id    uuid;
 BEGIN
     INSERT INTO venta_detalles (empresa_id, venta_id, item, variante_id, producto_id, codigo, descripcion, unidad_medida,
-                                cantidad, precio_unitario, valor_unitario, valor_venta, igv, total)
+                                cantidad, precio_unitario, total)
     SELECT pv.empresa_id, p_venta, p_item, pv.id, p.id, pv.codigo, p.nombre || coalesce(' ' || pv.nombre, ''), p.unidad_medida,
-           p_cantidad, p_precio, round(p_precio / 1.18, 6), v_valor, v_total - v_valor, v_total
+           p_cantidad, p_precio, v_total
       FROM producto_variantes pv
       JOIN productos p ON p.id = pv.producto_id
       JOIN ventas v ON v.id = p_venta AND v.empresa_id = pv.empresa_id
@@ -66,8 +65,8 @@ $$;
 CREATE FUNCTION pg_temp.totalizar(p_venta uuid) RETURNS void
 LANGUAGE sql AS $$
     UPDATE ventas v
-       SET op_gravadas = s.valor, igv = s.igv, total = s.total
-      FROM (SELECT sum(valor_venta) AS valor, sum(igv) AS igv, sum(total) AS total
+       SET subtotal = s.total, total = s.total
+      FROM (SELECT sum(total) AS total
               FROM venta_detalles WHERE venta_id = p_venta) s
      WHERE v.id = p_venta;
 $$;
@@ -136,7 +135,7 @@ BEGIN
     END;
 
     -- 3. Venta con SKU compartido, combo, servicio y pago mixto ----------------------------
-    v1 := pg_temp.nueva_venta('TICKET', 'T001', turno);
+    v1 := pg_temp.nueva_venta('T001', turno);
     d_choc5 := pg_temp.linea(v1, 1, 'ON-GS-CHOC-5LB', 1, 389.00);
     d_scoop := pg_temp.linea(v1, 2, 'ON-GS-CHOC-SCOOP', 3, 6.00);
     PERFORM pg_temp.linea(v1, 3, 'SRV-BATIDO', 1, 12.00);
@@ -162,7 +161,7 @@ BEGIN
 
     -- 4. Stock insuficiente ------------------------------------------------------------
     BEGIN
-        v2 := pg_temp.nueva_venta('TICKET', 'T001', turno);
+        v2 := pg_temp.nueva_venta('T001', turno);
         PERFORM pg_temp.linea(v2, 1, 'ON-GS-VAIN-5LB', 10, 389.00);
         PERFORM pg_temp.totalizar(v2);
         PERFORM pg_temp.pagar(v2, 'EFECTIVO', 3890);
@@ -203,8 +202,8 @@ BEGIN
     PERFORM pg_temp.ok(true, 'stock mínimo sí es editable');
 
     -- 6. Devolución parcial (reingresa al mismo lote y costo) ---------------------------
-    INSERT INTO devoluciones (empresa_id, sucursal_id, venta_id, usuario_id, tipo, motivo_codigo, motivo, total)
-    VALUES (e, s1, v1, admin, 'DEVOLUCION_PARCIAL', '07', 'Devuelve 2 scoops', 12.00) RETURNING id INTO dev;
+    INSERT INTO devoluciones (empresa_id, sucursal_id, venta_id, usuario_id, tipo, motivo, total)
+    VALUES (e, s1, v1, admin, 'DEVOLUCION_PARCIAL', 'Devuelve 2 scoops', 12.00) RETURNING id INTO dev;
     INSERT INTO devolucion_detalles (empresa_id, devolucion_id, venta_detalle_id, cantidad, monto)
     VALUES (e, dev, d_scoop, 2, 12.00);
     PERFORM fn_aplicar_inventario_devolucion(dev);
@@ -243,7 +242,7 @@ BEGIN
     PERFORM pg_temp.ok((SELECT estado FROM transferencias WHERE id = tr) = 'RECIBIDA', 'transferencia RECIBIDA');
 
     -- 8. Venta que cruza dos lotes (FEFO con reparto) -----------------------------------
-    v5 := pg_temp.nueva_venta('TICKET', 'T001', turno);
+    v5 := pg_temp.nueva_venta('T001', turno);
     d_v5 := pg_temp.linea(v5, 1, 'ON-GS-CHOC-5LB', 3, 389.00);
     PERFORM pg_temp.totalizar(v5);
     PERFORM pg_temp.pagar(v5, 'TARJETA', 1167);
@@ -253,11 +252,11 @@ BEGIN
                        'FEFO reparte 222 scoops: 147 del lote 2703 + 75 del lote 2709');
 
     -- 9. Compra con lote nuevo: costo promedio ponderado ---------------------------------
-    INSERT INTO compras (empresa_id, sucursal_id, proveedor_id, tipo_documento, serie, numero, subtotal, igv, total, usuario_id)
-    VALUES (e, s1, prov, 'FACTURA', 'F001', '000123', 540, 97.20, 637.20, admin) RETURNING id INTO compra;
-    INSERT INTO compra_detalles (empresa_id, compra_id, item, variante_id, cantidad, costo_unitario, subtotal, igv, total,
+    INSERT INTO compras (empresa_id, sucursal_id, proveedor_id, tipo_documento, serie, numero, subtotal, total, usuario_id)
+    VALUES (e, s1, prov, 'FACTURA', 'F001', '000123', 540, 540, admin) RETURNING id INTO compra;
+    INSERT INTO compra_detalles (empresa_id, compra_id, item, variante_id, cantidad, costo_unitario, subtotal, total,
                                  codigo_lote, fecha_vencimiento)
-    SELECT e, compra, 1, id, 2, 270, 540, 97.20, 637.20, 'gsv-2712', DATE '2027-12-31'
+    SELECT e, compra, 1, id, 2, 270, 540, 540, 'gsv-2712', DATE '2027-12-31'
       FROM producto_variantes WHERE empresa_id = e AND codigo = 'ON-GS-VAIN-5LB';
     PERFORM fn_registrar_compra(compra, admin);
     PERFORM pg_temp.ok(pg_temp.stock(s1, 'WHEY-GS-VAIN-5LB') = 6 AND pg_temp.stock_lote(s1, 'GSV-2712') = 2,
@@ -270,22 +269,7 @@ BEGIN
     PERFORM fn_anular_compra(compra, admin, 'Prueba de anulación');
     PERFORM pg_temp.ok(pg_temp.stock(s1, 'WHEY-GS-VAIN-5LB') = 4, 'anular compra revierte el stock');
 
-    -- 10. Reglas tributarias ---------------------------------------------------------------
-    BEGIN
-        vx := pg_temp.nueva_venta('BOLETA', 'B001', turno);
-        PERFORM pg_temp.linea(vx, 1, 'COMBO-VOLUMEN', 2, 479.00);
-        PERFORM pg_temp.totalizar(vx);
-        PERFORM pg_temp.pagar(vx, 'EFECTIVO', 958);
-        PERFORM fn_confirmar_venta(vx);
-        RAISE EXCEPTION 'FALLO: boleta > S/ 700 sin identificar cliente';
-    EXCEPTION WHEN SQLSTATE 'CF004' THEN RAISE NOTICE 'OK  boleta > S/ 700 exige documento del cliente';
-    END;
-    BEGIN
-        INSERT INTO ventas (empresa_id, sucursal_id, usuario_id, tipo_comprobante, cliente_tipo_documento, cliente_numero_documento)
-        VALUES (e, s1, admin, 'FACTURA', '1', '12345678');
-        RAISE EXCEPTION 'FALLO: factura con DNI';
-    EXCEPTION WHEN check_violation THEN RAISE NOTICE 'OK  factura exige RUC';
-    END;
+    -- 10. Reglas de documentos y totales ------------------------------------------------
     BEGIN
         INSERT INTO clientes (empresa_id, tipo_documento, numero_documento, nombre_razon_social)
         VALUES (e, '6', '20000000002', 'RUC inválido');
@@ -299,7 +283,7 @@ BEGIN
         RAISE EXCEPTION 'FALLO: se anuló una venta con devolución parcial';
     EXCEPTION WHEN SQLSTATE 'CF004' THEN RAISE NOTICE 'OK  venta con devolución parcial no se anula entera';
     END;
-    v4 := pg_temp.nueva_venta('TICKET', 'T001', turno);
+    v4 := pg_temp.nueva_venta('T001', turno);
     PERFORM pg_temp.linea(v4, 1, 'CF-SHAKER-600', 2, 25.00);
     PERFORM pg_temp.totalizar(v4);
     PERFORM pg_temp.pagar(v4, 'EFECTIVO', 50, 50);

@@ -8,25 +8,23 @@ import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { cantidad, fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
 import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
-import { InsigniaVenta, TIPOS_COMPROBANTE } from "./insignias";
+import { InsigniaVenta } from "./insignias";
 import { AnularVenta, DevolverVenta } from "./acciones";
 import { tienePermiso } from "@/lib/sesion";
 import { Ban, Undo2 } from "lucide-react";
 
 type Estado = components["schemas"]["EstadoVenta"];
-type Tipo = components["schemas"]["TipoComprobante"];
 
 export default function PaginaVentas() {
   const { id, cabecera } = useSucursal();
   const [desde, setDesde] = useState(hoyLima());
   const [hasta, setHasta] = useState(hoyLima());
-  const [tipo, setTipo] = useState<Tipo | "">("");
   const [estado, setEstado] = useState<Estado | "">("");
   const [texto, setTexto] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [seleccion, setSeleccion] = useState<string | null>(null);
 
-  const filtros = { desde: desde || undefined, hasta: hasta || undefined, tipo_comprobante: tipo || undefined, estado: estado || undefined, q: busqueda || undefined };
+  const filtros = { desde: desde || undefined, hasta: hasta || undefined, estado: estado || undefined, q: busqueda || undefined };
 
   const resumen = useQuery({
     queryKey: ["ventas-resumen", id, desde, hasta],
@@ -38,7 +36,7 @@ export default function PaginaVentas() {
 
   return (
     <>
-      <Encabezado titulo="Ventas" descripcion="Historial de comprobantes de la sucursal activa" />
+      <Encabezado titulo="Ventas" descripcion="Historial de tickets de la sucursal activa" />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi etiqueta="Ventas" valor={resumen.data?.cantidad_ventas ?? "…"} detalle={resumen.data ? `${resumen.data.anuladas ?? 0} anuladas` : undefined} />
@@ -51,11 +49,6 @@ export default function PaginaVentas() {
         <form className="mb-5 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); setBusqueda(texto.trim()); }}>
           <label className="space-y-1 text-xs text-tenue">Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className={`${estiloCampo} block`} /></label>
           <label className="space-y-1 text-xs text-tenue">Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className={`${estiloCampo} block`} /></label>
-          <label className="space-y-1 text-xs text-tenue">Comprobante
-            <select value={tipo} onChange={(e) => setTipo(e.target.value as Tipo | "")} className={`${estiloCampo} block`}>
-              <option value="">Todos</option><option value="TICKET">Ticket</option><option value="BOLETA">Boleta</option><option value="FACTURA">Factura</option>
-            </select>
-          </label>
           <label className="space-y-1 text-xs text-tenue">Estado
             <select value={estado} onChange={(e) => setEstado(e.target.value as Estado | "")} className={`${estiloCampo} block`}>
               <option value="">Todos</option><option value="COMPLETADA">Completadas</option><option value="ANULADA">Anuladas</option>
@@ -64,7 +57,7 @@ export default function PaginaVentas() {
           <label className="min-w-56 flex-1 space-y-1 text-xs text-tenue">Buscar
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-tenue" aria-hidden />
-              <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="N.º (B001-000012), cliente o documento" className={`${estiloCampo} block w-full pl-9`} />
+              <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="N.º (T001-000012), cliente o documento" className={`${estiloCampo} block w-full pl-9`} />
             </div>
           </label>
           <Boton type="submit">Buscar</Boton>
@@ -77,7 +70,7 @@ export default function PaginaVentas() {
             <table className={estiloTabla.tabla}>
               <thead>
                 <tr>
-                  <th className={estiloTabla.th}>Comprobante</th><th className={estiloTabla.th}>Fecha</th><th className={estiloTabla.th}>Cliente</th>
+                  <th className={estiloTabla.th}>Ticket</th><th className={estiloTabla.th}>Fecha</th><th className={estiloTabla.th}>Cliente</th>
                   <th className={estiloTabla.th}>Vendedor</th><th className={`${estiloTabla.th} text-right`}>Ítems</th>
                   <th className={`${estiloTabla.th} text-right`}>Total</th><th className={estiloTabla.th}>Estado</th>
                 </tr>
@@ -87,7 +80,6 @@ export default function PaginaVentas() {
                   <tr key={v.id} className={`${estiloTabla.fila} cursor-pointer`} onClick={() => setSeleccion(v.id)}>
                     <td className={estiloTabla.td}>
                       <span className="font-mono text-xs">{v.numero_completo}</span>
-                      <span className="ml-2 text-xs text-tenue">{TIPOS_COMPROBANTE[v.tipo_comprobante]}</span>
                       {v.es_offline && <span className="ml-2"><Insignia tono="azul">Offline</Insignia></span>}
                     </td>
                     <td className={estiloTabla.td}>{fechaHora(v.fecha_emision)}</td>
@@ -130,7 +122,7 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
       <aside className="relative h-full w-full max-w-xl overflow-y-auto bg-superficie shadow-xl">
         <header className="sticky top-0 flex items-center justify-between border-b border-borde bg-superficie px-6 py-4">
           <div>
-            <p className="text-xs text-tenue">{v ? TIPOS_COMPROBANTE[v.tipo_comprobante] : "Venta"}</p>
+            <p className="text-xs text-tenue">Ticket de venta</p>
             <h2 className="font-mono text-lg font-semibold">{v?.numero_completo ?? "…"}</h2>
           </div>
           <button onClick={onCerrar} className="rounded-md p-1.5 hover:bg-fondo" aria-label="Cerrar"><X className="size-5" /></button>
@@ -141,7 +133,6 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
               <div className="flex flex-wrap gap-2">
                 <InsigniaVenta estado={v.estado} pago={v.estado_pago} />
                 {v.es_offline && <Insignia tono="azul">Registrada offline</Insignia>}
-                {v.comprobante ? <Insignia tono="azul">SUNAT: {v.comprobante.estado}</Insignia> : v.tipo_comprobante !== "TICKET" && <Insignia>SUNAT pendiente de integrar</Insignia>}
               </div>
               {v.estado === "COMPLETADA" && (
                 <div className="flex flex-wrap gap-2">
@@ -187,11 +178,8 @@ function DetalleVenta({ id, onCerrar }: { id: string; onCerrar: () => void }) {
               </section>
 
               <section className="space-y-1.5 rounded-lg bg-fondo p-4 tabular-nums">
-                <Linea e="Op. gravadas" v={soles(v.op_gravadas)} />
-                {Number(v.op_exoneradas) > 0 && <Linea e="Op. exoneradas" v={soles(v.op_exoneradas)} />}
-                {Number(v.op_inafectas) > 0 && <Linea e="Op. inafectas" v={soles(v.op_inafectas)} />}
-                <Linea e="IGV" v={soles(v.igv)} />
-                {Number(v.icbper) > 0 && <Linea e="ICBPER" v={soles(v.icbper)} />}
+                <Linea e="Subtotal" v={soles(v.subtotal)} />
+                {Number(v.descuento_items) > 0 && <Linea e="Descuento en productos" v={`− ${soles(v.descuento_items)}`} />}
                 {Number(v.descuento_global) > 0 && <Linea e="Descuento global" v={`− ${soles(v.descuento_global)}`} />}
                 <div className="flex justify-between border-t border-borde pt-2 text-base font-semibold"><span>Total</span><span>{soles(v.total)}</span></div>
                 {Number(v.saldo_pendiente) > 0 && <Linea e="Saldo pendiente" v={soles(v.saldo_pendiente)} />}

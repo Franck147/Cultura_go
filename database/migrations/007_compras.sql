@@ -1,7 +1,7 @@
 -- =============================================================================
--- Cultura Fit · 007 · Compras / abastecimiento (preparado para OCR de facturas)
+-- Cultura Fit · 007 · Compras / abastecimiento (preparado para OCR de documentos)
 -- Ciclo: BORRADOR -> REGISTRADA (fn_registrar_compra suma stock) -> ANULADA
--- Costos SIN IGV: el IGV de compras es crédito fiscal.
+-- Costos finales por unidad comprada.
 -- =============================================================================
 
 CREATE TABLE compras (
@@ -19,7 +19,6 @@ CREATE TABLE compras (
     tipo_cambio       numeric(10, 4) NOT NULL DEFAULT 1 CHECK (tipo_cambio > 0),
     condicion_pago    varchar(8) NOT NULL DEFAULT 'CONTADO' CHECK (condicion_pago IN ('CONTADO', 'CREDITO')),
     subtotal          numeric(14, 2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
-    igv               numeric(14, 2) NOT NULL DEFAULT 0 CHECK (igv >= 0),
     otros_cargos      numeric(14, 2) NOT NULL DEFAULT 0 CHECK (otros_cargos >= 0),
     total             numeric(14, 2) NOT NULL DEFAULT 0 CHECK (total >= 0),
     monto_pagado      numeric(14, 2) NOT NULL DEFAULT 0 CHECK (monto_pagado >= 0),
@@ -56,7 +55,6 @@ CREATE TABLE compra_detalles (
     costo_unitario        numeric(18, 6) NOT NULL CHECK (costo_unitario >= 0),
     descuento             numeric(12, 2) NOT NULL DEFAULT 0 CHECK (descuento >= 0),
     subtotal              numeric(14, 2) NOT NULL CHECK (subtotal >= 0),
-    igv                   numeric(14, 2) NOT NULL DEFAULT 0 CHECK (igv >= 0),
     total                 numeric(14, 2) NOT NULL CHECK (total >= 0),
     codigo_lote           varchar(40),
     fecha_vencimiento     date,
@@ -67,4 +65,4 @@ CREATE TABLE compra_detalles (
     UNIQUE (compra_id, item)
 );
 CREATE INDEX ix_compra_detalles_variante ON compra_detalles (variante_id);
-COMMENT ON COLUMN compra_detalles.costo_unitario IS 'Costo sin IGV por unidad de la variante comprada (p. ej. por pote). El Kardex lo convierte a unidad base del SKU.';
+COMMENT ON COLUMN compra_detalles.costo_unitario IS 'Costo final por unidad de la variante comprada (p. ej. por pote). El Kardex lo convierte a unidad base del SKU.';

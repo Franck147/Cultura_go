@@ -22,7 +22,7 @@ var _ clientes.Repositorio = (*ClientesRepo)(nil)
 // (índice ix_ventas_cliente), en lugar de agregar toda la vista v_clientes_metricas.
 const consultaCliente = `SELECT c.id, c.empresa_id, c.tipo_documento, coalesce(c.numero_documento, ''), c.nombre_razon_social,
 	coalesce(c.nombre_comercial, ''), coalesce(c.direccion, ''), coalesce(c.ubigeo, ''), coalesce(c.telefono, ''),
-	coalesce(c.email::text, ''), c.fecha_nacimiento, coalesce(c.estado_contribuyente, ''), coalesce(c.condicion_domicilio, ''),
+	coalesce(c.email::text, ''), c.fecha_nacimiento,
 	c.fuente_datos, c.limite_credito, c.sucursal_registro_id, coalesce(c.notas, ''), c.activo, c.created_at,
 	m.compras, m.total, m.ultima, m.deuda, f_normalizar(c.nombre_razon_social)
 	FROM clientes c
@@ -36,7 +36,7 @@ func escanearCliente(f escaner) (clientes.Cliente, string, error) {
 	var clave string
 	m := &c.Metricas
 	err := f.Scan(&c.ID, &c.EmpresaID, &c.TipoDocumento, &c.NumeroDocumento, &c.NombreRazonSocial, &c.NombreComercial,
-		&c.Direccion, &c.Ubigeo, &c.Telefono, &c.Email, &c.FechaNacimiento, &c.EstadoContribuyente, &c.CondicionDomicilio,
+		&c.Direccion, &c.Ubigeo, &c.Telefono, &c.Email, &c.FechaNacimiento,
 		&c.FuenteDatos, &c.LimiteCredito, &c.SucursalRegistroID, &c.Notas, &c.Activo, &c.CreatedAt,
 		&m.Compras, &m.TotalComprado, &m.UltimaCompra, &m.Deuda, &clave)
 	m.EsRecurrente = m.Compras >= 2
@@ -98,29 +98,28 @@ func (r *ClientesRepo) Listar(ctx context.Context, f clientes.Filtro) ([]cliente
 func argsCliente(c clientes.Cliente) []any {
 	return []any{c.ID, c.EmpresaID, c.TipoDocumento, nuloSiVacio(c.NumeroDocumento), c.NombreRazonSocial,
 		nuloSiVacio(c.NombreComercial), nuloSiVacio(c.Direccion), nuloSiVacio(c.Ubigeo), nuloSiVacio(c.Telefono),
-		nuloSiVacio(c.Email), c.FechaNacimiento, nuloSiVacio(c.EstadoContribuyente), nuloSiVacio(c.CondicionDomicilio),
+		nuloSiVacio(c.Email), c.FechaNacimiento,
 		c.FuenteDatos, c.LimiteCredito, c.SucursalRegistroID, nuloSiVacio(c.Notas), c.Activo}
 }
 
 func (r *ClientesRepo) Crear(ctx context.Context, c clientes.Cliente) error {
 	_, err := Conexion(ctx, r.pool).Exec(ctx,
 		`INSERT INTO clientes (id, empresa_id, tipo_documento, numero_documento, nombre_razon_social, nombre_comercial,
-		                      direccion, ubigeo, telefono, email, fecha_nacimiento, estado_contribuyente, condicion_domicilio,
+		                      direccion, ubigeo, telefono, email, fecha_nacimiento,
 		                      fuente_datos, limite_credito, sucursal_registro_id, notas, activo)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`, argsCliente(c)...)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`, argsCliente(c)...)
 	return Traducir(err)
 }
 
 func (r *ClientesRepo) Actualizar(ctx context.Context, c clientes.Cliente) error {
 	_, err := Conexion(ctx, r.pool).Exec(ctx,
 		`UPDATE clientes SET tipo_documento = $3, numero_documento = $4, nombre_razon_social = $5, nombre_comercial = $6,
-		        direccion = $7, ubigeo = $8, telefono = $9, email = $10, fecha_nacimiento = $11, estado_contribuyente = $12,
-		        condicion_domicilio = $13, fuente_datos = $14, limite_credito = $15, notas = $16, activo = $17
+		        direccion = $7, ubigeo = $8, telefono = $9, email = $10, fecha_nacimiento = $11,
+		        fuente_datos = $12, limite_credito = $13, notas = $14, activo = $15
 		  WHERE id = $1 AND empresa_id = $2`,
 		c.ID, c.EmpresaID, c.TipoDocumento, nuloSiVacio(c.NumeroDocumento), c.NombreRazonSocial, nuloSiVacio(c.NombreComercial),
 		nuloSiVacio(c.Direccion), nuloSiVacio(c.Ubigeo), nuloSiVacio(c.Telefono), nuloSiVacio(c.Email), c.FechaNacimiento,
-		nuloSiVacio(c.EstadoContribuyente), nuloSiVacio(c.CondicionDomicilio), c.FuenteDatos, c.LimiteCredito,
-		nuloSiVacio(c.Notas), c.Activo)
+		c.FuenteDatos, c.LimiteCredito, nuloSiVacio(c.Notas), c.Activo)
 	return Traducir(err)
 }
 
@@ -140,7 +139,7 @@ func (r *ClientesRepo) Kpis(ctx context.Context, empresaID shared.ID, hoy time.T
 	return k, Traducir(err)
 }
 
-// ---------------------------------------------------------------- Caché de consultas DNI/RUC
+// ---------------------------------------------------------------- Caché de consultas DNI
 
 // En `respuesta` se guarda la respuesta normalizada junto con la cruda del proveedor.
 type cacheConsulta struct {
@@ -148,10 +147,7 @@ type cacheConsulta struct {
 	Cruda       json.RawMessage            `json:"cruda,omitempty"`
 }
 
-func codigoTipo(tipo string) string {
-	if tipo == "RUC" {
-		return clientes.RUC
-	}
+func codigoTipo(_ string) string {
 	return clientes.DNI
 }
 
@@ -169,7 +165,7 @@ func (r *ClientesRepo) ConsultaEnCache(ctx context.Context, tipo, numero string)
 		return clientes.ConsultaDocumento{}, shared.NoEncontrado("caché ilegible")
 	}
 	res := c.Normalizada
-	res.Tipo, res.Numero, res.DesdeCache, res.ConsultadoEn = tipo, numero, true, en
+	res.Tipo, res.Numero, res.Fuente, res.DesdeCache, res.ConsultadoEn = "DNI", numero, "RENIEC", true, en
 	return res, nil
 }
 
@@ -179,14 +175,13 @@ func (r *ClientesRepo) GuardarConsulta(ctx context.Context, c clientes.ConsultaD
 		return err
 	}
 	_, err = Conexion(ctx, r.pool).Exec(ctx,
-		`INSERT INTO consultas_documentos (tipo_documento, numero, nombre_razon_social, direccion, ubigeo, estado_contribuyente,
-		                                  condicion_domicilio, proveedor, respuesta, consultado_en)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+		`INSERT INTO consultas_documentos (tipo_documento, numero, nombre_razon_social, direccion, ubigeo,
+		                                  proveedor, respuesta, consultado_en)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
 		 ON CONFLICT (tipo_documento, numero) DO UPDATE
 		    SET nombre_razon_social = EXCLUDED.nombre_razon_social, direccion = EXCLUDED.direccion, ubigeo = EXCLUDED.ubigeo,
-		        estado_contribuyente = EXCLUDED.estado_contribuyente, condicion_domicilio = EXCLUDED.condicion_domicilio,
 		        proveedor = EXCLUDED.proveedor, respuesta = EXCLUDED.respuesta, consultado_en = EXCLUDED.consultado_en`,
 		codigoTipo(c.Tipo), c.Numero, nuloSiVacio(c.NombreRazonSocial), nuloSiVacio(c.Direccion), nuloSiVacio(c.Ubigeo),
-		nuloSiVacio(c.EstadoContribuyente), nuloSiVacio(c.CondicionDomicilio), c.Proveedor, string(datos), c.ConsultadoEn)
+		c.Proveedor, string(datos), c.ConsultadoEn)
 	return Traducir(err)
 }

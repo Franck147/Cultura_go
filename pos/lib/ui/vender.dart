@@ -209,7 +209,6 @@ class PantallaCarrito extends ConsumerWidget {
     final carrito = ref.watch(carritoProvider);
     final n = ref.read(carritoProvider.notifier);
     final t = Theme.of(context);
-    final icbper = carrito.fold(0, (s, l) => s + l.icbper);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Carrito'),
@@ -245,7 +244,7 @@ class PantallaCarrito extends ConsumerWidget {
                 final l = carrito[i];
                 return ListTile(
                   title: Text(l.item.nombre),
-                  subtitle: Text('${Dinero.mostrar(l.item.precio)} c/u${l.icbper > 0 ? ' + ICBPER ${Dinero.mostrar(l.icbper)}' : ''}'),
+                  subtitle: Text('${Dinero.mostrar(l.item.precio)} c/u'),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     IconButton.outlined(
                       tooltip: l.cantidad == 1 ? 'Quitar' : 'Menos',
@@ -271,8 +270,6 @@ class PantallaCarrito extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  if (icbper > 0)
-                    Row(children: [const Text('ICBPER (bolsas)'), const Spacer(), Text(Dinero.mostrar(icbper))]),
                   Row(children: [
                     Text('Total', style: t.textTheme.titleLarge),
                     const Spacer(),

@@ -306,10 +306,10 @@ func TestVentasPOS(t *testing.T) {
 			{"sucursal_id": s1, "cantidad": "5", "costo_unitario": "60", "lote": map[string]any{"codigo": "E2E-VIEJO", "fecha_vencimiento": hoyMas(60)}},
 			{"sucursal_id": s1, "cantidad": "5", "costo_unitario": "60", "lote": map[string]any{"codigo": "E2E-NUEVO", "fecha_vencimiento": hoyMas(300)}},
 		}}}})
-	bolsa := productoParaVender(t, ka, map[string]any{"nombre": "Bolsa plástica E2E", "aplica_icbper": true,
+	bolsa := productoParaVender(t, ka, map[string]any{"nombre": "Bolsa plástica E2E",
 		"variantes": []map[string]any{{"codigo": "BOLSA-E2E", "precio_venta": "0.10",
 			"inventario_inicial": []map[string]any{{"sucursal_id": s1, "cantidad": "50", "costo_unitario": "0.02"}}}}})
-	agua := productoParaVender(t, ka, map[string]any{"nombre": "Agua E2E 625 ml", "afectacion_igv": "20",
+	agua := productoParaVender(t, ka, map[string]any{"nombre": "Agua E2E 625 ml",
 		"variantes": []map[string]any{{"codigo": "AGUA-E2E", "precio_venta": "2.00",
 			"inventario_inicial": []map[string]any{{"sucursal_id": s1, "cantidad": "20", "costo_unitario": "0.80"}}}}})
 
@@ -317,7 +317,7 @@ func TestVentasPOS(t *testing.T) {
 		return []map[string]any{{"variante_id": prot, "cantidad": cant, "precio_unitario": "100.00"}}
 	}
 	ticket := func(id string, ls []map[string]any, pagos []map[string]any, total string) map[string]any {
-		return map[string]any{"id": id, "tipo_comprobante": "TICKET", "lineas": ls, "pagos": pagos, "total_esperado": total}
+		return map[string]any{"id": id, "lineas": ls, "pagos": pagos, "total_esperado": total}
 	}
 	pagoEfectivo := func(monto string) []map[string]any {
 		return []map[string]any{{"metodo_pago_id": efectivo, "monto": monto}}
@@ -332,25 +332,25 @@ func TestVentasPOS(t *testing.T) {
 	esperar(t, kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": tu, "caja_id": cajero.Dispositivo.CajaId, "monto_inicial": "50.00"}),
 		http.StatusCreated)
 
-	// Venta 1: gravado + bolsas con ICBPER + exonerado, pago en efectivo con vuelto
+	// Venta 1: múltiples líneas y pago en efectivo con vuelto
 	v1 := nuevoID()
 	cuerpo := ticket(v1, []map[string]any{
 		{"variante_id": prot, "cantidad": "2", "precio_unitario": "100.00"},
 		{"variante_id": bolsa, "cantidad": "2", "precio_unitario": "0.10"},
 		{"variante_id": agua, "cantidad": "1", "precio_unitario": "2.00"},
-	}, []map[string]any{{"metodo_pago_id": efectivo, "monto": "203.20", "monto_recibido": "210.00"}}, "203.00")
+	}, []map[string]any{{"metodo_pago_id": efectivo, "monto": "202.20", "monto_recibido": "210.00"}}, "203.00")
 	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", cuerpo), http.StatusUnprocessableEntity, "TOTAL_NO_CUADRA")
-	cuerpo["total_esperado"] = "203.20"
+	cuerpo["total_esperado"] = "202.20"
 	r := kc.llamar(t, http.MethodPost, "/ventas", cuerpo)
 	esperar(t, r, http.StatusCreated)
 	venta := ventaDe(t, r)
 	if venta.NumeroCompleto != "T001-000001" || venta.Estado != "COMPLETADA" || venta.EstadoPago != "PAGADO" ||
-		venta.OpGravadas != "169.66" || venta.Igv != "30.54" || venta.OpExoneradas != "2.00" || venta.Icbper != "1.00" ||
-		venta.Total != "203.20" || venta.Vuelto != "6.80" || venta.SaldoPendiente != "0.00" || len(venta.Lineas) != 3 ||
+		venta.Subtotal != "202.20" || venta.Total != "202.20" || venta.Vuelto != "7.80" ||
+		venta.SaldoPendiente != "0.00" || len(venta.Lineas) != 3 ||
 		venta.TurnoCajaId == nil || venta.TurnoCajaId.String() != tu || venta.Usuario.Nombre != "Cajero Sucursal 1" {
 		t.Errorf("venta 1: %+v", venta)
 	}
-	if l := venta.Lineas[1]; dineroDe(l.Icbper) != "1.00" || l.Total != "1.20" || l.ValorVenta != "0.17" {
+	if l := venta.Lineas[1]; l.Total != "0.20" {
 		t.Errorf("línea de bolsas: %+v", l)
 	}
 	if saldoLote(t, s1, "E2E-VIEJO") != "3.000" || saldoLote(t, s1, "E2E-NUEVO") != "5.000" {
@@ -373,34 +373,29 @@ func TestVentasPOS(t *testing.T) {
 		[]map[string]any{{"descripcion": "Asesoría", "cantidad": "1", "precio_unitario": "20.00"}}, pagoEfectivo("20.00"), "20.00")),
 		http.StatusForbidden, "SIN_PERMISO")
 
-	// Admin (sin dispositivo: usa la caja única de la sucursal): boleta con descuento y producto libre
-	r = ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "BOLETA",
+	// Admin (sin dispositivo: usa la caja única de la sucursal): ticket con descuento y producto libre
+	r = ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(),
 		"lineas": []map[string]any{
 			{"variante_id": prot, "cantidad": "1", "precio_unitario": "100.00", "descuento": "10.00"},
-			{"descripcion": "Asesoría nutricional", "cantidad": "1", "precio_unitario": "20.00", "unidad_medida": "ZZ"},
+			{"descripcion": "Asesoría nutricional", "cantidad": "1", "precio_unitario": "20.00", "unidad_medida": "SRV"},
 		}, "descuento_global": "5.00", "pagos": pagoEfectivo("105.00"), "total_esperado": "105.00",
 		"vendedor_id": cajero.Perfil.Usuario.Id})
 	esperar(t, r, http.StatusCreated)
-	boleta := ventaDe(t, r)
-	if boleta.Vendedor == nil || boleta.Vendedor.Nombre != "Cajero Sucursal 1" {
-		t.Errorf("vendedor de la boleta: %+v", boleta.Vendedor)
+	ticketDesc := ventaDe(t, r)
+	if ticketDesc.Vendedor == nil || ticketDesc.Vendedor.Nombre != "Cajero Sucursal 1" {
+		t.Errorf("vendedor del ticket: %+v", ticketDesc.Vendedor)
 	}
-	esperarError(t, ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "TICKET",
+	esperarError(t, ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(),
 		"lineas": lineas("1"), "pagos": pagoEfectivo("100.00"), "total_esperado": "100.00", "vendedor_id": nuevoID()}),
 		http.StatusBadRequest, "VALIDACION")
-	if boleta.NumeroCompleto != "B001-000001" || boleta.DescuentoItems != "10.00" || boleta.DescuentoGlobal != "5.00" ||
-		boleta.OpGravadas != "88.98" || boleta.Igv != "16.02" || boleta.Lineas[1].VarianteId != nil || boleta.Lineas[1].UnidadMedida != "ZZ" {
-		t.Errorf("boleta con descuentos y producto libre: %+v", boleta)
+	if ticketDesc.NumeroCompleto != "T001-000002" || ticketDesc.DescuentoItems != "10.00" || ticketDesc.DescuentoGlobal != "5.00" ||
+		ticketDesc.Subtotal != "110.00" || ticketDesc.Total != "105.00" || ticketDesc.Lineas[1].VarianteId != nil || ticketDesc.Lineas[1].UnidadMedida != "SRV" {
+		t.Errorf("ticket con descuentos y producto libre: %+v", ticketDesc)
 	}
 
-	// Reglas SUNAT y de stock (la transacción se revierte entera: no consume correlativo)
-	esperarError(t, ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "BOLETA",
+	// Validaciones de totales, stock y pagos (la transacción se revierte entera: no consume correlativo)
+	esperarError(t, ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(),
 		"lineas": lineas("7"), "pagos": pagoEfectivo("700.01"), "total_esperado": "700.01"}), http.StatusUnprocessableEntity, "TOTAL_NO_CUADRA")
-	esperarError(t, ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "BOLETA",
-		"lineas": []map[string]any{{"variante_id": prot, "cantidad": "7", "precio_unitario": "100.01"}},
-		"pagos":  pagoEfectivo("700.07"), "total_esperado": "700.07"}), http.StatusUnprocessableEntity, "CF004")
-	esperarError(t, ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "FACTURA",
-		"lineas": lineas("1"), "pagos": pagoEfectivo("100.00"), "total_esperado": "100.00"}), http.StatusUnprocessableEntity, "CF004")
 	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", ticket(nuevoID(), lineas("50"), pagoEfectivo("5000.00"), "5000.00")),
 		http.StatusConflict, "CF002")
 	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", ticket(nuevoID(), lineas("1"),
@@ -408,16 +403,16 @@ func TestVentasPOS(t *testing.T) {
 	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", ticket(nuevoID(), lineas("1"), pagoEfectivo("100.01"), "100.00")),
 		http.StatusUnprocessableEntity, "CF004")
 
-	// Factura con cliente nuevo (se guarda en el CRM) y pago mixto efectivo + Yape
-	r = ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "FACTURA",
+	// Ticket con cliente nuevo (se guarda en el CRM) y pago mixto efectivo + Yape
+	r = ka.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(),
 		"cliente": map[string]any{"tipo_documento": "6", "numero_documento": "20100070970", "nombre": "Gimnasio Andino S.A.C.",
 			"direccion": "Jr. Asamblea 123, Huamanga"},
 		"lineas": lineas("1"), "total_esperado": "100.00",
 		"pagos": []map[string]any{{"metodo_pago_id": efectivo, "monto": "40.00"}, {"metodo_pago_id": yape, "monto": "60.00", "referencia": "OP-123456"}}})
 	esperar(t, r, http.StatusCreated)
-	factura := ventaDe(t, r)
-	if factura.NumeroCompleto != "F001-000001" || factura.Cliente == nil || factura.Cliente.Id == nil || len(factura.Pagos) != 2 {
-		t.Errorf("factura con cliente guardado y pago mixto: %+v", factura)
+	ticketMixto := ventaDe(t, r)
+	if ticketMixto.NumeroCompleto != "T001-000003" || ticketMixto.Cliente == nil || ticketMixto.Cliente.Id == nil || len(ticketMixto.Pagos) != 2 {
+		t.Errorf("ticket con cliente guardado y pago mixto: %+v", ticketMixto)
 	}
 
 	// Crédito con cliente registrado y abonos
@@ -460,7 +455,7 @@ func TestVentasPOS(t *testing.T) {
 	if err := bd.QueryRow(context.Background(), `SELECT id::text FROM series WHERE sucursal_id = $1 AND serie = 'T001'`, s1).Scan(&serieT); err != nil {
 		t.Fatal(err)
 	}
-	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "tipo_comprobante": "TICKET", "es_offline": true,
+	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", map[string]any{"id": nuevoID(), "es_offline": true,
 		"lineas": lineas("1"), "pagos": pagoEfectivo("100.00"), "total_esperado": "100.00"}), http.StatusBadRequest, "VALIDACION")
 	hace := time.Now().Add(-15 * time.Minute).UTC().Truncate(time.Second)
 	// Cerca de la medianoche la venta offline cae en el día de negocio anterior (fecha_negocio sale de fecha_emision)
@@ -468,7 +463,7 @@ func TestVentasPOS(t *testing.T) {
 	if hace.In(time.FixedZone("Lima", -5*3600)).Format(time.DateOnly) == hoy() {
 		offlineHoy = 1
 	}
-	offline := map[string]any{"id": nuevoID(), "tipo_comprobante": "TICKET", "es_offline": true, "serie_id": serieT, "numero": 50,
+	offline := map[string]any{"id": nuevoID(), "es_offline": true, "serie_id": serieT, "numero": 50,
 		"fecha_emision": hace.Format(time.RFC3339), "turno_caja_id": tu, "lineas": lineas("1"), "pagos": pagoEfectivo("100.00"),
 		"total_esperado": "100.00"}
 	r = kc.llamar(t, http.MethodPost, "/ventas", offline)
@@ -486,9 +481,9 @@ func TestVentasPOS(t *testing.T) {
 
 	// Historial: filtros, búsqueda y paginación
 	var pag openapi.PaginaVentas
-	kc.llamar(t, http.MethodGet, "/ventas?tipo_comprobante=BOLETA", nil).json(t, &pag)
-	if len(pag.Data) != 1 || pag.Data[0].NumeroCompleto != "B001-000001" {
-		t.Errorf("filtro por tipo: %+v", pag.Data)
+	kc.llamar(t, http.MethodGet, "/ventas?q=T001-000002", nil).json(t, &pag)
+	if len(pag.Data) != 1 || pag.Data[0].NumeroCompleto != "T001-000002" {
+		t.Errorf("filtro por número: %+v", pag.Data)
 	}
 	var porNumero openapi.PaginaVentas
 	kc.llamar(t, http.MethodGet, "/ventas?q=t001-000001", nil).json(t, &porNumero)
@@ -543,7 +538,7 @@ func TestVentasPOS(t *testing.T) {
 	esperar(t, r, http.StatusOK)
 	anulada := ventaDe(t, r)
 	if anulada.Estado != "ANULADA" || anulada.AnuladaEn == nil || len(anulada.Devoluciones) != 1 || anulada.Devoluciones[0].Tipo != "ANULACION" ||
-		anulada.Devoluciones[0].MontoReembolsado != "203.20" {
+		anulada.Devoluciones[0].MontoReembolsado != "202.20" {
 		t.Errorf("venta anulada: %+v", anulada)
 	}
 	if saldoLote(t, s1, "E2E-VIEJO") == "3.000" {
@@ -555,7 +550,7 @@ func TestVentasPOS(t *testing.T) {
 	r = kc.llamar(t, http.MethodPost, "/ventas", ticket(nuevoID(), lineas("3"), pagoEfectivo("300.00"), "300.00"))
 	esperar(t, r, http.StatusCreated)
 	v3 := ventaDe(t, r)
-	dev := map[string]any{"id": nuevoID(), "tipo": "DEVOLUCION_PARCIAL", "motivo_codigo": "07", "motivo": "Producto dañado",
+	dev := map[string]any{"id": nuevoID(), "tipo": "DEVOLUCION_PARCIAL", "motivo": "Producto dañado",
 		"lineas":    []map[string]any{{"venta_detalle_id": v3.Lineas[0].Id, "cantidad": "1"}},
 		"reembolso": map[string]any{"metodo_pago_id": efectivo, "monto": "100.00"}}
 	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas/"+v3.Id.String()+"/devoluciones", dev), http.StatusForbidden, "SIN_PERMISO")
@@ -578,7 +573,7 @@ func TestVentasPOS(t *testing.T) {
 		t.Errorf("venta con devolución: %+v", x)
 	}
 
-	// KPIs del historial: completadas = boleta 105 + factura 100 + crédito 100 + offline 100 + T001-000051 100 + 3 unidades 300
+	// KPIs del historial: completadas = ticket desc 105 + mixto 100 + crédito 100 + offline 100 + T001-000051 100 + 3 unidades 300
 	r = ka.llamar(t, http.MethodGet, "/ventas/resumen", nil)
 	esperar(t, r, http.StatusOK)
 	var kpis openapi.VentasResumen
@@ -601,7 +596,7 @@ func TestVentasPOS(t *testing.T) {
 	r = ka.llamar(t, http.MethodGet, "/turnos/"+tu+"/resumen", nil)
 	var res openapi.TurnoResumen
 	r.json(t, &res)
-	// 50 inicial + efectivo (203.20 + 105 + 40 + 40 + 60 + 100 + 100 + 300) − reembolsos (203.20 + 100) = 695.00
+	// 50 inicial + efectivo (202.20 + 105 + 40 + 40 + 60 + 100 + 100 + 300) − reembolsos (202.20 + 100) = 695.00
 	if res.EsperadoEfectivo != "695.00" {
 		t.Errorf("esperado en efectivo del turno: %+v", res)
 	}

@@ -14,20 +14,15 @@ import (
 // ---------------------------------------------------------------- Modelos de lectura
 
 type Configuracion struct {
-	ModoOperacion          string
-	RequiereCajaAbierta    bool
-	PermitirStockNegativo  bool
-	TipoComprobanteDefecto string
-	UsarNombreCorto        bool
-	UsarVariantes          bool
-	FacturadorHabilitado   bool
-	IGVPorcentaje          shared.Decimal
-	ICBPERMonto            shared.Decimal
-	MontoBoletaIdentificar shared.Decimal
-	DiasAlertaVencimiento  int
-	TicketNotaPie          string
-	TicketMostrarTerminos  bool
-	TicketTerminos         string
+	ModoOperacion         string
+	RequiereCajaAbierta   bool
+	PermitirStockNegativo bool
+	UsarNombreCorto       bool
+	UsarVariantes         bool
+	DiasAlertaVencimiento int
+	TicketNotaPie         string
+	TicketMostrarTerminos bool
+	TicketTerminos        string
 }
 
 type CuentaCobro struct {
@@ -84,7 +79,6 @@ type MetodoPago struct {
 
 type Serie struct {
 	ID                shared.ID
-	TipoComprobante   string
 	Serie             string
 	CorrelativoActual int
 	CajaID            *shared.ID

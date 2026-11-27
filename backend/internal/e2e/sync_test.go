@@ -212,14 +212,14 @@ func TestSyncPush(t *testing.T) {
 	cliente := op(3, "cliente.guardar", map[string]any{"id": cli, "tipo_documento": "1", "numero_documento": "70999888",
 		"nombre_razon_social": "Cliente Offline"})
 	hace := time.Now().Add(-5 * time.Minute).UTC().Truncate(time.Second)
-	vender := op(4, "venta.crear", map[string]any{"id": venta, "tipo_comprobante": "TICKET", "es_offline": true, "serie_id": serieT,
+	vender := op(4, "venta.crear", map[string]any{"id": venta, "es_offline": true, "serie_id": serieT,
 		"numero": 7, "fecha_emision": hace.Format(time.RFC3339), "turno_caja_id": turno,
 		"lineas": []map[string]any{{"variante_id": creatina, "cantidad": "2", "precio_unitario": "80.00"}},
 		"pagos":  []map[string]any{{"metodo_pago_id": efectivo, "monto": "160.00"}}, "total_esperado": "160.00"},
 		abrirT["id"].(string), cliente["id"].(string))
 	egreso := op(5, "movimiento_caja.crear", map[string]any{"id": nuevoID(), "tipo": "EGRESO", "concepto_id": gasto, "monto": "10.00",
 		"turno_caja_id": turno}, abrirT["id"].(string))
-	descuadre := op(6, "venta.crear", map[string]any{"id": malo, "tipo_comprobante": "TICKET", "turno_caja_id": turno,
+	descuadre := op(6, "venta.crear", map[string]any{"id": malo, "turno_caja_id": turno,
 		"lineas": []map[string]any{{"variante_id": creatina, "cantidad": "1", "precio_unitario": "80.00"}},
 		"pagos":  []map[string]any{{"metodo_pago_id": efectivo, "monto": "75.00"}}, "total_esperado": "75.00"})
 	anular := op(7, "venta.anular", map[string]any{"venta_id": malo, "motivo": "Error de cobro"}, descuadre["id"].(string))

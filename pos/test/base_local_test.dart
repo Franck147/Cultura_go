@@ -12,9 +12,9 @@ Map<String, dynamic> fila(String id, int v, Map<String, dynamic> datos) => {'id'
 /// Lo que devolvería GET /sync/pull para un catálogo mínimo.
 Map<String, dynamic> cambios() => {
       'productos': [
-        fila('p1', 1, {'nombre': 'Proteína Whey', 'aplica_icbper': false, 'activo': true, 'deleted_at': null}),
-        fila('p2', 2, {'nombre': 'Bolsa', 'aplica_icbper': true, 'activo': true, 'deleted_at': null}),
-        fila('p3', 3, {'nombre': 'Descontinuado', 'aplica_icbper': false, 'activo': false, 'deleted_at': null}),
+        fila('p1', 1, {'nombre': 'Proteína Whey', 'activo': true, 'deleted_at': null}),
+        fila('p2', 2, {'nombre': 'Bolsa', 'activo': true, 'deleted_at': null}),
+        fila('p3', 3, {'nombre': 'Descontinuado', 'activo': false, 'deleted_at': null}),
       ],
       'producto_variantes': [
         fila('v1', 4, {'producto_id': 'p1', 'nombre': 'Pote 5 lb', 'codigo': 'WHEY-5', 'precio_venta': 280.00, 'sku_id': 'sku1',
@@ -33,7 +33,7 @@ Map<String, dynamic> cambios() => {
       'stock': [fila('st1', 10, {'sucursal_id': s1, 'sku_id': 'sku1', 'cantidad': 740.000})],
       'codigos_barra': [fila('cb1', 11, {'variante_id': 'v1', 'codigo': '7750000000011'})],
       'series': [
-        fila('se1', 12, {'caja_id': caja, 'tipo_comprobante': 'TICKET', 'serie': 'T001', 'correlativo_actual': 41, 'activo': true}),
+        fila('se1', 12, {'caja_id': caja, 'serie': 'T001', 'correlativo_actual': 41, 'activo': true}),
       ],
       'metodos_pago': [
         fila('m1', 13, {'codigo': 'EFECTIVO', 'nombre': 'Efectivo', 'tipo': 'EFECTIVO', 'requiere_referencia': false,
@@ -100,7 +100,7 @@ void main() {
   });
 
   test('numeración offline continúa el correlativo y lo usado en el equipo', () async {
-    final serie = (await db.serie(caja, 'TICKET'))!;
+    final serie = (await db.serie(caja))!;
     expect(serie.serie, 'T001');
     expect(await db.siguienteNumero(serie), 42);
     expect(await db.siguienteNumero(serie), 43);
@@ -126,11 +126,11 @@ void main() {
     expect(await db.porCodigo('7750000000011'), isNull);
   });
 
-  test('total del carrito igual que el backend (ICBPER por bolsa)', () async {
+  test('total del carrito igual que el backend', () async {
     final pote = (await db.porCodigo('WHEY-5'))!;
     final bolsa = (await db.porCodigo('BOLSA'))!;
     final lineas = [LineaCarrito(pote, 2), LineaCarrito(bolsa, 2)];
-    expect(totalDe(lineas), 54000 + 20 + 100);
-    expect(Dinero.api(totalDe(lineas)), '541.20');
+    expect(totalDe(lineas), 54000 + 20);
+    expect(Dinero.api(totalDe(lineas)), '540.20');
   });
 }

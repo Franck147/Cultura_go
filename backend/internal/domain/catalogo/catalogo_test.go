@@ -33,7 +33,7 @@ func TestNormalizarProducto(t *testing.T) {
 	if err := p.Normalizar(); err != nil {
 		t.Fatal(err)
 	}
-	if p.Tipo != TipoBien || p.UnidadMedida != "NIU" || p.AfectacionIGV != "10" || !p.TieneVariantes {
+	if p.Tipo != TipoBien || p.UnidadMedida != "UND" || !p.TieneVariantes {
 		t.Errorf("valores por defecto: %+v", p)
 	}
 	if !p.Variantes[0].EsPrincipal || !p.Variantes[0].FactorSku.Equal(d("1")) {
@@ -67,14 +67,10 @@ func TestNormalizarProducto(t *testing.T) {
 }
 
 func TestMargen(t *testing.T) {
-	// 118 con IGV = 100 de valor; costo 70 -> 30 %
-	if m := Margen(d("118"), d("70"), d("18"), true); m == nil || !m.Equal(d("30")) {
-		t.Errorf("margen gravado: %v", m)
+	if m := Margen(d("100"), d("70")); m == nil || !m.Equal(d("30")) {
+		t.Errorf("margen: %v", m)
 	}
-	if m := Margen(d("100"), d("70"), d("18"), false); m == nil || !m.Equal(d("30")) {
-		t.Errorf("margen exonerado: %v", m)
-	}
-	if Margen(d("0"), d("1"), d("18"), true) != nil {
+	if Margen(d("0"), d("1")) != nil {
 		t.Error("sin precio no hay margen")
 	}
 }

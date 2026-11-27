@@ -31,6 +31,3 @@ abstract final class Dinero {
     return negativo ? -c : c;
   }
 }
-
-/// ICBPER por bolsa plástica (S/ 0.50 desde 2023), igual que el backend.
-const icbperPorUnidad = 50;

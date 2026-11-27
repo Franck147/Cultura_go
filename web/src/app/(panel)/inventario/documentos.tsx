@@ -215,8 +215,7 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
   const [fecha, setFecha] = useState(hoyLima());
   const [lineas, setLineas] = useState<LineaCompra[]>([]);
 
-  const subtotal = lineas.reduce((s, l) => s + Math.round(Number(l.cantidad || 0) * Number(l.costo || 0) * 100) / 100, 0);
-  const igv = tipoDoc === "FACTURA" ? Math.round(subtotal * 18) / 100 : 0;
+  const total = lineas.reduce((s, l) => s + Math.round(Number(l.cantidad || 0) * Number(l.costo || 0) * 100) / 100, 0);
 
   const accion = useAccion(() => ok(api.POST("/compras", {
     params: { header: cabecera },
@@ -231,7 +230,7 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
   })), { invalidar: INVALIDAR, exito: (c) => `Compra registrada por ${soles(c.total)}`, alTerminar: onCerrar });
 
   return (
-    <Modal titulo="Registrar compra" descripcion="Ingresa la mercadería al stock con su costo (sin IGV) y lote" onCerrar={onCerrar} ancho="max-w-4xl">
+    <Modal titulo="Registrar compra" descripcion="Ingresa la mercadería al stock con su costo y lote" onCerrar={onCerrar} ancho="max-w-4xl">
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Registrar compra">
         <div className="grid gap-4 sm:grid-cols-4">
           <Campo etiqueta="Proveedor" className="sm:col-span-2">
@@ -255,7 +254,7 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
           <div className="overflow-x-auto rounded-lg border border-borde">
             <table className="w-full text-sm">
               <thead className="bg-fondo text-left text-xs text-tenue"><tr>
-                <th className="px-3 py-2 font-medium">Producto</th><th className="px-3 py-2 font-medium">Cantidad</th><th className="px-3 py-2 font-medium">Costo unit. (sin IGV)</th>
+                <th className="px-3 py-2 font-medium">Producto</th><th className="px-3 py-2 font-medium">Cantidad</th><th className="px-3 py-2 font-medium">Costo unit.</th>
                 <th className="px-3 py-2 font-medium">Lote</th><th className="px-3 py-2 font-medium">Vence</th><th className="px-3 py-2 text-right font-medium">Subtotal</th><th />
               </tr></thead>
               <tbody>
@@ -278,9 +277,7 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
           </div>
         )}
         <div className="ml-auto w-full max-w-xs space-y-1 text-sm tabular-nums">
-          <div className="flex justify-between"><span className="text-tenue">Subtotal</span><span>{soles(subtotal)}</span></div>
-          <div className="flex justify-between"><span className="text-tenue">IGV {tipoDoc === "FACTURA" ? "18 %" : "(no aplica)"}</span><span>{soles(igv)}</span></div>
-          <div className="flex justify-between border-t border-borde pt-1 font-semibold"><span>Total estimado</span><span>{soles(subtotal + igv)}</span></div>
+          <div className="flex justify-between border-t border-borde pt-1 font-semibold"><span>Total estimado</span><span>{soles(total)}</span></div>
         </div>
         <p className="text-xs text-tenue">Los productos con lotes exigen código de lote. El servidor recalcula los totales.</p>
       </FormularioAccion>

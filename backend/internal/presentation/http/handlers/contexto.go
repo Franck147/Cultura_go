@@ -21,7 +21,6 @@ func (h Contexto) Empresa(c *gin.Context) {
 		return
 	}
 	k := e.Configuracion
-	icbper := k.ICBPERMonto.StringFixed(2)
 	dias := k.DiasAlertaVencimiento
 	c.JSON(http.StatusOK, openapi.Empresa{
 		Id: e.ID, Ruc: opcional(e.RUC), RazonSocial: e.RazonSocial, NombreComercial: e.NombreComercial,
@@ -29,20 +28,15 @@ func (h Contexto) Empresa(c *gin.Context) {
 		Moneda: e.Moneda, SimboloMoneda: e.SimboloMoneda, Whatsapp: opcional(e.Whatsapp), Email: opcional(e.Email),
 		SitioWeb: opcional(e.SitioWeb), DireccionFiscal: opcional(e.DireccionFiscal), TotalSucursales: e.TotalSucursales,
 		Configuracion: openapi.Configuracion{
-			ModoOperacion:          openapi.ConfiguracionModoOperacion(k.ModoOperacion),
-			RequiereCajaAbierta:    k.RequiereCajaAbierta,
-			PermitirStockNegativo:  k.PermitirStockNegativo,
-			TipoComprobanteDefecto: openapi.TipoComprobante(k.TipoComprobanteDefecto),
-			UsarNombreCorto:        k.UsarNombreCorto,
-			UsarVariantes:          k.UsarVariantes,
-			FacturadorHabilitado:   k.FacturadorHabilitado,
-			IgvPorcentaje:          k.IGVPorcentaje.StringFixed(2),
-			IcbperMonto:            &icbper,
-			MontoBoletaIdentificar: k.MontoBoletaIdentificar.StringFixed(2),
-			DiasAlertaVencimiento:  &dias,
-			TicketNotaPie:          opcional(k.TicketNotaPie),
-			TicketMostrarTerminos:  &k.TicketMostrarTerminos,
-			TicketTerminos:         opcional(k.TicketTerminos),
+			ModoOperacion:         openapi.ConfiguracionModoOperacion(k.ModoOperacion),
+			RequiereCajaAbierta:   k.RequiereCajaAbierta,
+			PermitirStockNegativo: k.PermitirStockNegativo,
+			UsarNombreCorto:       k.UsarNombreCorto,
+			UsarVariantes:         k.UsarVariantes,
+			DiasAlertaVencimiento: &dias,
+			TicketNotaPie:         opcional(k.TicketNotaPie),
+			TicketMostrarTerminos: &k.TicketMostrarTerminos,
+			TicketTerminos:        opcional(k.TicketTerminos),
 		},
 		CuentasCobro: mapear(e.CuentasCobro, func(k contexto.CuentaCobro) openapi.CuentaCobro {
 			return openapi.CuentaCobro{
@@ -104,8 +98,7 @@ func (h Contexto) RegistrarDispositivo(c *gin.Context) {
 
 func aSerie(s contexto.Serie) openapi.Serie {
 	return openapi.Serie{
-		Id: s.ID, TipoComprobante: openapi.SerieTipoComprobante(s.TipoComprobante), Serie: s.Serie,
-		CorrelativoActual: s.CorrelativoActual, CajaId: s.CajaID, Activo: s.Activo,
+		Id: s.ID, Serie: s.Serie, CorrelativoActual: s.CorrelativoActual, CajaId: s.CajaID, Activo: s.Activo,
 	}
 }
 

@@ -18,8 +18,8 @@ func NuevoProductoRepo(p *pgxpool.Pool) *ProductoRepo { return &ProductoRepo{bas
 var _ catalogo.ProductoRepositorio = (*ProductoRepo)(nil)
 
 const consultaProducto = `SELECT p.id, p.empresa_id, p.tipo, p.nombre, coalesce(p.nombre_corto, ''), coalesce(p.descripcion, ''),
-	p.categoria_id, coalesce(c.nombre, ''), p.marca_id, coalesce(m.nombre, ''), p.unidad_medida, p.afectacion_igv,
-	p.aplica_icbper, p.tiene_variantes, p.activo, p.created_at, p.updated_at, f_normalizar(p.nombre)
+	p.categoria_id, coalesce(c.nombre, ''), p.marca_id, coalesce(m.nombre, ''), p.unidad_medida,
+	p.tiene_variantes, p.activo, p.created_at, p.updated_at, f_normalizar(p.nombre)
 	FROM productos p
 	LEFT JOIN categorias c ON c.id = p.categoria_id
 	LEFT JOIN marcas m ON m.id = p.marca_id`
@@ -33,7 +33,7 @@ func escanearProducto(f escaner) (filaProducto, error) {
 	var x filaProducto
 	p := &x.p
 	err := f.Scan(&p.ID, &p.EmpresaID, &p.Tipo, &p.Nombre, &p.NombreCorto, &p.Descripcion, &p.CategoriaID, &p.CategoriaNombre,
-		&p.MarcaID, &p.MarcaNombre, &p.UnidadMedida, &p.AfectacionIGV, &p.AplicaICBPER, &p.TieneVariantes, &p.Activo,
+		&p.MarcaID, &p.MarcaNombre, &p.UnidadMedida, &p.TieneVariantes, &p.Activo,
 		&p.CreatedAt, &p.UpdatedAt, &x.clave)
 	return x, err
 }
@@ -250,16 +250,15 @@ func (r *ProductoRepo) IDPorCodigo(ctx context.Context, empresaID shared.ID, cod
 func (r *ProductoRepo) Guardar(ctx context.Context, p catalogo.Producto, nuevo bool, eliminar []shared.ID) error {
 	db := Conexion(ctx, r.pool)
 	cab := `UPDATE productos SET categoria_id = $3, marca_id = $4, tipo = $5, nombre = $6, nombre_corto = $7,
-	               descripcion = $8, unidad_medida = $9, afectacion_igv = $10, aplica_icbper = $11,
-	               tiene_variantes = $12, activo = $13
+	               descripcion = $8, unidad_medida = $9, tiene_variantes = $10, activo = $11
 	         WHERE id = $1 AND empresa_id = $2`
 	if nuevo {
 		cab = `INSERT INTO productos (id, empresa_id, categoria_id, marca_id, tipo, nombre, nombre_corto, descripcion,
-		                             unidad_medida, afectacion_igv, aplica_icbper, tiene_variantes, activo)
-		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
+		                             unidad_medida, tiene_variantes, activo)
+		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 	}
 	if _, err := db.Exec(ctx, cab, p.ID, p.EmpresaID, p.CategoriaID, p.MarcaID, string(p.Tipo), p.Nombre,
-		nuloSiVacio(p.NombreCorto), nuloSiVacio(p.Descripcion), p.UnidadMedida, p.AfectacionIGV, p.AplicaICBPER,
+		nuloSiVacio(p.NombreCorto), nuloSiVacio(p.Descripcion), p.UnidadMedida,
 		p.TieneVariantes, p.Activo); err != nil {
 		return Traducir(err)
 	}

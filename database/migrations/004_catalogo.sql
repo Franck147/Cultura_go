@@ -67,7 +67,7 @@ CREATE UNIQUE INDEX ux_atributo_valores_valor ON atributo_valores (atributo_id, 
 CREATE TABLE proveedores (
     id               uuid PRIMARY KEY DEFAULT uuid_v7(),
     empresa_id       uuid NOT NULL REFERENCES empresas (id),
-    tipo_documento   varchar(1) NOT NULL DEFAULT '6' REFERENCES sunat_tipos_documento (codigo),
+    tipo_documento   varchar(1) NOT NULL DEFAULT '6' REFERENCES tipos_documento_identidad (codigo),
     numero_documento varchar(15),
     razon_social     text NOT NULL,
     nombre_comercial text,
@@ -101,7 +101,7 @@ CREATE TABLE skus (
     empresa_id     uuid NOT NULL REFERENCES empresas (id),
     codigo         varchar(40) NOT NULL CHECK (codigo ~ '^[A-Z0-9][A-Z0-9._-]*$'),
     nombre         text NOT NULL,
-    unidad_base    varchar(3) NOT NULL DEFAULT 'NIU' REFERENCES sunat_unidades_medida (codigo),
+    unidad_base    varchar(3) NOT NULL DEFAULT 'UND' REFERENCES unidades_medida (codigo),
     es_compartido  boolean NOT NULL DEFAULT false,
     controla_lotes boolean NOT NULL DEFAULT false,
     activo         boolean NOT NULL DEFAULT true,
@@ -144,9 +144,7 @@ CREATE TABLE productos (
     nombre           text NOT NULL,
     nombre_corto     varchar(40),
     descripcion      text,
-    unidad_medida    varchar(3) NOT NULL DEFAULT 'NIU' REFERENCES sunat_unidades_medida (codigo),
-    afectacion_igv   char(2) NOT NULL DEFAULT '10' REFERENCES sunat_afectaciones_igv (codigo),
-    aplica_icbper    boolean NOT NULL DEFAULT false,
+    unidad_medida    varchar(3) NOT NULL DEFAULT 'UND' REFERENCES unidades_medida (codigo),
     tiene_variantes  boolean NOT NULL DEFAULT false,
     activo           boolean NOT NULL DEFAULT true,
     version_sync     bigint NOT NULL DEFAULT nextval('seq_version_sync'),
@@ -183,7 +181,7 @@ CREATE UNIQUE INDEX ux_variantes_codigo ON producto_variantes (empresa_id, codig
 CREATE UNIQUE INDEX ux_variantes_principal ON producto_variantes (producto_id) WHERE es_principal AND deleted_at IS NULL;
 CREATE INDEX ix_variantes_producto ON producto_variantes (producto_id);
 CREATE INDEX ix_variantes_sku ON producto_variantes (sku_id) WHERE sku_id IS NOT NULL;
-COMMENT ON COLUMN producto_variantes.costo_referencial IS 'Último costo de compra sin IGV por unidad de la variante (formulario y margen). El costo contable es el promedio del Kardex.';
+COMMENT ON COLUMN producto_variantes.costo_referencial IS 'Último costo de compra por unidad de la variante (formulario y margen). El costo contable es el promedio del Kardex.';
 
 CREATE TABLE variante_valores (
     id                uuid PRIMARY KEY DEFAULT uuid_v7(),
@@ -338,7 +336,7 @@ $$;
 CREATE TABLE clientes (
     id                   uuid PRIMARY KEY DEFAULT uuid_v7(),
     empresa_id           uuid NOT NULL REFERENCES empresas (id),
-    tipo_documento       varchar(1) NOT NULL DEFAULT '1' REFERENCES sunat_tipos_documento (codigo),
+    tipo_documento       varchar(1) NOT NULL DEFAULT '1' REFERENCES tipos_documento_identidad (codigo),
     numero_documento     varchar(15),
     nombre_razon_social  text NOT NULL,
     nombre_comercial     text,
@@ -347,9 +345,7 @@ CREATE TABLE clientes (
     telefono             varchar(20),
     email                citext,
     fecha_nacimiento     date,
-    estado_contribuyente text,
-    condicion_domicilio  text,
-    fuente_datos         varchar(10) NOT NULL DEFAULT 'MANUAL' CHECK (fuente_datos IN ('MANUAL', 'RENIEC', 'SUNAT')),
+    fuente_datos         varchar(10) NOT NULL DEFAULT 'MANUAL' CHECK (fuente_datos IN ('MANUAL', 'RENIEC')),
     limite_credito       numeric(12, 2) NOT NULL DEFAULT 0 CHECK (limite_credito >= 0),
     sucursal_registro_id uuid REFERENCES sucursales (id),
     notas                text,

@@ -199,7 +199,7 @@ func TestProductosYEscaneo(t *testing.T) {
 	})
 	v := pv.Variantes[0]
 	if stockDe(t, v) != "10" || v.Stock.Estado != "OK" || *v.PrecioSucursal != "199.00" || v.CostoReferencial == nil ||
-		v.MargenPorcentaje == nil || *v.MargenPorcentaje != "28.84" || v.SkuId == nil || !v.EsPrincipal {
+		v.MargenPorcentaje == nil || *v.MargenPorcentaje != "39.7" || v.SkuId == nil || !v.EsPrincipal {
 		t.Errorf("variante creada: %+v (margen %v)", v, v.MargenPorcentaje)
 	}
 
@@ -501,9 +501,9 @@ func TestCompras(t *testing.T) {
 	esperar(t, r, http.StatusCreated)
 	var compra openapi.Compra
 	r.json(t, &compra)
-	if compra.Estado != "REGISTRADA" || compra.Subtotal != "550.00" || compra.Igv != "99.00" || compra.Total != "649.00" ||
+	if compra.Estado != "REGISTRADA" || compra.Subtotal != "550.00" || compra.Total != "550.00" ||
 		compra.Detalles[0].Descripcion != "BCAA 2:1:1 300 g" || *compra.Detalles[0].Lote != "BC-2712" {
-		t.Errorf("compra con IGV: %+v", compra)
+		t.Errorf("compra registrada: %+v", compra)
 	}
 	p := obtenerProducto(t, k, bcaa.Id.String())
 	if stockDe(t, p.Variantes[0]) != "5" || *p.Variantes[0].CostoReferencial != "110" {
@@ -517,8 +517,8 @@ func TestCompras(t *testing.T) {
 	esperar(t, r, http.StatusCreated)
 	var borrador openapi.Compra
 	r.json(t, &borrador)
-	if borrador.Estado != "BORRADOR" || borrador.Igv != "0.00" {
-		t.Errorf("boleta en borrador sin IGV: %+v", borrador)
+	if borrador.Estado != "BORRADOR" || borrador.Total != "100.00" {
+		t.Errorf("boleta en borrador: %+v", borrador)
 	}
 	esperarError(t, como(admin, s2).llamar(t, http.MethodPost, "/compras/"+borrador.Id.String()+"/registrar", nil),
 		http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")

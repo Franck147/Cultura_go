@@ -17,10 +17,8 @@ class LineaCarrito {
   final int cantidad;
 
   int get importe => item.precio * cantidad;
-  int get icbper => item.icbper ? icbperPorUnidad * cantidad : 0;
 
-  /// Igual que el backend: total = round2(cantidad × precio) + ICBPER (sin descuentos en el POS por ahora).
-  int get total => importe + icbper;
+  int get total => importe;
 }
 
 int totalDe(List<LineaCarrito> lineas) => lineas.fold(0, (s, l) => s + l.total);
@@ -90,7 +88,6 @@ class ServicioVentas {
     final id = const Uuid().v7();
     final datos = <String, dynamic>{
       'id': id,
-      'tipo_comprobante': 'TICKET',
       'turno_caja_id': ?turno?.id,
       'lineas': [
         for (final l in lineas)
@@ -116,7 +113,7 @@ class ServicioVentas {
       try {
         final r = await ref.read(apiProvider).post('/ventas', datos, espera: const Duration(seconds: 15));
         final numero = r['numero_completo'] as String;
-        final serie = await _db.serie(sesion.cajaId, 'TICKET');
+        final serie = await _db.serie(sesion.cajaId);
         if (serie != null && r['serie'] == serie.serie) await _db.registrarNumeroUsado(serie.id, r['numero'] as int);
         await _guardar(id, numero, total, turno, pagos, offline: false);
         await _db.descontarStock(datos);
@@ -127,7 +124,7 @@ class ServicioVentas {
       }
     }
 
-    final serie = await _db.serie(sesion.cajaId, 'TICKET');
+    final serie = await _db.serie(sesion.cajaId);
     if (serie == null) {
       throw const ErrorApi(status: 422, codigo: 'SIN_SERIE', mensaje: 'La caja no tiene serie de tickets: sincroniza con conexión');
     }

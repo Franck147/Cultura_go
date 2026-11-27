@@ -203,7 +203,6 @@ type DetalleCompra struct {
 	CostoUnitario       shared.Decimal
 	Descuento           shared.Decimal
 	Subtotal            shared.Decimal
-	IGV                 shared.Decimal
 	Total               shared.Decimal
 	CodigoLote          string
 	FechaVencimiento    *time.Time
@@ -226,7 +225,6 @@ type Compra struct {
 	TipoCambio       shared.Decimal
 	CondicionPago    string
 	Subtotal         shared.Decimal
-	IGV              shared.Decimal
 	OtrosCargos      shared.Decimal
 	Total            shared.Decimal
 	MontoPagado      shared.Decimal
@@ -240,17 +238,11 @@ type Compra struct {
 	Detalles         []DetalleCompra
 }
 
-// Calcular fija subtotal, IGV y total por línea y de cabecera. Los costos son
-// sin IGV; solo la factura discrimina IGV (crédito fiscal).
-func (c *Compra) Calcular(igvPorcentaje shared.Decimal) error {
+func (c *Compra) Calcular() error {
 	if len(c.Detalles) == 0 {
 		return shared.Validacion("La compra no tiene líneas", shared.ErrorCampo{Campo: "detalles", Mensaje: "vacío"})
 	}
-	tasa := decimal.Zero
-	if c.TipoDocumento == "FACTURA" {
-		tasa = igvPorcentaje.Div(decimal.NewFromInt(100))
-	}
-	c.Subtotal, c.IGV = decimal.Zero, decimal.Zero
+	c.Subtotal = decimal.Zero
 	for i := range c.Detalles {
 		d := &c.Detalles[i]
 		d.Item = i + 1
@@ -262,10 +254,8 @@ func (c *Compra) Calcular(igvPorcentaje shared.Decimal) error {
 			return shared.Validacion("Descuento mayor que la línea", shared.ErrorCampo{Campo: "detalles.descuento", Mensaje: "excede el importe"})
 		}
 		d.Subtotal = shared.RedondearMoneda(bruto.Sub(d.Descuento))
-		d.IGV = shared.RedondearMoneda(d.Subtotal.Mul(tasa))
-		d.Total = d.Subtotal.Add(d.IGV)
+		d.Total = d.Subtotal
 		c.Subtotal = c.Subtotal.Add(d.Subtotal)
-		c.IGV = c.IGV.Add(d.IGV)
 	}
 	if c.OtrosCargos.IsNegative() {
 		return shared.Validacion("Otros cargos negativos", shared.ErrorCampo{Campo: "otros_cargos", Mensaje: "≥ 0"})
@@ -273,7 +263,7 @@ func (c *Compra) Calcular(igvPorcentaje shared.Decimal) error {
 	if c.TipoCambio.IsZero() {
 		c.TipoCambio = decimal.NewFromInt(1)
 	}
-	c.Total = c.Subtotal.Add(c.IGV).Add(c.OtrosCargos)
+	c.Total = c.Subtotal.Add(c.OtrosCargos)
 	return nil
 }
 

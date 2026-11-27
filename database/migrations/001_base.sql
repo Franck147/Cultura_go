@@ -42,7 +42,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$
 $$;
 
 -- -----------------------------------------------------------------------------
--- Validación de documentos de identidad (catálogo 06 SUNAT).
+-- Validación de documentos de identidad.
 -- RUC: prefijo válido + dígito verificador módulo 11.
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION fn_ruc_valido(p_ruc text) RETURNS boolean

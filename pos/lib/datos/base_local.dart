@@ -56,8 +56,7 @@ class Catalogo extends Table {
   TextColumn get nombre => text()();
   TextColumn get codigo => text().nullable()();
   TextColumn get codigos => text().withDefault(const Constant(' '))();
-  IntColumn get precio => integer()(); // céntimos, con IGV
-  BoolColumn get icbper => boolean()();
+  IntColumn get precio => integer()();
   TextColumn get skuId => text().nullable()();
   RealColumn get factor => real().withDefault(const Constant(1))();
   RealColumn get stockSku => real().nullable()();
@@ -119,14 +118,34 @@ class BaseLocal extends _$BaseLocal {
             ));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
-  MigrationStrategy get migration => MigrationStrategy(onCreate: (m) async {
-        await m.createAll();
-        await customStatement('CREATE INDEX ix_filas_tabla ON filas (tabla)');
-        await customStatement('CREATE INDEX ix_cola_estado ON cola (estado, secuencia)');
-      });
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async {
+          await m.createAll();
+          await customStatement('CREATE INDEX ix_filas_tabla ON filas (tabla)');
+          await customStatement('CREATE INDEX ix_cola_estado ON cola (estado, secuencia)');
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            final pend = await customSelect(
+              "SELECT count(*) AS c FROM cola WHERE estado IN ('PENDIENTE', 'OMITIDA')",
+            ).getSingle();
+            if (pend.read<int>('c') > 0) {
+              await customStatement('DROP TABLE IF EXISTS catalogo');
+              await m.createTable(catalogo);
+              return;
+            }
+            for (final t in allTables) {
+              await m.deleteTable(t.actualTableName);
+            }
+            await m.createAll();
+            await customStatement('CREATE INDEX ix_filas_tabla ON filas (tabla)');
+            await customStatement('CREATE INDEX ix_cola_estado ON cola (estado, secuencia)');
+          }
+        },
+      );
 
   // ------------------------------------------------------------ Ajustes
 
@@ -215,13 +234,13 @@ class BaseLocal extends _$BaseLocal {
     ];
   }
 
-  Future<SerieLocal?> serie(String cajaId, String tipo) async {
+  Future<SerieLocal?> serie(String cajaId) async {
     final r = await customSelect(
       '''SELECT id, json_extract(datos, '\$.serie') AS serie, json_extract(datos, '\$.correlativo_actual') AS correlativo
            FROM filas WHERE tabla = 'series' AND json_extract(datos, '\$.caja_id') = ?
-            AND json_extract(datos, '\$.tipo_comprobante') = ? AND json_extract(datos, '\$.activo') = 1
+            AND json_extract(datos, '\$.activo') = 1
           LIMIT 1''',
-      variables: [Variable.withString(cajaId), Variable.withString(tipo)],
+      variables: [Variable.withString(cajaId)],
     ).getSingleOrNull();
     return r == null ? null : SerieLocal(r.read<String>('id'), r.read<String>('serie'), r.read<int>('correlativo'));
   }
@@ -252,7 +271,6 @@ class BaseLocal extends _$BaseLocal {
                 json_extract(v.datos, '\$.nombre') AS variante,
                 json_extract(v.datos, '\$.codigo') AS codigo,
                 coalesce(json_extract(ps.datos, '\$.precio_venta'), json_extract(v.datos, '\$.precio_venta')) AS precio,
-                json_extract(p.datos, '\$.aplica_icbper') AS icbper,
                 json_extract(v.datos, '\$.sku_id') AS sku_id,
                 json_extract(v.datos, '\$.factor_sku') AS factor,
                 json_extract(s.datos, '\$.cantidad') AS stock,
@@ -291,7 +309,6 @@ class BaseLocal extends _$BaseLocal {
               codigo: Value(codigo),
               codigos: Value(' $codigos '),
               precio: (r.read<double>('precio') * 100).round(),
-              icbper: r.read<int>('icbper') == 1,
               skuId: Value(r.readNullable<String>('sku_id')),
               factor: Value(r.readNullable<double>('factor') ?? 1),
               stockSku: Value(r.readNullable<double>('stock') ?? (r.readNullable<String>('sku_id') == null ? null : 0)),

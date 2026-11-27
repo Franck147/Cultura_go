@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 015 · Motivo al anular movimientos de caja (Fase 3 · Caja)
+-- Cultura Fit · 014 · Motivo al anular movimientos de caja (Fase 3 · Caja)
 --
 -- POST /movimientos-caja/{id}/anular exige un motivo. El trigger de 009 solo
 -- permitía cambiar estado/anulado_*: se amplía para aceptar el motivo, que

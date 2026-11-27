@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 006 · Ventas (POS y Facturador), pagos mixtos y devoluciones
+-- Cultura Fit · 006 · Ventas (POS), pagos mixtos y devoluciones
 --
 -- Ciclo de vida: BORRADOR -> COMPLETADA -> (ANULADA)
 --   1. INSERT ventas (estado BORRADOR) + venta_detalles + venta_pagos
@@ -19,28 +19,20 @@ CREATE TABLE ventas (
     usuario_id               uuid NOT NULL REFERENCES usuarios (id),
     vendedor_id              uuid REFERENCES usuarios (id),
     cliente_id               uuid REFERENCES clientes (id),
-    cliente_tipo_documento   varchar(1) REFERENCES sunat_tipos_documento (codigo),
+    cliente_tipo_documento   varchar(1) REFERENCES tipos_documento_identidad (codigo),
     cliente_numero_documento varchar(15),
     cliente_nombre           text,
-    tipo_comprobante         varchar(10) NOT NULL CHECK (tipo_comprobante IN ('TICKET', 'BOLETA', 'FACTURA')),
     serie_id                 uuid REFERENCES series (id),
     serie                    varchar(4),
     numero                   integer CHECK (numero > 0),
-    origen                   varchar(12) NOT NULL DEFAULT 'POS' CHECK (origen IN ('POS', 'FACTURADOR', 'WEB', 'API')),
-    afecta_inventario        boolean NOT NULL DEFAULT true,
-    afecta_caja              boolean NOT NULL DEFAULT true,
+    origen                   varchar(12) NOT NULL DEFAULT 'POS' CHECK (origen IN ('POS', 'WEB', 'API')),
     es_offline               boolean NOT NULL DEFAULT false,
     fecha_emision            timestamptz NOT NULL DEFAULT now(),
     fecha_negocio            date NOT NULL DEFAULT (now() AT TIME ZONE 'America/Lima')::date,
     moneda                   char(3) NOT NULL DEFAULT 'PEN',
-    igv_porcentaje           numeric(5, 2) NOT NULL DEFAULT 18.00,
-    op_gravadas              numeric(14, 2) NOT NULL DEFAULT 0 CHECK (op_gravadas >= 0),
-    op_exoneradas            numeric(14, 2) NOT NULL DEFAULT 0 CHECK (op_exoneradas >= 0),
-    op_inafectas             numeric(14, 2) NOT NULL DEFAULT 0 CHECK (op_inafectas >= 0),
+    subtotal                 numeric(14, 2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
     descuento_items          numeric(14, 2) NOT NULL DEFAULT 0 CHECK (descuento_items >= 0),
     descuento_global         numeric(14, 2) NOT NULL DEFAULT 0 CHECK (descuento_global >= 0),
-    igv                      numeric(14, 2) NOT NULL DEFAULT 0 CHECK (igv >= 0),
-    icbper                   numeric(14, 2) NOT NULL DEFAULT 0 CHECK (icbper >= 0),
     redondeo                 numeric(6, 2) NOT NULL DEFAULT 0,
     total                    numeric(14, 2) NOT NULL DEFAULT 0 CHECK (total >= 0),
     total_pagado             numeric(14, 2) NOT NULL DEFAULT 0 CHECK (total_pagado >= 0),
@@ -59,7 +51,6 @@ CREATE TABLE ventas (
     sincronizado_en          timestamptz,
     created_at               timestamptz NOT NULL DEFAULT now(),
     updated_at               timestamptz NOT NULL DEFAULT now(),
-    CHECK (tipo_comprobante <> 'FACTURA' OR cliente_tipo_documento = '6'),
     CHECK ((estado = 'ANULADA') = (anulada_en IS NOT NULL)),
     CHECK (serie_id IS NULL OR (serie IS NOT NULL AND numero IS NOT NULL))
 );
@@ -85,15 +76,10 @@ CREATE TABLE venta_detalles (
     es_producto_libre boolean GENERATED ALWAYS AS (variante_id IS NULL) STORED,
     codigo            varchar(40),
     descripcion       text NOT NULL,
-    unidad_medida     varchar(3) NOT NULL DEFAULT 'NIU' REFERENCES sunat_unidades_medida (codigo),
+    unidad_medida     varchar(3) NOT NULL DEFAULT 'UND' REFERENCES unidades_medida (codigo),
     cantidad          numeric(14, 3) NOT NULL CHECK (cantidad > 0),
     precio_unitario   numeric(12, 4) NOT NULL CHECK (precio_unitario >= 0),
-    valor_unitario    numeric(18, 6) NOT NULL CHECK (valor_unitario >= 0),
     descuento         numeric(12, 2) NOT NULL DEFAULT 0 CHECK (descuento >= 0),
-    afectacion_igv    char(2) NOT NULL DEFAULT '10' REFERENCES sunat_afectaciones_igv (codigo),
-    valor_venta       numeric(14, 2) NOT NULL CHECK (valor_venta >= 0),
-    igv               numeric(14, 2) NOT NULL DEFAULT 0 CHECK (igv >= 0),
-    icbper            numeric(14, 2) NOT NULL DEFAULT 0 CHECK (icbper >= 0),
     total             numeric(14, 2) NOT NULL CHECK (total >= 0),
     costo_unitario    numeric(18, 6),
     created_at        timestamptz NOT NULL DEFAULT now(),
@@ -102,8 +88,7 @@ CREATE TABLE venta_detalles (
 );
 CREATE INDEX ix_venta_detalles_variante ON venta_detalles (variante_id) WHERE variante_id IS NOT NULL;
 CREATE INDEX ix_venta_detalles_producto ON venta_detalles (producto_id) WHERE producto_id IS NOT NULL;
-COMMENT ON COLUMN venta_detalles.precio_unitario IS 'Precio de venta unitario con IGV (lo que ve el cliente).';
-COMMENT ON COLUMN venta_detalles.valor_unitario IS 'Valor unitario sin IGV (UBL: PriceAmount sin impuestos).';
+COMMENT ON COLUMN venta_detalles.precio_unitario IS 'Precio de venta unitario final (lo que ve el cliente).';
 COMMENT ON COLUMN venta_detalles.costo_unitario IS 'Costo promedio aplicado por el Kardex al confirmar la venta (margen por línea).';
 
 CREATE TABLE venta_pagos (
@@ -128,7 +113,7 @@ CREATE INDEX ix_venta_pagos_turno ON venta_pagos (turno_caja_id, metodo_pago_id)
 CREATE INDEX ix_venta_pagos_sucursal_dia ON venta_pagos (sucursal_id, fecha_negocio) INCLUDE (metodo_pago_id, monto);
 COMMENT ON COLUMN venta_pagos.monto IS 'Importe aplicado a la venta (neto de vuelto). Pago mixto = varias filas.';
 
--- Devoluciones / anulaciones (respaldo de la Nota de Crédito electrónica si aplica)
+-- Devoluciones / anulaciones
 CREATE TABLE devoluciones (
     id                  uuid PRIMARY KEY DEFAULT uuid_v7(),
     empresa_id          uuid NOT NULL REFERENCES empresas (id),
@@ -138,7 +123,6 @@ CREATE TABLE devoluciones (
     usuario_id          uuid NOT NULL REFERENCES usuarios (id),
     tipo                varchar(20) NOT NULL
         CHECK (tipo IN ('ANULACION', 'DEVOLUCION_TOTAL', 'DEVOLUCION_PARCIAL', 'DESCUENTO')),
-    motivo_codigo       char(2),
     motivo              text NOT NULL,
     reintegra_stock     boolean NOT NULL DEFAULT true,
     total               numeric(14, 2) NOT NULL CHECK (total >= 0),
@@ -201,7 +185,7 @@ BEGIN
 
     IF v_cambios IS NOT NULL THEN
         RAISE EXCEPTION 'La venta % ya fue emitida; no se puede modificar: %', OLD.id, v_cambios
-            USING ERRCODE = 'CF001', HINT = 'Use una devolución o nota de crédito.';
+            USING ERRCODE = 'CF001', HINT = 'Use una devolución o anulación.';
     END IF;
     RETURN NEW;
 END;

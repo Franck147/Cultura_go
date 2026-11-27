@@ -300,7 +300,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Series de comprobantes de la sucursal */
+        /** Series de tickets de la sucursal */
         get: operations["listarSeries"];
         put?: never;
         post?: never;
@@ -894,10 +894,10 @@ export interface paths {
         get: operations["listarVentas"];
         put?: never;
         /**
-         * Procesa una venta del POS o del facturador (idempotente por `id`)
-         * @description El servidor recalcula IGV y totales a partir de las líneas y rechaza con `422 TOTAL_NO_CUADRA` si no
-         *     coinciden con `total_esperado`. Descuenta stock (FEFO), registra pagos, numera y, si es boleta o factura,
-         *     encola el comprobante electrónico. Las ventas `es_offline` traen `serie` y `numero` de la caja del dispositivo.
+         * Procesa una venta del POS (idempotente por `id`)
+         * @description El servidor recalcula los totales a partir de las líneas y rechaza con `422 TOTAL_NO_CUADRA` si no
+         *     coinciden con `total_esperado`. Descuenta stock (FEFO), registra pagos y numera el ticket.
+         *     Las ventas `es_offline` traen `serie` y `numero` de la caja del dispositivo.
          */
         post: operations["crearVenta"];
         delete?: never;
@@ -971,7 +971,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Anulación total (reingresa stock, reembolsa y emite NC o baja SUNAT) */
+        /** Anulación total (reingresa stock y reembolsa) */
         post: operations["anularVenta"];
         delete?: never;
         options?: never;
@@ -990,64 +990,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Devolución total o parcial (Nota de Crédito si la venta fue boleta/factura) */
+        /** Devolución total o parcial */
         post: operations["crearDevolucion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ventas/{id}/archivo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        /** PDF (ticket 58/80 mm o A4), XML firmado o CDR de SUNAT */
-        get: operations["descargarArchivoVenta"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ventas/{id}/whatsapp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["enviarVentaWhatsapp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ventas/{id}/comprobante/reintentar": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reintenta el envío a SUNAT de un comprobante pendiente o con error */
-        post: operations["reintentarComprobante"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1104,15 +1048,15 @@ export interface paths {
         patch: operations["actualizarCliente"];
         trace?: never;
     };
-    "/consultas/documento/{tipo}/{numero}": {
+    "/consultas/dni/{numero}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Consulta DNI (RENIEC) o RUC (SUNAT) con caché */
-        get: operations["consultarDocumento"];
+        /** Consulta DNI (RENIEC) con caché */
+        get: operations["consultarDni"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1446,12 +1390,10 @@ export interface components {
             nombre: string;
         };
         /**
-         * @description Catálogo 06 SUNAT (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
+         * @description Tipo de documento (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
          * @enum {string}
          */
         TipoDocumentoIdentidad: "0" | "1" | "4" | "6" | "7" | "A";
-        /** @enum {string} */
-        TipoComprobante: "TICKET" | "BOLETA" | "FACTURA";
         /** @enum {string} */
         TipoProducto: "BIEN" | "SERVICIO" | "COMBO";
         /** @enum {string} */
@@ -1466,11 +1408,6 @@ export interface components {
         TipoMovimientoCaja: "INGRESO" | "EGRESO";
         /** @enum {string} */
         TipoMetodoPago: "EFECTIVO" | "TARJETA" | "BILLETERA" | "TRANSFERENCIA" | "OTRO";
-        /**
-         * @description Catálogo 07 SUNAT (10 gravado, 20 exonerado, 30 inafecto, 40 exportación)
-         * @enum {string}
-         */
-        AfectacionIgv: "10" | "20" | "30" | "40";
         Problem: {
             /** @example https://culturafit.pe/problemas/stock-insuficiente */
             type: string;
@@ -1682,13 +1619,8 @@ export interface components {
             modo_operacion: "CON_CAJA" | "LIBRE";
             requiere_caja_abierta: boolean;
             permitir_stock_negativo: boolean;
-            tipo_comprobante_defecto: components["schemas"]["TipoComprobante"];
             usar_nombre_corto: boolean;
             usar_variantes: boolean;
-            facturador_habilitado: boolean;
-            igv_porcentaje: components["schemas"]["Decimal"];
-            icbper_monto?: components["schemas"]["Dinero"];
-            monto_boleta_identificar: components["schemas"]["Dinero"];
             dias_alerta_vencimiento?: number;
             ticket_nota_pie?: string | null;
             ticket_mostrar_terminos?: boolean;
@@ -1729,9 +1661,7 @@ export interface components {
         };
         Serie: {
             id: components["schemas"]["Uuid"];
-            /** @enum {string} */
-            tipo_comprobante: "TICKET" | "BOLETA" | "FACTURA" | "NOTA_CREDITO" | "NOTA_DEBITO";
-            /** @example B001 */
+            /** @example T001 */
             serie: string;
             correlativo_actual: number;
             caja_id?: components["schemas"]["Uuid"];
@@ -1822,7 +1752,7 @@ export interface components {
             /** @example WHEY-GS-CHOC */
             codigo: string;
             nombre: string;
-            /** @example NIU */
+            /** @example UND */
             unidad_base: string;
             es_compartido: boolean;
             controla_lotes: boolean;
@@ -1898,8 +1828,6 @@ export interface components {
             categoria?: components["schemas"]["Referencia"];
             marca?: components["schemas"]["Referencia"];
             unidad_medida: string;
-            afectacion_igv: components["schemas"]["AfectacionIgv"];
-            aplica_icbper: boolean;
             tiene_variantes: boolean;
             activo: boolean;
             imagenes: components["schemas"]["Imagen"][];
@@ -1954,10 +1882,8 @@ export interface components {
             descripcion?: string;
             categoria_id?: components["schemas"]["Uuid"];
             marca_id?: components["schemas"]["Uuid"];
-            /** @default NIU */
+            /** @default UND */
             unidad_medida: string;
-            afectacion_igv?: components["schemas"]["AfectacionIgv"];
-            aplica_icbper?: boolean;
             variantes: components["schemas"]["VarianteInput"][];
             imagenes?: components["schemas"]["ImagenUrlInput"][];
         };
@@ -1967,8 +1893,6 @@ export interface components {
             descripcion?: string;
             categoria_id?: components["schemas"]["Uuid"];
             marca_id?: components["schemas"]["Uuid"];
-            afectacion_igv?: components["schemas"]["AfectacionIgv"];
-            aplica_icbper?: boolean;
             activo?: boolean;
             /** @description Con id se actualiza; sin id se crea. Las omitidas no cambian. */
             variantes?: components["schemas"]["VarianteInput"][];
@@ -1990,8 +1914,6 @@ export interface components {
             nombre: string;
             nombre_corto?: string | null;
             tipo: components["schemas"]["TipoProducto"];
-            afectacion_igv: components["schemas"]["AfectacionIgv"];
-            aplica_icbper: boolean;
             unidad_medida: string;
             imagen_url?: string | null;
         };
@@ -2186,7 +2108,6 @@ export interface components {
             /** @enum {string} */
             condicion_pago?: "CONTADO" | "CREDITO";
             subtotal: components["schemas"]["Dinero"];
-            igv: components["schemas"]["Dinero"];
             otros_cargos?: components["schemas"]["Dinero"];
             total: components["schemas"]["Dinero"];
             monto_pagado?: components["schemas"]["Dinero"];
@@ -2208,7 +2129,6 @@ export interface components {
             costo_unitario: components["schemas"]["Decimal"];
             descuento?: components["schemas"]["Dinero"];
             subtotal: components["schemas"]["Dinero"];
-            igv: components["schemas"]["Dinero"];
             total: components["schemas"]["Dinero"];
             lote?: string | null;
             fecha_vencimiento?: components["schemas"]["Fecha"];
@@ -2254,7 +2174,7 @@ export interface components {
             detalles: {
                 variante_id: components["schemas"]["Uuid"];
                 cantidad: components["schemas"]["Cantidad"];
-                /** @description Sin IGV, por unidad de la variante comprada */
+                /** @description Costo final por unidad de la variante comprada */
                 costo_unitario: components["schemas"]["Decimal"];
                 descuento?: components["schemas"]["Dinero"];
                 codigo_lote?: string;
@@ -2281,11 +2201,10 @@ export interface components {
             /** @description Obligatoria para producto libre (sin variante_id) */
             descripcion?: string;
             cantidad: components["schemas"]["Cantidad"];
-            /** @description Con IGV. Distinto al de lista exige ventas.precio_libre */
+            /** @description Precio final. Distinto al de lista exige ventas.precio_libre */
             precio_unitario: components["schemas"]["PrecioUnitario"];
-            /** @description Descuento total de la línea con IGV (exige ventas.descuento) */
+            /** @description Descuento total de la línea (exige ventas.descuento) */
             descuento?: components["schemas"]["Dinero"];
-            afectacion_igv?: components["schemas"]["AfectacionIgv"];
             unidad_medida?: string;
         };
         PagoInput: {
@@ -2301,7 +2220,6 @@ export interface components {
         VentaCrear: {
             /** @description UUIDv7 generado por el POS; llave de idempotencia */
             id: components["schemas"]["Uuid"];
-            tipo_comprobante: components["schemas"]["TipoComprobante"];
             /** @description Opcional online (el servidor elige la serie de la caja); obligatorio offline */
             serie_id?: components["schemas"]["Uuid"];
             /** @description Solo ventas offline (numeración local de la serie de la caja) */
@@ -2315,7 +2233,7 @@ export interface components {
              * @default POS
              * @enum {string}
              */
-            origen: "POS" | "FACTURADOR";
+            origen: "POS";
             /** @default false */
             es_offline: boolean;
             /** @description Solo offline; online la fija el servidor */
@@ -2339,10 +2257,6 @@ export interface components {
             cantidad: components["schemas"]["Cantidad"];
             precio_unitario: components["schemas"]["PrecioUnitario"];
             descuento: components["schemas"]["Dinero"];
-            afectacion_igv?: components["schemas"]["AfectacionIgv"];
-            valor_venta: components["schemas"]["Dinero"];
-            igv: components["schemas"]["Dinero"];
-            icbper?: components["schemas"]["Dinero"];
             total: components["schemas"]["Dinero"];
             cantidad_devuelta?: components["schemas"]["Cantidad"];
         };
@@ -2358,32 +2272,16 @@ export interface components {
             turno_caja_id?: components["schemas"]["Uuid"];
             fecha: components["schemas"]["FechaHora"];
         };
-        ComprobanteResumen: {
-            id: components["schemas"]["Uuid"];
-            /** @enum {string} */
-            tipo_documento: "01" | "03" | "07" | "08";
-            serie: string;
-            numero: number;
-            /** @enum {string} */
-            estado: "PENDIENTE" | "ENVIADO" | "ACEPTADO" | "OBSERVADO" | "RECHAZADO" | "ERROR" | "POR_ANULAR" | "ANULADO";
-            sunat_codigo?: string | null;
-            sunat_mensaje?: string | null;
-            hash?: string | null;
-            pdf_url?: string | null;
-            xml_url?: string | null;
-            cdr_url?: string | null;
-        };
         Venta: {
             id: components["schemas"]["Uuid"];
-            /** @example B001-000123 */
+            /** @example T001-000123 */
             numero_completo: string;
-            tipo_comprobante: components["schemas"]["TipoComprobante"];
             serie?: string;
             numero?: number;
             estado: components["schemas"]["EstadoVenta"];
             estado_pago: components["schemas"]["EstadoPago"];
             /** @enum {string} */
-            origen: "POS" | "FACTURADOR" | "WEB" | "API";
+            origen: "POS" | "WEB" | "API";
             es_offline: boolean;
             fecha_emision: components["schemas"]["FechaHora"];
             fecha_negocio: components["schemas"]["Fecha"];
@@ -2399,13 +2297,9 @@ export interface components {
                 nombre?: string;
             } | null;
             moneda: string;
-            op_gravadas: components["schemas"]["Dinero"];
-            op_exoneradas: components["schemas"]["Dinero"];
-            op_inafectas: components["schemas"]["Dinero"];
+            subtotal: components["schemas"]["Dinero"];
             descuento_items: components["schemas"]["Dinero"];
             descuento_global: components["schemas"]["Dinero"];
-            igv: components["schemas"]["Dinero"];
-            icbper: components["schemas"]["Dinero"];
             total: components["schemas"]["Dinero"];
             total_pagado: components["schemas"]["Dinero"];
             vuelto: components["schemas"]["Dinero"];
@@ -2413,7 +2307,6 @@ export interface components {
             lineas: components["schemas"]["LineaVenta"][];
             pagos: components["schemas"]["Pago"][];
             devoluciones: components["schemas"]["Devolucion"][];
-            comprobante?: components["schemas"]["ComprobanteResumen"];
             anulada_en?: components["schemas"]["FechaHora"];
             motivo_anulacion?: string | null;
             observaciones?: string | null;
@@ -2421,14 +2314,12 @@ export interface components {
         VentaResumen: {
             id: components["schemas"]["Uuid"];
             numero_completo: string;
-            tipo_comprobante: components["schemas"]["TipoComprobante"];
             fecha_emision: components["schemas"]["FechaHora"];
             cliente_nombre?: string | null;
             total: components["schemas"]["Dinero"];
             saldo_pendiente?: components["schemas"]["Dinero"];
             estado: components["schemas"]["EstadoVenta"];
             estado_pago: components["schemas"]["EstadoPago"];
-            comprobante_estado?: string | null;
             usuario: string;
             cantidad_items: number;
             es_offline?: boolean;
@@ -2444,8 +2335,6 @@ export interface components {
         };
         AnularVentaRequest: {
             motivo: string;
-            /** @default 01 */
-            motivo_codigo: string;
             /**
              * @description Registra el egreso de caja por lo cobrado en el turno abierto
              * @default true
@@ -2456,8 +2345,6 @@ export interface components {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
             tipo: "DEVOLUCION_TOTAL" | "DEVOLUCION_PARCIAL" | "DESCUENTO";
-            /** @example 07 */
-            motivo_codigo?: string;
             motivo: string;
             /** @default true */
             reintegra_stock: boolean;
@@ -2477,7 +2364,6 @@ export interface components {
             venta_id: components["schemas"]["Uuid"];
             /** @enum {string} */
             tipo: "ANULACION" | "DEVOLUCION_TOTAL" | "DEVOLUCION_PARCIAL" | "DESCUENTO";
-            motivo_codigo?: string | null;
             motivo: string;
             reintegra_stock: boolean;
             total: components["schemas"]["Dinero"];
@@ -2490,18 +2376,6 @@ export interface components {
                 cantidad: components["schemas"]["Cantidad"];
                 monto: components["schemas"]["Dinero"];
             }[];
-            comprobante?: components["schemas"]["ComprobanteResumen"];
-        };
-        WhatsappRequest: {
-            /** @example +51966000000 */
-            telefono: string;
-        };
-        EnvioWhatsapp: {
-            id: components["schemas"]["Uuid"];
-            telefono: string;
-            /** @enum {string} */
-            estado: "PENDIENTE" | "ENVIADO" | "ENTREGADO" | "LEIDO" | "FALLIDO";
-            created_at: components["schemas"]["FechaHora"];
         };
         Cliente: {
             id: components["schemas"]["Uuid"];
@@ -2514,10 +2388,8 @@ export interface components {
             telefono?: string | null;
             email?: string | null;
             fecha_nacimiento?: components["schemas"]["Fecha"];
-            estado_contribuyente?: string | null;
-            condicion_domicilio?: string | null;
             /** @enum {string} */
-            fuente_datos: "MANUAL" | "RENIEC" | "SUNAT";
+            fuente_datos: "MANUAL" | "RENIEC";
             limite_credito?: components["schemas"]["Dinero"];
             notas?: string | null;
             activo: boolean;
@@ -2544,7 +2416,7 @@ export interface components {
             email?: string;
             fecha_nacimiento?: components["schemas"]["Fecha"];
             /** @enum {string} */
-            fuente_datos?: "MANUAL" | "RENIEC" | "SUNAT";
+            fuente_datos?: "MANUAL" | "RENIEC";
             limite_credito?: components["schemas"]["Dinero"];
             notas?: string;
             activo?: boolean;
@@ -2557,7 +2429,7 @@ export interface components {
         };
         ConsultaDocumento: {
             /** @enum {string} */
-            tipo: "DNI" | "RUC";
+            tipo: "DNI";
             numero: string;
             nombre_razon_social: string;
             nombres?: string | null;
@@ -2565,12 +2437,8 @@ export interface components {
             apellido_materno?: string | null;
             direccion?: string | null;
             ubigeo?: string | null;
-            /** @example ACTIVO */
-            estado_contribuyente?: string | null;
-            /** @example HABIDO */
-            condicion_domicilio?: string | null;
             /** @enum {string} */
-            fuente: "RENIEC" | "SUNAT";
+            fuente: "RENIEC";
             desde_cache: boolean;
             consultado_en: components["schemas"]["FechaHora"];
         };
@@ -3060,7 +2928,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Proveedor externo (RENIEC/SUNAT/APIsPERU) no disponible */
+        /** @description Proveedor externo (RENIEC) no disponible */
         ServicioExterno: {
             headers: {
                 [name: string]: unknown;
@@ -4923,7 +4791,6 @@ export interface operations {
                 /** @description Fecha de negocio final (incluida) */
                 hasta?: components["parameters"]["Hasta"];
                 estado?: components["schemas"]["EstadoVenta"];
-                tipo_comprobante?: components["schemas"]["TipoComprobante"];
                 cliente_id?: components["schemas"]["Uuid"];
                 usuario_id?: components["schemas"]["Uuid"];
                 /** @description Solo ventas al crédito con saldo pendiente */
@@ -5036,7 +4903,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Venta con líneas, pagos, devoluciones y comprobante */
+            /** @description Venta con líneas, pagos y devoluciones */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5149,86 +5016,6 @@ export interface operations {
                 };
             };
             422: components["responses"]["ReglaNegocio"];
-            default: components["responses"]["Error"];
-        };
-    };
-    descargarArchivoVenta: {
-        parameters: {
-            query: {
-                tipo: "PDF_TICKET_58" | "PDF_TICKET_80" | "PDF_A4" | "XML" | "CDR";
-            };
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Archivo */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/pdf": string;
-                    "application/xml": string;
-                    "application/zip": string;
-                };
-            };
-            404: components["responses"]["NoEncontrado"];
-            default: components["responses"]["Error"];
-        };
-    };
-    enviarVentaWhatsapp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WhatsappRequest"];
-            };
-        };
-        responses: {
-            /** @description Envío encolado */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnvioWhatsapp"];
-                };
-            };
-            404: components["responses"]["NoEncontrado"];
-            default: components["responses"]["Error"];
-        };
-    };
-    reintentarComprobante: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Reintento encolado */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComprobanteResumen"];
-                };
-            };
-            409: components["responses"]["Conflicto"];
             default: components["responses"]["Error"];
         };
     };
@@ -5373,19 +5160,18 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    consultarDocumento: {
+    consultarDni: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                tipo: "DNI" | "RUC";
                 numero: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Datos del documento */
+            /** @description Datos del DNI */
             200: {
                 headers: {
                     [name: string]: unknown;

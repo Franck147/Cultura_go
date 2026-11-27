@@ -141,8 +141,8 @@ func TestCajeroSoloOperaSuSucursal(t *testing.T) {
 	esperar(t, r, http.StatusOK)
 	var ss struct{ Data []openapi.Serie }
 	r.json(t, &ss)
-	if len(ss.Data) != 5 {
-		t.Errorf("la Sucursal 1 tiene 5 series, se obtuvieron %d", len(ss.Data))
+	if len(ss.Data) != 1 {
+		t.Errorf("la Sucursal 1 tiene 1 serie, se obtuvieron %d", len(ss.Data))
 	}
 }
 
@@ -152,8 +152,8 @@ func TestEmpresaYSucursales(t *testing.T) {
 	esperar(t, r, http.StatusOK)
 	var e openapi.Empresa
 	r.json(t, &e)
-	if e.Ruc == nil || *e.Ruc != "20000000001" || e.Configuracion.IgvPorcentaje != "18.00" ||
-		e.Configuracion.MontoBoletaIdentificar != "700.00" || e.TotalSucursales != 3 || len(e.CuentasCobro) != 1 {
+	if e.Ruc == nil || *e.Ruc != "20000000001" || e.Configuracion.ModoOperacion != "CON_CAJA" ||
+		e.TotalSucursales != 3 || len(e.CuentasCobro) != 1 {
 		t.Errorf("empresa inesperada: %+v", e)
 	}
 	r = k.llamar(t, http.MethodGet, "/sucursales", nil)
@@ -164,8 +164,8 @@ func TestDispositivoYCambioDeCajeroPorPin(t *testing.T) {
 	disp := map[string]any{"dispositivo": map[string]any{
 		"identificador": "tablet-caja1-0001", "nombre": "Tablet caja 1", "plataforma": "ANDROID", "version_app": "1.0.0"}}
 	admin := login(t, adminEmail, passwordDemo, disp)
-	if admin.Dispositivo == nil || admin.Dispositivo.CajaId == nil || len(admin.Dispositivo.Series) != 5 {
-		t.Fatalf("el login debe registrar el dispositivo con la caja única de la sucursal y sus 5 series: %+v", admin.Dispositivo)
+	if admin.Dispositivo == nil || admin.Dispositivo.CajaId == nil || len(admin.Dispositivo.Series) != 1 {
+		t.Fatalf("el login debe registrar el dispositivo con la caja única de la sucursal y su serie: %+v", admin.Dispositivo)
 	}
 	s1 := sucursalPorCodigo(t, admin.Perfil, "S01")
 	k := como(admin, s1)

@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 013 · Vistas para dashboard, POS y reportes
+-- Cultura Fit · 012 · Vistas para dashboard, POS y reportes
 -- Agregan por (empresa, sucursal, fecha_negocio): filtrar por esas columnas
 -- empuja el predicado hasta los índices de las tablas base.
 -- =============================================================================
@@ -124,15 +124,15 @@ SELECT p.empresa_id, p.sucursal_id, p.fecha_negocio, mp.id AS metodo_pago_id, mp
   JOIN metodos_pago mp ON mp.id = p.metodo_pago_id
  GROUP BY p.empresa_id, p.sucursal_id, p.fecha_negocio, mp.id, mp.nombre, mp.tipo;
 
--- Top productos / ventas por producto con utilidad bruta (base sin IGV - costo Kardex)
+-- Top productos / ventas por producto con utilidad bruta (importe - costo Kardex)
 CREATE OR REPLACE VIEW v_ventas_por_producto AS
 SELECT v.empresa_id, v.sucursal_id, v.fecha_negocio, d.producto_id, d.variante_id,
        max(d.descripcion) AS descripcion,
        sum(d.cantidad)    AS cantidad,
        sum(d.total)       AS total_vendido,
-       sum(d.valor_venta) AS valor_venta,
+       sum(d.total)       AS importe,
        sum(d.cantidad * coalesce(d.costo_unitario, 0)) AS costo,
-       sum(d.valor_venta) - sum(d.cantidad * coalesce(d.costo_unitario, 0)) AS utilidad_bruta
+       sum(d.total) - sum(d.cantidad * coalesce(d.costo_unitario, 0)) AS utilidad_bruta
   FROM venta_detalles d
   JOIN ventas v ON v.id = d.venta_id AND v.estado = 'COMPLETADA'
  GROUP BY v.empresa_id, v.sucursal_id, v.fecha_negocio, d.producto_id, d.variante_id;
@@ -190,10 +190,3 @@ SELECT j.id AS jornada_id, j.empresa_id, j.sucursal_id, s.nombre AS sucursal, j.
         FROM ventas v
        WHERE v.jornada_id = j.id AND v.estado = 'COMPLETADA' AND j.estado = 'ABIERTA'
   ) vv ON true;
-
--- Documentos SUNAT con problemas (reporte "errores de envío")
-CREATE OR REPLACE VIEW v_comprobantes_con_error AS
-SELECT ce.id, ce.empresa_id, ce.sucursal_id, ce.tipo_documento, ce.serie || '-' || ce.numero AS documento,
-       ce.fecha_emision, ce.total, ce.estado, ce.sunat_codigo, ce.sunat_mensaje, ce.intentos, ce.proximo_intento_en
-  FROM comprobantes_electronicos ce
- WHERE ce.estado IN ('ERROR', 'RECHAZADO', 'OBSERVADO', 'PENDIENTE', 'POR_ANULAR');

@@ -31,28 +31,23 @@ func (r *VentasRepo) Insertar(ctx context.Context, v ventas.Venta) error {
 	}
 	if _, err := db.Exec(ctx,
 		`INSERT INTO ventas (id, empresa_id, sucursal_id, caja_id, turno_caja_id, jornada_id, dispositivo_id, usuario_id, vendedor_id,
-		                    cliente_id, cliente_tipo_documento, cliente_numero_documento, cliente_nombre, tipo_comprobante,
-		                    serie_id, serie, numero, origen, afecta_inventario, afecta_caja, es_offline, fecha_emision, fecha_negocio,
-		                    moneda, igv_porcentaje, op_gravadas, op_exoneradas, op_inafectas, descuento_items, descuento_global,
-		                    igv, icbper, redondeo, total, estado, observaciones)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-		         $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, 'BORRADOR', $35)`,
+		                    cliente_id, cliente_tipo_documento, cliente_numero_documento, cliente_nombre,
+		                    serie_id, serie, numero, origen, es_offline, fecha_emision, fecha_negocio,
+		                    moneda, subtotal, descuento_items, descuento_global, redondeo, total, estado, observaciones)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'BORRADOR', $27)`,
 		v.ID, v.EmpresaID, v.SucursalID, v.CajaID, v.TurnoCajaID, v.JornadaID, v.DispositivoID, v.UsuarioID, v.VendedorID,
-		clienteID, cliTipo, cliNumero, cliNombre, string(v.TipoComprobante),
-		v.SerieID, v.Serie, v.Numero, v.Origen, v.AfectaInventario, v.AfectaCaja, v.EsOffline, v.FechaEmision, v.FechaNegocio,
-		v.Moneda, v.IGVPorcentaje, v.OpGravadas, v.OpExoneradas, v.OpInafectas, v.DescuentoItems, v.DescuentoGlobal,
-		v.IGV, v.ICBPER, v.Redondeo, v.Total, nuloSiVacio(v.Observaciones)); err != nil {
+		clienteID, cliTipo, cliNumero, cliNombre,
+		v.SerieID, v.Serie, v.Numero, v.Origen, v.EsOffline, v.FechaEmision, v.FechaNegocio,
+		v.Moneda, v.Subtotal, v.DescuentoItems, v.DescuentoGlobal, v.Redondeo, v.Total, nuloSiVacio(v.Observaciones)); err != nil {
 		return Traducir(err)
 	}
 	for _, l := range v.Lineas {
 		if _, err := db.Exec(ctx,
 			`INSERT INTO venta_detalles (id, empresa_id, venta_id, item, variante_id, producto_id, codigo, descripcion, unidad_medida,
-			                            cantidad, precio_unitario, valor_unitario, descuento, afectacion_igv, valor_venta, igv,
-			                            icbper, total)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+			                            cantidad, precio_unitario, descuento, total)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			l.ID, v.EmpresaID, v.ID, l.Item, l.VarianteID, l.ProductoID, nuloSiVacio(l.Codigo), l.Descripcion, l.UnidadMedida,
-			l.Cantidad, l.PrecioUnitario, l.ValorUnitario, l.Descuento, string(l.Afectacion), l.ValorVenta, l.IGV,
-			l.ICBPER, l.Total); err != nil {
+			l.Cantidad, l.PrecioUnitario, l.Descuento, l.Total); err != nil {
 			return Traducir(err)
 		}
 	}
@@ -79,9 +74,9 @@ func (r *VentasRepo) InsertarPago(ctx context.Context, empresaID, sucursalID, ve
 	return Traducir(err)
 }
 
-func (r *VentasRepo) Anular(ctx context.Context, ventaID, usuarioID shared.ID, motivo, motivoCodigo string, turnoID *shared.ID) error {
-	_, err := Conexion(ctx, r.pool).Exec(ctx, `SELECT fn_anular_venta($1, $2, $3, $4, $5)`,
-		ventaID, usuarioID, motivo, turnoID, motivoCodigo)
+func (r *VentasRepo) Anular(ctx context.Context, ventaID, usuarioID shared.ID, motivo string, turnoID *shared.ID) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx, `SELECT fn_anular_venta($1, $2, $3, $4)`,
+		ventaID, usuarioID, motivo, turnoID)
 	return Traducir(err)
 }
 
@@ -91,10 +86,10 @@ func (r *VentasRepo) InsertarDevolucion(ctx context.Context, d ventas.Devolucion
 	db := Conexion(ctx, r.pool)
 	fechaNegocio := shared.FechaNegocio(d.Fecha)
 	if _, err := db.Exec(ctx,
-		`INSERT INTO devoluciones (id, empresa_id, sucursal_id, venta_id, turno_caja_id, usuario_id, tipo, motivo_codigo, motivo,
+		`INSERT INTO devoluciones (id, empresa_id, sucursal_id, venta_id, turno_caja_id, usuario_id, tipo, motivo,
 		                          reintegra_stock, total, metodo_reembolso_id, monto_reembolsado, fecha, fecha_negocio)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-		d.ID, d.EmpresaID, d.SucursalID, d.VentaID, d.TurnoCajaID, d.UsuarioID, d.Tipo, nuloSiVacio(d.MotivoCodigo), d.Motivo,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		d.ID, d.EmpresaID, d.SucursalID, d.VentaID, d.TurnoCajaID, d.UsuarioID, d.Tipo, d.Motivo,
 		d.ReintegraStock, d.Total, d.MetodoReembolsoID, d.MontoReembolsado, d.Fecha, fechaNegocio); err != nil {
 		return Traducir(err)
 	}
@@ -139,13 +134,11 @@ const consultaVenta = `SELECT v.id, v.empresa_id, v.sucursal_id, s.nombre, v.caj
 	v.usuario_id, trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
 	v.vendedor_id, coalesce(trim(ve.nombres || ' ' || coalesce(ve.apellidos, '')), ''),
 	v.cliente_id, coalesce(v.cliente_tipo_documento, ''), coalesce(v.cliente_numero_documento, ''), coalesce(v.cliente_nombre, ''),
-	v.tipo_comprobante, v.serie_id, coalesce(v.serie, ''), coalesce(v.numero, 0), v.origen, v.afecta_inventario, v.afecta_caja,
-	v.es_offline, v.fecha_emision, v.fecha_negocio, v.moneda, v.igv_porcentaje, v.op_gravadas, v.op_exoneradas, v.op_inafectas,
-	v.descuento_items, v.descuento_global, v.igv, v.icbper, v.redondeo, v.total, v.total_pagado, v.vuelto, v.saldo_pendiente,
+	v.serie_id, coalesce(v.serie, ''), coalesce(v.numero, 0), v.origen,
+	v.es_offline, v.fecha_emision, v.fecha_negocio, v.moneda, v.subtotal,
+	v.descuento_items, v.descuento_global, v.redondeo, v.total, v.total_pagado, v.vuelto, v.saldo_pendiente,
 	v.estado_pago, v.estado, v.anulada_en, coalesce(v.motivo_anulacion, ''), coalesce(v.observaciones, ''),
-	(SELECT count(*) FROM venta_detalles d WHERE d.venta_id = v.id)::int,
-	coalesce((SELECT ce.estado FROM comprobantes_electronicos ce
-	           WHERE ce.venta_id = v.id AND ce.tipo_documento IN ('01', '03')), '')
+	(SELECT count(*) FROM venta_detalles d WHERE d.venta_id = v.id)::int
 	FROM ventas v
 	JOIN sucursales s ON s.id = v.sucursal_id
 	JOIN usuarios u ON u.id = v.usuario_id
@@ -154,14 +147,14 @@ const consultaVenta = `SELECT v.id, v.empresa_id, v.sucursal_id, s.nombre, v.caj
 func escanearVenta(f escaner) (ventas.Venta, error) {
 	var v ventas.Venta
 	var clienteID, serieID *shared.ID
-	var cliTipo, cliNumero, cliNombre, tipo, estado string
+	var cliTipo, cliNumero, cliNombre, estado string
 	err := f.Scan(&v.ID, &v.EmpresaID, &v.SucursalID, &v.Sucursal, &v.CajaID, &v.TurnoCajaID, &v.JornadaID, &v.DispositivoID,
 		&v.UsuarioID, &v.Usuario, &v.VendedorID, &v.Vendedor, &clienteID, &cliTipo, &cliNumero, &cliNombre,
-		&tipo, &serieID, &v.Serie, &v.Numero, &v.Origen, &v.AfectaInventario, &v.AfectaCaja,
-		&v.EsOffline, &v.FechaEmision, &v.FechaNegocio, &v.Moneda, &v.IGVPorcentaje, &v.OpGravadas, &v.OpExoneradas, &v.OpInafectas,
-		&v.DescuentoItems, &v.DescuentoGlobal, &v.IGV, &v.ICBPER, &v.Redondeo, &v.Total, &v.TotalPagado, &v.Vuelto, &v.SaldoPendiente,
-		&v.EstadoPago, &estado, &v.AnuladaEn, &v.MotivoAnulacion, &v.Observaciones, &v.CantidadItems, &v.ComprobanteEstado)
-	v.TipoComprobante, v.Estado = ventas.TipoComprobante(tipo), ventas.Estado(estado)
+		&serieID, &v.Serie, &v.Numero, &v.Origen,
+		&v.EsOffline, &v.FechaEmision, &v.FechaNegocio, &v.Moneda, &v.Subtotal,
+		&v.DescuentoItems, &v.DescuentoGlobal, &v.Redondeo, &v.Total, &v.TotalPagado, &v.Vuelto, &v.SaldoPendiente,
+		&v.EstadoPago, &estado, &v.AnuladaEn, &v.MotivoAnulacion, &v.Observaciones, &v.CantidadItems)
+	v.Estado = ventas.Estado(estado)
 	if serieID != nil {
 		v.SerieID = *serieID
 	}
@@ -187,19 +180,17 @@ func (r *VentasRepo) detalle(ctx context.Context, v *ventas.Venta) error {
 	db := Conexion(ctx, r.pool)
 	err := recorrer(ctx, db,
 		`SELECT d.id, d.item, d.variante_id, d.producto_id, coalesce(d.codigo, ''), d.descripcion, d.unidad_medida, d.cantidad,
-		        d.precio_unitario, d.valor_unitario, d.descuento, d.afectacion_igv, d.valor_venta, d.igv, d.icbper, d.total,
+		        d.precio_unitario, d.descuento, d.total,
 		        coalesce((SELECT sum(dd.cantidad) FROM devolucion_detalles dd
 		                    JOIN devoluciones dv ON dv.id = dd.devolucion_id
 		                   WHERE dd.venta_detalle_id = d.id AND dv.estado = 'REGISTRADA'), 0)
 		   FROM venta_detalles d WHERE d.venta_id = $1 ORDER BY d.item`, []any{v.ID}, func(f pgx.Rows) error {
 			var l ventas.Linea
-			var af string
 			if err := f.Scan(&l.ID, &l.Item, &l.VarianteID, &l.ProductoID, &l.Codigo, &l.Descripcion, &l.UnidadMedida, &l.Cantidad,
-				&l.PrecioUnitario, &l.ValorUnitario, &l.Descuento, &af, &l.ValorVenta, &l.IGV, &l.ICBPER, &l.Total,
+				&l.PrecioUnitario, &l.Descuento, &l.Total,
 				&l.CantidadDevuelta); err != nil {
 				return err
 			}
-			l.Afectacion = ventas.Afectacion(af)
 			v.Lineas = append(v.Lineas, l)
 			return nil
 		})
@@ -225,20 +216,13 @@ func (r *VentasRepo) detalle(ctx context.Context, v *ventas.Venta) error {
 	if v.Devoluciones, err = r.devoluciones(ctx, `d.venta_id = $1`, v.ID); err != nil {
 		return err
 	}
-	cs, err := r.comprobantes(ctx, `ce.venta_id = $1 AND ce.tipo_documento IN ('01', '03')`, v.ID)
-	if err != nil {
-		return err
-	}
-	if c, ok := cs[v.ID]; ok {
-		v.Comprobante = &c
-	}
 	return nil
 }
 
 func (r *VentasRepo) devoluciones(ctx context.Context, filtro string, args ...any) ([]ventas.Devolucion, error) {
 	db := Conexion(ctx, r.pool)
 	filas, err := db.Query(ctx,
-		`SELECT d.id, d.empresa_id, d.venta_id, d.sucursal_id, d.turno_caja_id, d.usuario_id, d.tipo, coalesce(d.motivo_codigo, ''),
+		`SELECT d.id, d.empresa_id, d.venta_id, d.sucursal_id, d.turno_caja_id, d.usuario_id, d.tipo,
 		        d.motivo, d.reintegra_stock, d.total, d.metodo_reembolso_id, d.monto_reembolsado, d.estado, d.fecha
 		   FROM devoluciones d WHERE `+filtro+` ORDER BY d.fecha, d.id`, args...)
 	if err != nil {
@@ -246,7 +230,7 @@ func (r *VentasRepo) devoluciones(ctx context.Context, filtro string, args ...an
 	}
 	ds, err := pgx.CollectRows(filas, func(f pgx.CollectableRow) (ventas.Devolucion, error) {
 		var d ventas.Devolucion
-		return d, f.Scan(&d.ID, &d.EmpresaID, &d.VentaID, &d.SucursalID, &d.TurnoCajaID, &d.UsuarioID, &d.Tipo, &d.MotivoCodigo,
+		return d, f.Scan(&d.ID, &d.EmpresaID, &d.VentaID, &d.SucursalID, &d.TurnoCajaID, &d.UsuarioID, &d.Tipo,
 			&d.Motivo, &d.ReintegraStock, &d.Total, &d.MetodoReembolsoID, &d.MontoReembolsado, &d.Estado, &d.Fecha)
 	})
 	if err != nil || len(ds) == 0 {
@@ -273,38 +257,7 @@ func (r *VentasRepo) devoluciones(ctx context.Context, filtro string, args ...an
 	if err != nil {
 		return nil, Traducir(err)
 	}
-	cs, err := r.comprobantes(ctx, `ce.devolucion_id = ANY($1)`, ids)
-	if err != nil {
-		return nil, err
-	}
-	for i := range ds {
-		if c, ok := cs[ds[i].ID]; ok {
-			ds[i].Comprobante = &c
-		}
-	}
 	return ds, nil
-}
-
-// comprobantes devuelve los comprobantes electrónicos por venta (boleta/factura)
-// o por devolución (nota de crédito). Hoy solo existen si se registraron fuera
-// de la API: la emisión SUNAT llega con la integración de APIsPERU.
-func (r *VentasRepo) comprobantes(ctx context.Context, filtro string, args ...any) (map[shared.ID]ventas.Comprobante, error) {
-	res := map[shared.ID]ventas.Comprobante{}
-	err := recorrer(ctx, Conexion(ctx, r.pool),
-		`SELECT coalesce(ce.devolucion_id, ce.venta_id), ce.id, ce.tipo_documento, ce.serie, ce.numero, ce.estado,
-		        coalesce(ce.sunat_codigo, ''), coalesce(ce.sunat_mensaje, ''), coalesce(ce.hash, ''), coalesce(ce.pdf_url, ''),
-		        coalesce(ce.xml_url, ''), coalesce(ce.cdr_url, '')
-		   FROM comprobantes_electronicos ce WHERE `+filtro, args, func(f pgx.Rows) error {
-			var clave shared.ID
-			var c ventas.Comprobante
-			if err := f.Scan(&clave, &c.ID, &c.TipoDocumento, &c.Serie, &c.Numero, &c.Estado, &c.SunatCodigo, &c.SunatMensaje,
-				&c.Hash, &c.PDFURL, &c.XMLURL, &c.CDRURL); err != nil {
-				return err
-			}
-			res[clave] = c
-			return nil
-		})
-	return res, Traducir(err)
 }
 
 func (r *VentasRepo) Devolucion(ctx context.Context, empresaID, id shared.ID) (ventas.Devolucion, error) {
@@ -326,31 +279,26 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 		return nil, "", err
 	}
 	limite := limiteValido(f.Limite)
-	var estado, tipo *string
+	var estado *string
 	if f.Estado != nil {
 		e := string(*f.Estado)
 		estado = &e
-	}
-	if f.TipoComprobante != nil {
-		t := string(*f.TipoComprobante)
-		tipo = &t
 	}
 	filas, err := Conexion(ctx, r.pool).Query(ctx, consultaVenta+`
 		WHERE v.empresa_id = $1 AND v.sucursal_id = $2 AND v.estado <> 'BORRADOR'
 		  AND ($3::date IS NULL OR v.fecha_negocio >= $3::date)
 		  AND ($4::date IS NULL OR v.fecha_negocio <= $4::date)
 		  AND ($5::text IS NULL OR v.estado = $5::text)
-		  AND ($6::text IS NULL OR v.tipo_comprobante = $6::text)
-		  AND ($7::uuid IS NULL OR v.cliente_id = $7::uuid)
-		  AND ($8::uuid IS NULL OR v.usuario_id = $8::uuid)
-		  AND (NOT $9::boolean OR (v.saldo_pendiente > 0 AND v.estado = 'COMPLETADA'))
-		  AND ($10::text = '' OR f_normalizar(coalesce(v.serie, '') || '-' || lpad(coalesce(v.numero, 0)::text, 6, '0') || ' ' ||
+		  AND ($6::uuid IS NULL OR v.cliente_id = $6::uuid)
+		  AND ($7::uuid IS NULL OR v.usuario_id = $7::uuid)
+		  AND (NOT $8::boolean OR (v.saldo_pendiente > 0 AND v.estado = 'COMPLETADA'))
+		  AND ($9::text = '' OR f_normalizar(coalesce(v.serie, '') || '-' || lpad(coalesce(v.numero, 0)::text, 6, '0') || ' ' ||
 		                                      coalesce(v.serie, '') || '-' || coalesce(v.numero, 0)::text || ' ' ||
 		                                      coalesce(v.cliente_nombre, '') || ' ' || coalesce(v.cliente_numero_documento, ''))
-		                         LIKE '%' || f_normalizar($10::text) || '%')
-		  AND ($11::uuid IS NULL OR v.id < $11::uuid)
-		ORDER BY v.id DESC LIMIT $12`,
-		f.EmpresaID, f.SucursalID, f.Desde, f.Hasta, estado, tipo, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, desde, limite+1)
+		                         LIKE '%' || f_normalizar($9::text) || '%')
+		  AND ($10::uuid IS NULL OR v.id < $10::uuid)
+		ORDER BY v.id DESC LIMIT $11`,
+		f.EmpresaID, f.SucursalID, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, desde, limite+1)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -398,11 +346,11 @@ func (r *VentasRepo) SiguienteNumero(ctx context.Context, serieID shared.ID) (in
 	return n, Traducir(err)
 }
 
-const consultaSerie = `SELECT id, sucursal_id, caja_id, tipo_comprobante, serie, activo FROM series`
+const consultaSerie = `SELECT id, sucursal_id, caja_id, serie, activo FROM series`
 
 func escanearSerie(f escaner) (ventas.Serie, error) {
 	var s ventas.Serie
-	err := f.Scan(&s.ID, &s.SucursalID, &s.CajaID, &s.TipoComprobante, &s.Serie, &s.Activa)
+	err := f.Scan(&s.ID, &s.SucursalID, &s.CajaID, &s.Serie, &s.Activa)
 	return s, err
 }
 
@@ -413,12 +361,12 @@ func (r *VentasRepo) Serie(ctx context.Context, empresaID, id shared.ID) (ventas
 
 // SerieDeCaja prefiere la serie ligada a la caja; si no hay, una de la
 // sucursal sin caja. Sin caja (empresa que no exige turno), cualquiera activa.
-func (r *VentasRepo) SerieDeCaja(ctx context.Context, sucursalID shared.ID, cajaID *shared.ID, tipo ventas.TipoComprobante) (ventas.Serie, error) {
+func (r *VentasRepo) SerieDeCaja(ctx context.Context, sucursalID shared.ID, cajaID *shared.ID) (ventas.Serie, error) {
 	s, err := escanearSerie(Conexion(ctx, r.pool).QueryRow(ctx, consultaSerie+`
-		WHERE sucursal_id = $1 AND tipo_comprobante = $3::text AND activo
+		WHERE sucursal_id = $1 AND activo
 		  AND ($2::uuid IS NULL OR caja_id = $2::uuid OR caja_id IS NULL)
 		ORDER BY (caja_id IS NOT DISTINCT FROM $2::uuid) DESC, (caja_id IS NULL) DESC, serie
-		LIMIT 1`, sucursalID, cajaID, string(tipo)))
+		LIMIT 1`, sucursalID, cajaID))
 	return s, Traducir(err)
 }
 
@@ -430,19 +378,17 @@ func (r *VentasRepo) Variantes(ctx context.Context, empresaID, sucursalID shared
 	}
 	err := recorrer(ctx, Conexion(ctx, r.pool),
 		`SELECT v.id, v.producto_id, coalesce(v.codigo, ''), p.nombre || coalesce(' ' || nullif(v.nombre, ''), ''),
-		        p.unidad_medida, p.afectacion_igv, p.aplica_icbper, coalesce(ps.precio_venta, v.precio_venta), v.activo AND p.activo
+		        p.unidad_medida, coalesce(ps.precio_venta, v.precio_venta), v.activo AND p.activo
 		   FROM producto_variantes v
 		   JOIN productos p ON p.id = v.producto_id
 		   LEFT JOIN variante_precios_sucursal ps ON ps.variante_id = v.id AND ps.sucursal_id = $2
 		  WHERE v.empresa_id = $1 AND v.id = ANY($3) AND v.deleted_at IS NULL AND p.deleted_at IS NULL`,
 		[]any{empresaID, sucursalID, ids}, func(f pgx.Rows) error {
 			var x ventas.VarianteVenta
-			var af string
-			if err := f.Scan(&x.ID, &x.ProductoID, &x.Codigo, &x.Descripcion, &x.UnidadMedida, &af, &x.AplicaICBPER,
+			if err := f.Scan(&x.ID, &x.ProductoID, &x.Codigo, &x.Descripcion, &x.UnidadMedida,
 				&x.PrecioLista, &x.Activa); err != nil {
 				return err
 			}
-			x.Afectacion = ventas.Afectacion(af)
 			res[x.ID] = x
 			return nil
 		})

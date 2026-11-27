@@ -173,8 +173,6 @@ type Producto struct {
 	MarcaID         *shared.ID
 	MarcaNombre     string
 	UnidadMedida    string
-	AfectacionIGV   string
-	AplicaICBPER    bool
 	TieneVariantes  bool
 	Activo          bool
 	Variantes       []Variante
@@ -199,13 +197,10 @@ func (p *Producto) Normalizar() error {
 		p.Tipo = TipoBien
 	}
 	if p.UnidadMedida == "" {
-		p.UnidadMedida = "NIU"
+		p.UnidadMedida = "UND"
 		if p.Tipo == TipoServicio {
-			p.UnidadMedida = "ZZ"
+			p.UnidadMedida = "SRV"
 		}
-	}
-	if p.AfectacionIGV == "" {
-		p.AfectacionIGV = "10"
 	}
 	if len(p.Variantes) == 0 {
 		return shared.Validacion("El producto necesita al menos una variante", campo("variantes", "vacío"))
@@ -287,16 +282,11 @@ func (p *Producto) Normalizar() error {
 	return nil
 }
 
-// Margen sobre el precio sin IGV: (valor de venta − costo) / valor de venta.
-func Margen(precioConIGV, costo, igvPorcentaje shared.Decimal, gravado bool) *shared.Decimal {
-	valor := precioConIGV
-	if gravado {
-		valor = precioConIGV.Div(decimal.NewFromInt(1).Add(igvPorcentaje.Div(decimal.NewFromInt(100))))
-	}
-	if !valor.IsPositive() {
+func Margen(precio, costo shared.Decimal) *shared.Decimal {
+	if !precio.IsPositive() {
 		return nil
 	}
-	m := valor.Sub(costo).Div(valor).Mul(decimal.NewFromInt(100)).Round(2)
+	m := precio.Sub(costo).Div(precio).Mul(decimal.NewFromInt(100)).Round(2)
 	return &m
 }
 

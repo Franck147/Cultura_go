@@ -13,7 +13,7 @@ API REST del ERP/POS en Go con Clean Architecture.
 | **Clientes** (CRM con métricas, alta idempotente por id y documento, consulta DNI/RUC con caché) y **Dashboard** (widgets de Inicio) | ✔ Fase 3 |
 | **Sync offline** (estado, pull por `version_sync` con ventana segura y paginado, push idempotente por operación que reutiliza los casos de uso) | ✔ Fase 3 |
 
-101 de las 104 operaciones del contrato están implementadas. Responden 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan) y, en Ventas, `descargarArchivoVenta` (PDF/XML/CDR), `enviarVentaWhatsapp` y `reintentarComprobante` (SUNAT vía APIsPERU).
+100 de las 101 operaciones del contrato están implementadas. Responde 501 hasta integrar el servicio externo: la subida de archivos de imagen (`multipart` → `.webp` en Cloudflare R2; las imágenes por URL externa ya funcionan).
 
 | Pieza | Elección | Motivo |
 |---|---|---|
@@ -102,10 +102,10 @@ En desarrollo, sin `JWT_SECRET` se usa un secreto aleatorio (las sesiones no sob
 | `inventario_inicial` del formulario de producto se registra como ajuste `STOCK_INICIAL` por sucursal (Kardex), convertido a unidad base con `factor_sku`; el SKU con lotes exige lote y vencimiento | `application/catalogo.cargarInventarioInicial` |
 | No se cambia el SKU ni el factor de una variante cuyo SKU ya tiene Kardex o que ya se vendió (reinterpretaría el stock) | `construirVariante` + `TieneMovimientos` |
 | El stock de una variante es `saldo del SKU / factor` (pote cerrado = 74 scoops); el de un combo, el mínimo de sus componentes | vista `v_stock_variantes` |
-| Costos, margen y valorización del Kardex solo con `productos.ver_costos`; el margen se calcula sobre el precio sin IGV | handlers + `domain/catalogo.Margen` |
+| Costos, margen y valorización del Kardex solo con `productos.ver_costos`; el margen se calcula sobre el precio final | handlers + `domain/catalogo.Margen` |
 | Conteo físico: el servidor calcula la diferencia contra el saldo (del lote si se indica); mermas, vencidos y consumo interno solo retiran; las entradas de SKUs con lotes exigen lote | `application/inventario.CrearAjuste` + `TipoAjuste.Admite` |
 | Despachar una transferencia, aplicar un ajuste o registrar/anular una compra exige que la sucursal activa sea la del documento; recibir, que sea la de destino | `enSucursal` |
-| Compras: subtotal por línea `cantidad × costo − descuento`, IGV solo en facturas; una factura del mismo proveedor no se registra dos veces | `domain/inventario.Compra.Calcular` + índice único |
+| Compras: subtotal por línea `cantidad × costo − descuento`; una factura/documento con misma serie y número del proveedor no se registra dos veces | `domain/inventario.Compra.Calcular` + índice único |
 | Ajustes, transferencias y compras aceptan `id` del cliente (idempotentes) | servicios |
 | Listados alfabéticos con cursor compuesto (clave normalizada + id): estables aunque se inserten productos entre páginas | `postgres/comun.go` |
 
@@ -113,22 +113,20 @@ En desarrollo, sin `JWT_SECRET` se usa un secreto aleatorio (las sesiones no sob
 
 | Regla | Dónde |
 |---|---|
-| `POST /ventas` en **una transacción**: arma las líneas desde el catálogo (descripción, afectación, ICBPER, precio de lista o el de la sucursal), recalcula impuestos, resuelve cliente, turno, serie y número, inserta en `BORRADOR` (ventas + venta_detalles + venta_pagos) y confirma con `fn_confirmar_venta` (stock FEFO, factura → RUC, boleta > S/ 700 → documento, crédito → cliente) | `application/ventas.Registrar` |
-| Calculadora de impuestos pura: precios con IGV; por línea valor unitario y de venta, IGV e ICBPER (`cantidad × icbper_monto`); en cabecera gravadas/exoneradas/inafectas con el descuento global prorrateado (el último grupo absorbe el redondeo). Tasas de `empresa_configuracion`. Si no coincide con `total_esperado` → `422 TOTAL_NO_CUADRA` | `domain/ventas/impuestos.go` |
+| `POST /ventas` en **una transacción**: arma las líneas desde el catálogo (descripción, precio de lista o el de la sucursal), calcula subtotal y total, resuelve cliente, turno, serie y número, inserta en `BORRADOR` (ventas + venta_detalles + venta_pagos) y confirma con `fn_confirmar_venta` (stock FEFO, crédito → cliente) | `application/ventas.Registrar` |
+| Calculadora de totales pura: por línea `round2(cantidad × precio − descuento)` y en cabecera descuento global; si no coincide con `total_esperado` → `422 TOTAL_NO_CUADRA` | `domain/ventas/totales.go` |
 | Idempotencia por `id` del POS: reenviar devuelve `200` con la venta existente (también en carrera: el `23505` de la llave primaria se resuelve releyendo). Igual en jornadas, turnos, movimientos, devoluciones y abonos (por `id` del pago) | servicios |
 | Numeración: online, la serie indicada o la de la caja del turno con `fn_siguiente_correlativo`; offline, `serie_id` + `numero` + `fecha_emision` obligatorios (la base acepta stock negativo y adelanta el correlativo). Un número offline repetido → `409 DUPLICADO`. `fecha_negocio` sale de `fecha_emision` en hora de Lima | `application/ventas.numerar` |
 | Turno de la operación: el indicado (de la sucursal y abierto, salvo offline) o el turno abierto de la caja del dispositivo (o de la única caja activa de la sucursal). Con `requiere_caja_abierta` y sin turno → `422 CAJA_CERRADA` | `application/caja.TurnoOperativo` |
-| Precio distinto al de lista o producto libre exigen `ventas.precio_libre`; descuentos (de línea o global), `ventas.descuento`; saldo pendiente, `ventas.credito` y cliente registrado; origen FACTURADOR, `facturador.emitir`. Online, Yape/Plin/tarjeta exigen referencia; el vuelto solo en efectivo; los pagos no exceden el total | `application/ventas`, `domain/ventas.AplicarPagos` |
+| Precio distinto al de lista o producto libre exigen `ventas.precio_libre`; descuentos (de línea o global), `ventas.descuento`; saldo pendiente, `ventas.credito` y cliente registrado. Online, Yape/Plin/tarjeta exigen referencia; el vuelto solo en efectivo; los pagos no exceden el total | `application/ventas`, `domain/ventas.AplicarPagos` |
 | Cliente: `cliente_id` o datos del adquiriente; con `guardar` (por defecto) y documento se crea o actualiza en el CRM. `vendedor_id` es el usuario de un empleado activo | `resolverCliente` |
-| Anulación total con `fn_anular_venta`: reingresa a los mismos lotes y costo y, si `reembolsar`, registra el egreso por método en el turno abierto. Ya anulada → `409 CF005`; con devoluciones → `422 CF004`. La NC o baja SUNAT llega con la integración | `application/ventas.Anular` |
+| Anulación total con `fn_anular_venta`: reingresa a los mismos lotes y costo y, si `reembolsar`, registra el egreso por método en el turno abierto. Ya anulada → `409 CF005`; con devoluciones → `422 CF004` | `application/ventas.Anular` |
 | Devolución parcial, total o rebaja (`DESCUENTO`, sin reintegrar stock): líneas de la venta sin exceder lo pendiente; monto proporcional (con el descuento global prorrateado) si no se indica; reembolso ≤ devolución y ≤ lo cobrado; egreso `DEVOLUCION_CLIENTE` en el turno y `fn_aplicar_inventario_devolucion` | `domain/ventas.PrepararDevolucion` |
 | Una jornada abierta por sucursal y un turno abierto por caja (índices únicos parciales y verificación previa con mensaje claro → `409 DUPLICADO`). El turno exige jornada abierta y caja activa de la sucursal | `application/caja` |
 | **Cierre ciego**: con el turno abierto solo quien supervisa la caja (`jornadas.cerrar`) ve `monto_esperado` y `/turnos/{id}/resumen` (el cajero recibe `403`). Al cerrar (`fn_cerrar_turno`) se devuelven esperado, contado, diferencia y arqueo por método; el efectivo es obligatorio y los métodos digitales omitidos se dan por conciliados. Cierra quien lo abrió o un supervisor | `domain/caja.Turno.ParaVer`, `ValidarDeclarado` |
-| Movimientos: concepto del mismo tipo; un egreso exige `caja.egreso` y, en efectivo, no supera el efectivo esperado del turno. Solo se anulan movimientos manuales de un turno abierto (los reembolsos se revierten con su documento) y con motivo (migración 015) | `domain/caja.Movimiento` |
+| Movimientos: concepto del mismo tipo; un egreso exige `caja.egreso` y, en efectivo, no supera el efectivo esperado del turno. Solo se anulan movimientos manuales de un turno abierto (los reembolsos se revierten con su documento) y con motivo (migración 014) | `domain/caja.Movimiento` |
 | Toda mutación opera sobre la sucursal activa (`X-Sucursal-Id`); el contrato la declara ahora también en `actualizarCaja`, `cerrarJornada`, `cerrarTurno` y `anularMovimientoCaja` → `403 SUCURSAL_NO_PERMITIDA` | `caja.EnSucursal` |
 | KPIs de cajas: efectivo = cobros en efectivo de ventas completadas + ingresos − egresos en efectivo, del día y del mes de negocio | `postgres.CajaRepo.Kpis` |
-
-Todavía no se emite el comprobante electrónico: `comprobantes_electronicos.payload` debe guardar exactamente lo enviado a APIsPERU, así que se crea con esa integración. Ventas y devoluciones ya exponen `comprobante` cuando exista.
 
 ## Clientes y dashboard
 
@@ -137,8 +135,8 @@ Todavía no se emite el comprobante electrónico: `comprobantes_electronicos.pay
 | Alta idempotente: el mismo `id` o el mismo documento en la empresa devuelven `200` con el registro vigente (el POS remapea su id local) | `application/clientes.Crear` |
 | DNI de 8 dígitos y RUC con dígito verificador módulo 11 (igual que `fn_ruc_valido`), validados en el dominio para responder `400` con el campo exacto; nombres y correos normalizados | `domain/clientes.Normalizar` |
 | Métricas por cliente (compras, total, última compra, deuda, recurrente con 2+ compras) con un `LATERAL` sobre sus ventas completadas; listado alfabético con cursor compuesto y búsqueda sin tildes por nombre, documento o teléfono | `postgres.ClientesRepo` |
-| Consulta DNI/RUC: caché `consultas_documentos` (180 días DNI, 7 días RUC); sin proveedor contratado responde la caché aunque esté vencida o `503 SERVICIO_EXTERNO`. El proveedor se conecta implementando `domain/clientes.Consultor` | `application/clientes.ConsultarDocumento` |
-| Dashboard de la sucursal y fecha (por defecto hoy): ventas, ticket, cobros por método, tendencia de 7 días completada con ceros, top 5 productos, reposición (10), variantes sin stock, clientes nuevos y la jornada del día | `application/dashboard` + `postgres.DashboardRepo` (vistas de `013_vistas.sql`) |
+| Consulta DNI: caché `consultas_documentos` (180 días); sin proveedor contratado responde la caché aunque esté vencida o `503 SERVICIO_EXTERNO`. El proveedor se conecta implementando `domain/clientes.Consultor` | `application/clientes.ConsultarDni` |
+| Dashboard de la sucursal y fecha (por defecto hoy): ventas, ticket, cobros por método, tendencia de 7 días completada con ceros, top 5 productos, reposición (10), variantes sin stock, clientes nuevos y la jornada del día | `application/dashboard` + `postgres.DashboardRepo` (vistas de `012_vistas.sql`) |
 
 ## Sincronización offline
 
@@ -151,17 +149,17 @@ Protocolo completo en [`../docs/sync-offline.md`](../docs/sync-offline.md).
 | Push: cada operación en su propia transacción y en orden de `secuencia_local`, ejecutada por el **mismo caso de uso** que su endpoint online (mismas reglas, permisos e idempotencia por `id`) | `application/sincronizacion.Push` + `handlers.AplicadoresSync` |
 | Estados: lo ya aplicado responde `DUPLICADA`; lo rechazado repite su resultado; `CF005` (ya cerrado/anulado) es `DUPLICADA`; stock, duplicados e inmutables son `CONFLICTO`; errores transitorios y dependencias no aplicadas son `OMITIDA` y no se registran, para reintentarse | `domain/sincronizacion.ClasificarError` |
 | `jornada.abrir` sobre una sucursal que ya tiene jornada abierta se fusiona (devuelve el id existente); `cliente.guardar` con un documento ya registrado devuelve el id existente para que el POS remapee | `handlers/sync.go` |
-| Auditoría por lote y operación en `sync_lotes` / `sync_operaciones` (código de error hasta 40 caracteres, migración 016) | `postgres.SyncRepo` |
+| Auditoría por lote y operación en `sync_lotes` / `sync_operaciones` (código de error hasta 40 caracteres, migración 015) | `postgres.SyncRepo` |
 
 ## Contrato REST
 
-[`../api/openapi.yaml`](../api/openapi.yaml): 104 operaciones en 12 grupos (Sistema, Auth, RBAC, Contexto, Catálogo, Inventario, Compras, Ventas, Clientes, Caja, Dashboard, Sync).
+[`../api/openapi.yaml`](../api/openapi.yaml): 101 operaciones en 12 grupos (Sistema, Auth, RBAC, Contexto, Catálogo, Inventario, Compras, Ventas, Clientes, Caja, Dashboard, Sync).
 
 - Importes y cantidades viajan como **cadenas decimales** (`"389.00"`, `"1.500"`).
 - Errores: `application/problem+json` con `code` estable (`CF002`, `VALIDACION`, `TOTAL_NO_CUADRA`…) y `trace_id` = `X-Request-Id`.
 - Sucursal activa en `X-Sucursal-Id`; el token está ligado a la empresa (`POST /auth/contexto` para cambiarla).
 - Recursos que el POS crea offline (ventas, devoluciones, turnos, jornadas, movimientos, clientes) aceptan `id` del cliente; reenviar es idempotente (`200` con el recurso existente).
-- `POST /ventas`: el servidor recalcula IGV y totales; `total_esperado` del POS debe coincidir.
+- `POST /ventas`: el servidor recalcula subtotales y total; `total_esperado` del POS debe coincidir.
 - Sincronización: [`../docs/sync-offline.md`](../docs/sync-offline.md).
 
 Tras editar el contrato:
@@ -184,7 +182,7 @@ go run ./cmd/migrate -seeds catalogos,demo
 go run ./cmd/api
 ```
 
-`-seeds catalogos` es necesario también en producción (permisos y catálogos SUNAT); `demo` solo en desarrollo. El migrador usa un advisory lock (dos despliegues no migran a la vez) y se niega a continuar si una migración ya aplicada fue editada.
+`-seeds catalogos` es necesario también en producción (permisos y catálogos base); `demo` solo en desarrollo. El migrador usa un advisory lock (dos despliegues no migran a la vez) y se niega a continuar si una migración ya aplicada fue editada.
 
 En Windows, [`scripts/local.ps1`](scripts/local.ps1) inicia un PostgreSQL 17 local (por defecto en `%USERPROFILE%\sdk\pgsql17`) y la API en `http://localhost:8080`; `-Migrar` aplica migraciones y seeds demo y `-Detener` apaga PostgreSQL. Para probar a mano, [`api.http`](api.http) recorre login, apertura de jornada y turno, ventas, devolución, anulación, movimientos y cierre de caja con la extensión REST Client de VS Code.
 
@@ -200,21 +198,21 @@ La primera vez, `internal/e2e` descarga los binarios de PostgreSQL 17 (~30 MB, q
 
 | Prueba | Verifica |
 |---|---|
-| `internal/e2e` · Auth/RBAC (10 escenarios) | Contra PostgreSQL 17 real, con migraciones y seeds, y **cada respuesta validada contra el contrato**: login y perfil; bloqueo tras 5 fallos (429); rotación de refresh con reintento; logout que invalida el access token al instante; cajero limitado a su sucursal (403) y sin permisos de administración; registro de dispositivo con caja y series; cambio de cajero por PIN; roles y empleados (permisos desconocidos, duplicados, ADMINISTRADOR protegido, desactivación con efecto inmediato, autor en la auditoría); cambio de contraseña que cierra las otras sesiones; cambio de empresa con aislamiento entre empresas |
-| `internal/e2e` · Clientes y dashboard (2 escenarios) | Alta normalizada, reenvío por id y por documento (200), RUC inválido, sin documento; edición parcial, permiso, documento duplicado (409), 404; búsqueda por nombre y documento, `con_deuda`, paginación sin repetidos; KPIs; consulta DNI sin proveedor (503), RUC inválido (400) y desde caché; dashboard que cuadra con `/ventas/resumen`, tendencia de 7 días, día sin operación y acceso del cajero. Al final del día de ventas: top producto, cobros por método y jornada cerrada |
-| `internal/e2e` · Caja y ventas (2 escenarios) | **Caja:** cajas (permiso, duplicado, sucursal ajena, edición parcial); jornada única e idempotente; turno que exige jornada, caja de la sucursal y uno por caja; cierre ciego (el cajero no ve esperado ni resumen hasta cerrar; el supervisor sí); ingresos/egresos con concepto del tipo, tope de efectivo, filtros y paginación; anulación con motivo; cierre con diferencia −5.00 y arqueo; `CAJA_CERRADA` tras cerrar; consolidación de jornada y KPIs. **Ventas:** `CAJA_CERRADA` sin turno; IGV/ICBPER/exonerado (169.66 + 30.54 + 2.00 + 1.00) con vuelto; `TOTAL_NO_CUADRA`; FEFO por lote; reenvío idempotente sin doble descuento; permisos de precio libre y descuento; boleta con descuentos, producto libre y vendedor; boleta > S/ 700, factura sin RUC, stock insuficiente, referencia Yape, sobrepago; factura con cliente guardado y pago mixto; crédito con abono idempotente; venta offline con numeración local, continuidad de la serie y número repetido; filtros (incluido `cliente_id`), búsqueda y paginación; anulación con reembolso; devolución parcial idempotente; KPIs con rango; arqueo final en 0.00; jornada con 6 ventas; stock final e invariante del Kardex |
+| `internal/e2e` · Auth/RBAC (10 escenarios) | Contra PostgreSQL 17 real, con migraciones y seeds, y **cada respuesta validada contra el contrato**: login y perfil; bloqueo tras 5 fallos (429); rotación de refresh con reintento; logout que invalida el access token al instante; cajero limitado a su sucursal (403) y sin permisos de administración; registro de dispositivo con caja y serie; cambio de cajero por PIN; roles y empleados (permisos desconocidos, duplicados, ADMINISTRADOR protegido, desactivación con efecto inmediato, autor en la auditoría); cambio de contraseña que cierra las otras sesiones; cambio de empresa con aislamiento entre empresas |
+| `internal/e2e` · Clientes y dashboard (2 escenarios) | Alta normalizada, reenvío por id y por documento (200), RUC inválido, sin documento; edición parcial, permiso, documento duplicado (409), 404; búsqueda por nombre y documento, `con_deuda`, paginación sin repetidos; KPIs; consulta DNI sin proveedor (503), formato inválido (400) y desde caché; dashboard que cuadra con `/ventas/resumen`, tendencia de 7 días, día sin operación y acceso del cajero. Al final del día de ventas: top producto, cobros por método y jornada cerrada |
+| `internal/e2e` · Caja y ventas (2 escenarios) | **Caja:** cajas (permiso, duplicado, sucursal ajena, edición parcial); jornada única e idempotente; turno que exige jornada, caja de la sucursal y uno por caja; cierre ciego (el cajero no ve esperado ni resumen hasta cerrar; el supervisor sí); ingresos/egresos con concepto del tipo, tope de efectivo, filtros y paginación; anulación con motivo; cierre con diferencia −5.00 y arqueo; `CAJA_CERRADA` tras cerrar; consolidación de jornada y KPIs. **Ventas:** `CAJA_CERRADA` sin turno; múltiples líneas (202.20) con vuelto; `TOTAL_NO_CUADRA`; FEFO por lote; reenvío idempotente sin doble descuento; permisos de precio libre y descuento; ticket con descuentos, producto libre y vendedor; stock insuficiente, referencia Yape, sobrepago; ticket con cliente guardado y pago mixto; crédito con abono idempotente; venta offline con numeración local, continuidad de la serie y número repetido; filtros (incluido `cliente_id`), búsqueda y paginación; anulación con reembolso; devolución parcial idempotente; KPIs con rango; arqueo final en 0.00; jornada con 6 ventas; stock final e invariante del Kardex |
 | `internal/e2e` · Sync offline (2 escenarios) | **Pull:** estado de sync, cabecera de sucursal obligatoria, cursor que no avanza dentro de la ventana segura, carga inicial paginada de 100 en 100 con cursor monótono, las 27 tablas presentes, stock solo de la sucursal activa, cambio reciente entregado sin mover el cursor. **Push:** dispositivo desconocido (400); un día offline enviado desordenado (jornada → turno → cliente → venta offline T002-000007 → egreso) aplicado en orden; venta descuadrada `RECHAZADA` y su anulación dependiente `OMITIDA`; contadores del lote; reenvío del lote todo `DUPLICADA` sin doble descuento de stock; remapeo de cliente por documento, fusión de jornada, devolución con reintegro, cierre ciego del turno (esperado 90.00, diferencia 0.00) y de la jornada; volver a cerrar un turno cerrado es `DUPLICADA` |
-| `internal/e2e` · Catálogo e inventario (5 escenarios) | Maestros (duplicados sin distinguir tildes, edición parcial, valores en uso no se borran, RUC inválido); producto con lote, precio por sucursal, margen e inventario inicial; escaneo por código de barras y código interno (pote 5 lb = 592 / 74 = 8); SKU compartido pote/servicio (2 potes = 120 servicios, costo base 0.9); combo con disponibilidad = mínimo de componentes; cajero sin costos; paginación sin repetidos que cuadra con los KPIs; edición con variante nueva y bloqueo de cambio de factor; conteo físico, idempotencia, merma, stock insuficiente; transferencia con recepción parcial y sucursal equivocada (403); Kardex con documento de origen y sin valorización para el cajero; lotes por vencer; compra con IGV, duplicado, borrador registrado en otra sucursal (403) y anulación; invariante stock = suma del Kardex al final |
+| `internal/e2e` · Catálogo e inventario (5 escenarios) | Maestros (duplicados sin distinguir tildes, edición parcial, valores en uso no se borran, RUC inválido); producto con lote, precio por sucursal, margen e inventario inicial; escaneo por código de barras y código interno (pote 5 lb = 592 / 74 = 8); SKU compartido pote/servicio (2 potes = 120 servicios, costo base 0.9); combo con disponibilidad = mínimo de componentes; cajero sin costos; paginación sin repetidos que cuadra con los KPIs; edición con variante nueva y bloqueo de cambio de factor; conteo físico, idempotencia, merma, stock insuficiente; transferencia con recepción parcial y sucursal equivocada (403); Kardex con documento de origen y sin valorización para el cajero; lotes por vencer; compra registrada, duplicado, borrador registrado en otra sucursal (403) y anulación; invariante stock = suma del Kardex al final |
 | `security_test.go` | JWT ida y vuelta, firma ajena, expiración, `alg=none`, refresh opaco, bcrypt, limitador |
 | `domain/auth` | Reglas de roles (ADMINISTRADOR protegido, permisos desconocidos) y de sucursales permitidas |
-| `domain/ventas` | Calculadora de IGV/ICBPER (gravado, exonerado, inafecto, descuento de línea y global prorrateado, cantidades fraccionarias, invariantes de cuadre), `TOTAL_NO_CUADRA`, pagos mixtos, crédito y sobrepago; devoluciones (prorrateo, total que cierra exacto, lo ya devuelto, reembolso, rebajas) |
+| `domain/ventas` | Calculadora de totales (descuento de línea y global prorrateado, cantidades fraccionarias), `TOTAL_NO_CUADRA`, pagos mixtos, crédito y sobrepago; devoluciones (prorrateo, total que cierra exacto, lo ya devuelto, reembolso, rebajas) |
 | `domain/clientes`, `domain/dashboard` | Dígito verificador del RUC, normalización y validación de clientes; tendencia completada con ceros |
 | `domain/sincronizacion` | Corte de página con ventana segura, clasificación de errores en estados de operación |
 | `domain/caja` | Cierre ciego, declarado (efectivo obligatorio, métodos sin movimientos), movimientos válidos y anulables |
-| `domain/catalogo`, `domain/inventario` | Código SKU normalizado, reglas de producto/combos/variantes, margen, cálculo de compras con y sin IGV, coherencia de ajustes |
+| `domain/catalogo`, `domain/inventario` | Código SKU normalizado, reglas de producto/combos/variantes, margen, cálculo de compras, coherencia de ajustes |
 | `TestContratoEsValido` | `openapi.yaml` es OpenAPI 3.0 válido |
 | `TestCodigoGeneradoAlDia` | `openapi.gen.go` corresponde al contrato actual |
-| `TestOperacionesBienFormadas` | 104 operaciones con `operationId` único, `x-permiso` y respuesta `default` (Problem) |
+| `TestOperacionesBienFormadas` | 101 operaciones con `operationId` único, `x-permiso` y respuesta `default` (Problem) |
 | `TestPermisosExistenEnSeed` | todo permiso del contrato existe en la base |
 | `TestReglaDeDependencias` | ninguna capa importa hacia afuera |
 | `TestTraducir*` | `CF001…CF005`, `23505`, deadlocks → errores de dominio |
@@ -227,8 +225,7 @@ Patrón a seguir (el de Auth/RBAC): puertos en `domain/<módulo>`, servicio en `
 
 | Módulo | Implementar | Ubicación |
 |---|---|---|
-| Comprobantes SUNAT | emitir boleta/factura al confirmar y NC/baja al anular o devolver (cola en `comprobantes_electronicos`), PDF ticket/A4 y WhatsApp; habilita `descargarArchivoVenta`, `enviarVentaWhatsapp` y `reintentarComprobante` | `infrastructure/apisperu`, `application/ventas` |
-| Consulta DNI/RUC | cliente HTTP del proveedor elegido que implemente `domain/clientes.Consultor` | `infrastructure/consultadoc` |
+| Consulta DNI | cliente HTTP del proveedor elegido que implemente `domain/clientes.Consultor` | `infrastructure/consultadoc` |
 | Imágenes en R2 | conversión a `.webp` ≤ 500×500 y subida S3-compatible | `infrastructure/almacenamiento` |
 
 Los mensajes de validación del contrato llegan hoy en inglés (kin-openapi); traducirlos es parte de la Fase 3.

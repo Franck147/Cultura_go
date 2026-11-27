@@ -15,7 +15,7 @@ App de caja para tablets y celulares Android. Vende con o sin internet y se sinc
 | Pantalla | Funciones |
 |---|---|
 | **Login** | Correo y contraseña; registra el equipo como dispositivo (`identificador` estable) y lo liga a la caja de su sucursal; dirección del servidor configurable |
-| **Vender** | Catálogo local con búsqueda sin tildes por nombre o código; lector de códigos USB/Bluetooth (escribe el código + Enter); stock por presentación (pote/scoop); carrito con cantidades e ICBPER; cobro con efectivo (vuelto y billetes rápidos) o billeteras con número de operación |
+| **Vender** | Catálogo local con búsqueda sin tildes por nombre o código; lector de códigos USB/Bluetooth (escribe el código + Enter); stock por presentación (pote/scoop); carrito con cantidades; cobro con efectivo (vuelto y billetes rápidos) o billeteras con número de operación |
 | **Caja** | Abre turno (y la jornada si no existe), ventas del turno hechas en el equipo, cierre ciego con efectivo contado y diferencia calculada por el servidor |
 | **Sincronizar** | En línea / sin conexión, última sincronización, operaciones en cola con su estado (`APLICADA`, `RECHAZADA`, `OMITIDA`…) y su error |
 
@@ -25,7 +25,7 @@ App de caja para tablets y celulares Android. Vende con o sin internet y se sinc
 - **Caja:** abrir y cerrar turno sin conexión encola `jornada.abrir` → `turno.abrir` → `turno.cerrar` con sus dependencias.
 - **Sincronización:** al entrar, cada 45 s y tras cada venta offline. Primero push (lotes de hasta 500) y luego pull con el cursor guardado; después recalcula el catálogo y vuelve a descontar las ventas que aún no llegan al servidor.
 - **Réplica:** las 27 tablas del pull se guardan en una tabla genérica `filas (tabla, id, version, datos JSON)` y se consultan con `json_extract`. Así un cambio de columnas en el backend no obliga a migrar la base del equipo. El catálogo vendible (`catalogo`) se deriva de ahí.
-- Solo **tickets** por ahora: boletas y facturas quedan para cuando se integre SUNAT.
+- Emisión directa de **tickets de venta** (sin comprobantes electrónicos SUNAT).
 
 ## Estructura
 
@@ -67,5 +67,4 @@ C:\Users\PC\sdk\flutter\bin\flutter.bat build apk --debug      # build\app\outpu
 - Cambio de cajero por PIN sin cerrar sesión, también offline (los `pin_hash` ya llegan en la réplica).
 - Cliente en la venta, descuentos y precio libre (según permisos), pago mixto, venta al crédito.
 - Anulaciones, devoluciones y movimientos de caja desde el POS (la API y la sync ya los soportan).
-- Boletas y facturas (cuando se integre SUNAT).
 - Si una venta online llega al servidor pero se pierde la respuesta, el POS la reenvía como offline con otro número local; el servidor la reconoce por `id` (no la duplica), pero el número mostrado en el equipo puede diferir del real.

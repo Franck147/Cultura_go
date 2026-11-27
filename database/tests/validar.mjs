@@ -36,7 +36,7 @@ async function concurrencyTest() {
       FROM empresas e
       JOIN sucursales s ON s.empresa_id = e.id AND s.codigo = 'S02'
       JOIN usuarios u ON u.email = 'admin@culturafit.test'
-      JOIN series se ON se.sucursal_id = s.id AND se.tipo_comprobante = 'TICKET'
+      JOIN series se ON se.sucursal_id = s.id
       JOIN producto_variantes pv ON pv.empresa_id = e.id AND pv.codigo = 'MT-PLAT-CREA-400'
       JOIN productos p ON p.id = pv.producto_id
       JOIN metodos_pago mp ON mp.empresa_id = e.id AND mp.codigo = 'EFECTIVO'
@@ -50,14 +50,14 @@ async function concurrencyTest() {
     try {
       await c.query('BEGIN');
       const { rows: [v] } = await c.query(
-        `INSERT INTO ventas (empresa_id, sucursal_id, usuario_id, tipo_comprobante, serie_id, serie, numero, es_offline,
-                             op_gravadas, igv, total)
-         VALUES ($1, $2, $3, 'TICKET', $4, $5, $6, false, 100.85, 18.15, 119.00) RETURNING id`,
+        `INSERT INTO ventas (empresa_id, sucursal_id, usuario_id, serie_id, serie, numero, es_offline,
+                             subtotal, total)
+         VALUES ($1, $2, $3, $4, $5, $6, false, 119.00, 119.00) RETURNING id`,
         [ctx.empresa, ctx.sucursal, ctx.usuario, ctx.serie_id, ctx.serie, 1000 + i]);
       await c.query(
         `INSERT INTO venta_detalles (empresa_id, venta_id, item, variante_id, producto_id, descripcion, cantidad,
-                                     precio_unitario, valor_unitario, valor_venta, igv, total)
-         VALUES ($1, $2, 1, $3, $4, 'Creatina', 1, 119.00, 100.847458, 100.85, 18.15, 119.00)`,
+                                     precio_unitario, total)
+         VALUES ($1, $2, 1, $3, $4, 'Creatina', 1, 119.00, 119.00)`,
         [ctx.empresa, v.id, ctx.variante, ctx.producto]);
       await c.query(
         `INSERT INTO venta_pagos (empresa_id, venta_id, sucursal_id, metodo_pago_id, monto, usuario_id)

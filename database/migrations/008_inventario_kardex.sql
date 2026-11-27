@@ -29,7 +29,7 @@ CREATE INDEX ix_stock_sku ON stock (sku_id);
 CREATE INDEX ix_stock_reponer ON stock (sucursal_id) WHERE stock_minimo > 0 AND cantidad <= stock_minimo;
 CREATE INDEX ix_stock_agotado ON stock (sucursal_id) WHERE cantidad <= 0;
 COMMENT ON COLUMN stock.cantidad IS 'Saldo en unidad base del SKU. Fuente de verdad: suma de movimientos_stock.';
-COMMENT ON COLUMN stock.costo_promedio IS 'Costo promedio ponderado (sin IGV) por unidad base en esta sucursal.';
+COMMENT ON COLUMN stock.costo_promedio IS 'Costo promedio ponderado por unidad base en esta sucursal.';
 
 CREATE TABLE stock_lotes (
     id          uuid PRIMARY KEY DEFAULT uuid_v7(),

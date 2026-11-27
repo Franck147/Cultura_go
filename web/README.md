@@ -5,8 +5,8 @@ Panel administrativo en **Next.js 16** (App Router, React 19, Tailwind 4) que co
 | Pantalla | Consulta | Acciones | Permisos |
 |---|---|---|---|
 | **Inicio** | `GET /dashboard`: jornada, vendido y ticket, clientes nuevos, sin stock, ventas de 7 días, cobros por método, más vendidos, reponer pronto, últimas ventas | — | `dashboard.ver` |
-| **Clientes** | Cartera con compras, total, deuda y última compra; búsqueda y filtro con deuda | **Crear** (con consulta RENIEC/SUNAT cuando haya proveedor) y **editar** | `clientes.ver`, `clientes.crear`, `clientes.editar` |
-| **Ventas** | KPIs por rango, historial con filtros y detalle (IGV/ICBPER, pagos, devoluciones) | **Anular** (con reembolso al turno) y **devolver** por unidades con reembolso estimado | `ventas.ver`, `ventas.anular`, `ventas.devolucion` |
+| **Clientes** | Cartera con compras, total, deuda y última compra; búsqueda y filtro con deuda | **Crear** (con consulta DNI/RENIEC cuando haya proveedor) y **editar** | `clientes.ver`, `clientes.crear`, `clientes.editar` |
+| **Ventas** | KPIs por rango, historial con filtros y detalle (subtotal, descuentos, pagos, devoluciones) | **Anular** (con reembolso al turno) y **devolver** por unidades con reembolso estimado | `ventas.ver`, `ventas.anular`, `ventas.devolucion` |
 | **Caja** | Cajas y turnos (cierre ciego), jornadas, movimientos | **Abrir/cerrar jornada**, **abrir turno**, **ingreso/egreso**, **cerrar turno con arqueo** (ciego o declarado, con resultado y diferencia), **anular movimiento**, **crear/editar cajas** | `turnos.ver`, `jornadas.*`, `turnos.*`, `caja.*`, `cajas.gestionar` |
 | **Productos** | Catálogo con variantes, precio y stock | **Crear** (precio, códigos, inventario inicial con lote), **editar** precios/costos/datos, activar/desactivar, **eliminar** | `productos.*` |
 | **Inventario** | Stock, lotes por vencer, ajustes, transferencias y compras | **Ajuste** (conteo, merma, vencimiento, consumo, manual), **transferir** y **recibir** (parcial), **registrar/anular compra** con lote | `inventario.*`, `compras.*` |

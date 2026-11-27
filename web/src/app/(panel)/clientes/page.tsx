@@ -99,23 +99,22 @@ function FormCliente({ cliente, onCerrar }: { cliente?: Cliente; onCerrar: () =>
     tipo: (cliente?.tipo_documento ?? "1") as TipoDoc, numero: cliente?.numero_documento ?? "", nombre: cliente?.nombre_razon_social ?? "",
     telefono: cliente?.telefono ?? "", email: cliente?.email ?? "", direccion: cliente?.direccion ?? "",
     limite: cliente?.limite_credito ?? "0.00", notas: cliente?.notas ?? "", activo: cliente?.activo ?? true,
-    fuente: (cliente?.fuente_datos ?? "MANUAL") as "MANUAL" | "RENIEC" | "SUNAT",
+    fuente: (cliente?.fuente_datos ?? "MANUAL") as "MANUAL" | "RENIEC",
   });
   const [aviso, setAviso] = useState<string | null>(null);
   const [consultando, setConsultando] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
-  const consultable = (f.tipo === "1" && /^\d{8}$/.test(f.numero)) || (f.tipo === "6" && /^\d{11}$/.test(f.numero));
+  const consultable = f.tipo === "1" && /^\d{8}$/.test(f.numero);
 
   async function consultar() {
     setConsultando(true);
     setAviso(null);
     try {
-      const tipo = f.tipo === "6" ? "RUC" : "DNI";
-      const r = await ok(api.GET("/consultas/documento/{tipo}/{numero}", { params: { path: { tipo, numero: f.numero } } }));
+      const r = await ok(api.GET("/consultas/dni/{numero}", { params: { path: { numero: f.numero } } }));
       setF({ ...f, nombre: r.nombre_razon_social, direccion: r.direccion ?? f.direccion, fuente: r.fuente });
-      setAviso(`Datos de ${r.fuente}${r.desde_cache ? " (caché)" : ""}${r.estado_contribuyente ? ` · ${r.estado_contribuyente} / ${r.condicion_domicilio ?? ""}` : ""}`);
+      setAviso(`Datos de ${r.fuente}${r.desde_cache ? " (caché)" : ""}`);
     } catch (e) {
-      setAviso(e instanceof ErrorApi && e.status === 503 ? "La consulta RENIEC/SUNAT aún no está contratada: escribe los datos a mano." : e instanceof Error ? e.message : "No se pudo consultar");
+      setAviso(e instanceof ErrorApi && e.status === 503 ? "La consulta RENIEC aún no está configurada: escribe los datos a mano." : e instanceof Error ? e.message : "No se pudo consultar");
     } finally {
       setConsultando(false);
     }
@@ -145,10 +144,10 @@ function FormCliente({ cliente, onCerrar }: { cliente?: Cliente; onCerrar: () =>
           <Campo etiqueta="Número" className="sm:col-span-2">
             <div className="flex gap-2">
               <input value={f.numero} onChange={set("numero")} maxLength={15} disabled={f.tipo === "0"} className={campo} inputMode={f.tipo === "1" || f.tipo === "6" ? "numeric" : "text"} />
-              {(f.tipo === "1" || f.tipo === "6") && (
+              {f.tipo === "1" && (
                 <button type="button" onClick={consultar} disabled={!consultable || consultando}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-borde px-3 text-sm font-medium hover:bg-fondo disabled:opacity-50">
-                  <SearchCheck className="size-4" /> {f.tipo === "6" ? "SUNAT" : "RENIEC"}
+                  <SearchCheck className="size-4" /> RENIEC
                 </button>
               )}
             </div>

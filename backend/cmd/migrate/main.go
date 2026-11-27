@@ -2,7 +2,7 @@
 // opcionalmente, los seeds idempotentes.
 //
 //	go run ./cmd/migrate                       # solo migraciones
-//	go run ./cmd/migrate -seeds catalogos      # + catálogos SUNAT y permisos (producción)
+//	go run ./cmd/migrate -seeds catalogos      # + catálogos base y permisos (producción)
 //	go run ./cmd/migrate -seeds catalogos,demo # + datos demo (solo desarrollo)
 package main
 

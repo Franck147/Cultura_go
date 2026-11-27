@@ -174,8 +174,6 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.POST("/compras/:id/anular", k.Anular)
 	}
 
-	// descargarArchivoVenta, enviarVentaWhatsapp y reintentarComprobante quedan
-	// sin ruta (501) hasta integrar SUNAT (APIsPERU), PDF y WhatsApp.
 	if d.Ventas != nil {
 		h := handlers.Ventas{Svc: d.Ventas}
 		api.GET("/ventas", h.Listar)
@@ -215,7 +213,7 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.GET("/clientes/kpis", h.Kpis)
 		api.GET("/clientes/:id", h.Obtener)
 		api.PATCH("/clientes/:id", h.Actualizar)
-		api.GET("/consultas/documento/:tipo/:numero", h.ConsultarDocumento)
+		api.GET("/consultas/dni/:numero", h.ConsultarDni)
 	}
 
 	if d.Dashboard != nil {

@@ -12,8 +12,7 @@ import (
 	"culturafit/backend/internal/presentation/http/respuesta"
 )
 
-// Ventas: POS e historial. Descargar PDF/XML/CDR, enviar por WhatsApp y
-// reintentar el envío a SUNAT responden 501 hasta integrar APIsPERU y WhatsApp.
+// Ventas: POS e historial.
 type Ventas struct {
 	Svc *app.Servicio
 }
@@ -24,10 +23,6 @@ func (h Ventas) Listar(c *gin.Context) {
 	if e := queryTexto(c, "estado"); e != nil {
 		estado := domain.Estado(*e)
 		f.Estado = &estado
-	}
-	if t := queryTexto(c, "tipo_comprobante"); t != nil {
-		tipo := domain.TipoComprobante(*t)
-		f.TipoComprobante = &tipo
 	}
 	if b := queryBool(c, "con_saldo"); b != nil {
 		f.ConSaldo = *b
@@ -65,7 +60,7 @@ func (h Ventas) Crear(c *gin.Context) {
 
 // ventaCmd: VentaCrear del contrato → comando del caso de uso (online y sync).
 func ventaCmd(k *conv, req openapi.VentaCrear) app.RegistrarVenta {
-	cmd := app.RegistrarVenta{ID: req.Id, TipoComprobante: domain.TipoComprobante(req.TipoComprobante), SerieID: req.SerieId,
+	cmd := app.RegistrarVenta{ID: req.Id, SerieID: req.SerieId,
 		Numero: req.Numero, TurnoID: req.TurnoCajaId, ClienteID: req.ClienteId, VendedorID: req.VendedorId,
 		EsOffline: req.EsOffline != nil && *req.EsOffline, FechaEmision: req.FechaEmision, Observaciones: texto(req.Observaciones),
 		TotalEsperado: k.dec("total_esperado", req.TotalEsperado)}
@@ -84,9 +79,6 @@ func ventaCmd(k *conv, req openapi.VentaCrear) app.RegistrarVenta {
 			PrecioUnitario: k.dec("lineas.precio_unitario", l.PrecioUnitario), UnidadMedida: texto(l.UnidadMedida)}
 		if d := k.decP("lineas.descuento", l.Descuento); d != nil {
 			lc.Descuento = *d
-		}
-		if l.AfectacionIgv != nil {
-			lc.Afectacion = string(*l.AfectacionIgv)
 		}
 		cmd.Lineas = append(cmd.Lineas, lc)
 	}
@@ -129,7 +121,7 @@ func (h Ventas) Anular(c *gin.Context) {
 	if !ok || !leer(c, &req) {
 		return
 	}
-	v, err := h.Svc.Anular(c.Request.Context(), id, req.Motivo, texto(req.MotivoCodigo), req.Reembolsar == nil || *req.Reembolsar)
+	v, err := h.Svc.Anular(c.Request.Context(), id, req.Motivo, req.Reembolsar == nil || *req.Reembolsar)
 	responder(c, http.StatusOK, v, err, aVenta)
 }
 
@@ -149,7 +141,7 @@ func (h Ventas) Devolver(c *gin.Context) {
 }
 
 func devolucionCmd(k *conv, req openapi.DevolucionCrear) app.DevolucionCmd {
-	cmd := app.DevolucionCmd{ID: req.Id, Tipo: string(req.Tipo), MotivoCodigo: texto(req.MotivoCodigo), Motivo: req.Motivo,
+	cmd := app.DevolucionCmd{ID: req.Id, Tipo: string(req.Tipo), Motivo: req.Motivo,
 		ReintegraStock: req.ReintegraStock == nil || *req.ReintegraStock}
 	for _, l := range req.Lineas {
 		cmd.Lineas = append(cmd.Lineas, domain.LineaDevolucion{VentaDetalleID: l.VentaDetalleId,
@@ -172,9 +164,9 @@ func precio(d shared.Decimal) string {
 }
 
 func aVentaResumen(v domain.Venta) openapi.VentaResumen {
-	r := openapi.VentaResumen{Id: v.ID, NumeroCompleto: v.NumeroCompleto(), TipoComprobante: openapi.TipoComprobante(v.TipoComprobante),
+	r := openapi.VentaResumen{Id: v.ID, NumeroCompleto: v.NumeroCompleto(),
 		FechaEmision: v.FechaEmision, Total: dinero(v.Total), SaldoPendiente: dineroP(&v.SaldoPendiente),
-		Estado: openapi.EstadoVenta(v.Estado), EstadoPago: openapi.EstadoPago(v.EstadoPago), ComprobanteEstado: opcional(v.ComprobanteEstado),
+		Estado: openapi.EstadoVenta(v.Estado), EstadoPago: openapi.EstadoPago(v.EstadoPago),
 		Usuario: v.Usuario, CantidadItems: v.CantidadItems, EsOffline: &v.EsOffline}
 	if v.Cliente != nil {
 		r.ClienteNombre = opcional(v.Cliente.Nombre)
@@ -183,22 +175,19 @@ func aVentaResumen(v domain.Venta) openapi.VentaResumen {
 }
 
 func aVenta(v domain.Venta) openapi.Venta {
-	r := openapi.Venta{Id: v.ID, NumeroCompleto: v.NumeroCompleto(), TipoComprobante: openapi.TipoComprobante(v.TipoComprobante),
+	r := openapi.Venta{Id: v.ID, NumeroCompleto: v.NumeroCompleto(),
 		Serie: opcional(v.Serie), Estado: openapi.EstadoVenta(v.Estado), EstadoPago: openapi.EstadoPago(v.EstadoPago),
 		Origen: openapi.VentaOrigen(v.Origen), EsOffline: v.EsOffline, FechaEmision: v.FechaEmision, FechaNegocio: fechaOut(v.FechaNegocio),
 		Sucursal: openapi.Referencia{Id: v.SucursalID, Nombre: v.Sucursal}, CajaId: v.CajaID, TurnoCajaId: v.TurnoCajaID,
 		Usuario: openapi.Referencia{Id: v.UsuarioID, Nombre: v.Usuario}, Vendedor: refP(v.VendedorID, v.Vendedor), Moneda: v.Moneda,
-		OpGravadas: dinero(v.OpGravadas), OpExoneradas: dinero(v.OpExoneradas), OpInafectas: dinero(v.OpInafectas),
-		DescuentoItems: dinero(v.DescuentoItems), DescuentoGlobal: dinero(v.DescuentoGlobal), Igv: dinero(v.IGV), Icbper: dinero(v.ICBPER),
+		Subtotal: dinero(v.Subtotal), DescuentoItems: dinero(v.DescuentoItems), DescuentoGlobal: dinero(v.DescuentoGlobal),
 		Total: dinero(v.Total), TotalPagado: dinero(v.TotalPagado), Vuelto: dinero(v.Vuelto), SaldoPendiente: dinero(v.SaldoPendiente),
 		AnuladaEn: v.AnuladaEn, MotivoAnulacion: opcional(v.MotivoAnulacion), Observaciones: opcional(v.Observaciones),
-		Comprobante: aComprobante(v.Comprobante), Devoluciones: lista(mapear(v.Devoluciones, aDevolucion)),
+		Devoluciones: lista(mapear(v.Devoluciones, aDevolucion)),
 		Lineas: lista(mapear(v.Lineas, func(l domain.Linea) openapi.LineaVenta {
-			af := openapi.AfectacionIgv(l.Afectacion)
 			return openapi.LineaVenta{Id: l.ID, Item: l.Item, VarianteId: l.VarianteID, ProductoId: l.ProductoID, Codigo: opcional(l.Codigo),
 				Descripcion: l.Descripcion, UnidadMedida: l.UnidadMedida, Cantidad: cantidad(l.Cantidad), PrecioUnitario: precio(l.PrecioUnitario),
-				Descuento: dinero(l.Descuento), AfectacionIgv: &af, ValorVenta: dinero(l.ValorVenta), Igv: dinero(l.IGV),
-				Icbper: dineroP(&l.ICBPER), Total: dinero(l.Total), CantidadDevuelta: cantidadP(&l.CantidadDevuelta)}
+				Descuento: dinero(l.Descuento), Total: dinero(l.Total), CantidadDevuelta: cantidadP(&l.CantidadDevuelta)}
 		})),
 		Pagos: lista(mapear(v.Pagos, func(p domain.Pago) openapi.Pago {
 			return openapi.Pago{Id: p.ID, MetodoPagoId: p.MetodoPagoID, Metodo: p.Metodo, Tipo: openapi.TipoMetodoPago(p.TipoMetodo),
@@ -220,9 +209,9 @@ func aVenta(v domain.Venta) openapi.Venta {
 }
 
 func aDevolucion(d domain.Devolucion) openapi.Devolucion {
-	r := openapi.Devolucion{Id: d.ID, VentaId: d.VentaID, Tipo: openapi.DevolucionTipo(d.Tipo), MotivoCodigo: opcional(d.MotivoCodigo),
+	r := openapi.Devolucion{Id: d.ID, VentaId: d.VentaID, Tipo: openapi.DevolucionTipo(d.Tipo),
 		Motivo: d.Motivo, ReintegraStock: d.ReintegraStock, Total: dinero(d.Total), MontoReembolsado: dinero(d.MontoReembolsado),
-		Estado: openapi.DevolucionEstado(d.Estado), Fecha: d.Fecha, Comprobante: aComprobante(d.Comprobante)}
+		Estado: openapi.DevolucionEstado(d.Estado), Fecha: d.Fecha}
 	r.Lineas = lista(r.Lineas)
 	for _, l := range d.Lineas {
 		x := agregar(&r.Lineas)
@@ -234,14 +223,4 @@ func aDevolucion(d domain.Devolucion) openapi.Devolucion {
 		}
 	}
 	return r
-}
-
-func aComprobante(c *domain.Comprobante) *openapi.ComprobanteResumen {
-	if c == nil {
-		return nil
-	}
-	return &openapi.ComprobanteResumen{Id: c.ID, TipoDocumento: openapi.ComprobanteResumenTipoDocumento(c.TipoDocumento), Serie: c.Serie,
-		Numero: c.Numero, Estado: openapi.ComprobanteResumenEstado(c.Estado), SunatCodigo: opcional(c.SunatCodigo),
-		SunatMensaje: opcional(c.SunatMensaje), Hash: opcional(c.Hash), PdfUrl: opcional(c.PDFURL), XmlUrl: opcional(c.XMLURL),
-		CdrUrl: opcional(c.CDRURL)}
 }

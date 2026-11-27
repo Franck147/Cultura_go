@@ -1,5 +1,5 @@
 // Package clientes implementa los casos de uso del CRM: listado con métricas,
-// alta idempotente (por id y por documento), edición y consulta DNI/RUC.
+// alta idempotente (por id y por documento), edición y consulta DNI.
 package clientes
 
 import (
@@ -14,7 +14,7 @@ import (
 type Dependencias struct {
 	Tx       application.TxManager
 	Clientes domain.Repositorio
-	// Consultor es el proveedor DNI/RUC; nil mientras no se contrate uno
+	// Consultor es el proveedor DNI; nil mientras no se contrate uno
 	// (la consulta responde con la caché o 503 SERVICIO_EXTERNO).
 	Consultor domain.Consultor
 	Reloj     application.Reloj
@@ -185,27 +185,23 @@ func (s *Servicio) Actualizar(ctx context.Context, id shared.ID, cmd ClienteCmd)
 	return s.d.Clientes.PorID(ctx, a.EmpresaID, id)
 }
 
-// ConsultarDocumento: primero la caché (consultas_documentos, compartida por
+// ConsultarDni: primero la caché (consultas_documentos, compartida por
 // todas las empresas); si venció o no existe, el proveedor externo. Sin
 // proveedor configurado se usa la caché aunque esté vencida o se responde 503.
-func (s *Servicio) ConsultarDocumento(ctx context.Context, tipo, numero string) (domain.ConsultaDocumento, error) {
+func (s *Servicio) ConsultarDni(ctx context.Context, numero string) (domain.ConsultaDocumento, error) {
 	if _, err := actor(ctx); err != nil {
 		return domain.ConsultaDocumento{}, err
 	}
-	codigo := domain.DNI
-	if tipo == "RUC" {
-		codigo = domain.RUC
+	if !domain.DocumentoValido(domain.DNI, numero) {
+		return domain.ConsultaDocumento{}, shared.Validacion("Número de DNI inválido",
+			shared.ErrorCampo{Campo: "path.numero", Mensaje: "el DNI debe tener 8 dígitos"})
 	}
-	if !domain.DocumentoValido(codigo, numero) {
-		return domain.ConsultaDocumento{}, shared.Validacion("Número de documento inválido",
-			shared.ErrorCampo{Campo: "path.numero", Mensaje: "no es un " + tipo + " válido"})
-	}
-	cache, err := s.d.Clientes.ConsultaEnCache(ctx, tipo, numero)
+	cache, err := s.d.Clientes.ConsultaEnCache(ctx, "DNI", numero)
 	hayCache := err == nil
 	if err != nil && !esNoEncontrado(err) {
 		return domain.ConsultaDocumento{}, err
 	}
-	if hayCache && s.d.Reloj.Ahora().Sub(cache.ConsultadoEn) < domain.VigenciaCache(tipo) {
+	if hayCache && s.d.Reloj.Ahora().Sub(cache.ConsultadoEn) < domain.VigenciaCache("DNI") {
 		return cache, nil
 	}
 	if s.d.Consultor == nil {
@@ -213,16 +209,16 @@ func (s *Servicio) ConsultarDocumento(ctx context.Context, tipo, numero string) 
 			return cache, nil
 		}
 		return domain.ConsultaDocumento{}, shared.ServicioExterno(
-			"La consulta de " + tipo + " no está configurada: falta contratar el proveedor RENIEC/SUNAT")
+			"La consulta de DNI no está configurada: falta el proveedor RENIEC")
 	}
-	r, crudo, err := s.d.Consultor.Consultar(ctx, tipo, numero)
+	r, crudo, err := s.d.Consultor.Consultar(ctx, "DNI", numero)
 	if err != nil {
 		if hayCache && shared.Como(err).Tipo == shared.TipoServicioExterno {
 			return cache, nil
 		}
 		return domain.ConsultaDocumento{}, err
 	}
-	r.Tipo, r.Numero, r.ConsultadoEn = tipo, numero, s.d.Reloj.Ahora()
+	r.Tipo, r.Numero, r.Fuente, r.ConsultadoEn = "DNI", numero, "RENIEC", s.d.Reloj.Ahora()
 	if err := s.d.Clientes.GuardarConsulta(ctx, r, crudo); err != nil {
 		return domain.ConsultaDocumento{}, err
 	}

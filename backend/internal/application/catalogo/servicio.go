@@ -47,14 +47,13 @@ func sucursalDe(a shared.Actor) *shared.ID {
 	return &s
 }
 
-// VistaPrecios indica si el actor puede ver costos y la tasa de IGV para el margen.
-func (s *Servicio) VistaPrecios(ctx context.Context) (verCostos bool, igv shared.Decimal, err error) {
+// VistaPrecios indica si el actor puede ver costos y márgenes.
+func (s *Servicio) VistaPrecios(ctx context.Context) (verCostos bool, err error) {
 	a, err := actor(ctx)
 	if err != nil {
-		return false, igv, err
+		return false, err
 	}
-	e, err := s.d.Contexto.Empresa(ctx, a.EmpresaID)
-	return a.Tiene(PermisoVerCostos), e.Configuracion.IGVPorcentaje, err
+	return a.Tiene(PermisoVerCostos), nil
 }
 
 // ---------------------------------------------------------------- Categorías y marcas
@@ -267,7 +266,7 @@ func (s *Servicio) GuardarSku(ctx context.Context, id *shared.ID, k CambiosSku) 
 	if err != nil {
 		return domain.Sku{}, err
 	}
-	sku := domain.Sku{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, UnidadBase: "NIU", EsCompartido: true, Activo: true}
+	sku := domain.Sku{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, UnidadBase: "UND", EsCompartido: true, Activo: true}
 	if id == nil && (k.Codigo == nil || k.Nombre == nil) {
 		return sku, requerido("codigo y nombre")
 	}
@@ -386,8 +385,8 @@ type ProductoCmd struct {
 	Tipo                             *domain.TipoProducto
 	Nombre, NombreCorto, Descripcion *string
 	CategoriaID, MarcaID             *shared.ID
-	UnidadMedida, AfectacionIGV      *string
-	AplicaICBPER, Activo             *bool
+	UnidadMedida                     *string
+	Activo                           *bool
 	Variantes                        []VarianteCmd
 	VariantesEliminar                []shared.ID
 	Imagenes                         []ImagenCmd
@@ -645,8 +644,6 @@ func aplicarCabecera(p *domain.Producto, c ProductoCmd) {
 	asignar(&p.NombreCorto, c.NombreCorto)
 	asignar(&p.Descripcion, c.Descripcion)
 	asignar(&p.UnidadMedida, c.UnidadMedida)
-	asignar(&p.AfectacionIGV, c.AfectacionIGV)
-	asignar(&p.AplicaICBPER, c.AplicaICBPER)
 	asignar(&p.Activo, c.Activo)
 	if c.CategoriaID != nil {
 		p.CategoriaID = c.CategoriaID

@@ -1,11 +1,11 @@
 -- =============================================================================
--- Cultura Fit · Seed 001 · Catálogos SUNAT, ubigeo, planes y permisos RBAC
+-- Cultura Fit · Seed 001 · Catálogos base, ubigeo, planes y permisos RBAC
 -- Idempotente: se puede ejecutar varias veces.
 -- =============================================================================
 
--- Catálogo 06 · Documentos de identidad
-INSERT INTO sunat_tipos_documento (codigo, abreviatura, descripcion, longitud) VALUES
-    ('0', 'S/D',  'Documento tributario no domiciliado sin RUC', NULL),
+-- Documentos de identidad
+INSERT INTO tipos_documento_identidad (codigo, abreviatura, descripcion, longitud) VALUES
+    ('0', 'S/D',  'Sin documento', NULL),
     ('1', 'DNI',  'Documento Nacional de Identidad', 8),
     ('4', 'CE',   'Carnet de extranjería', 12),
     ('6', 'RUC',  'Registro Único de Contribuyentes', 11),
@@ -13,42 +13,17 @@ INSERT INTO sunat_tipos_documento (codigo, abreviatura, descripcion, longitud) V
     ('A', 'CDI',  'Cédula diplomática de identidad', 15)
 ON CONFLICT (codigo) DO NOTHING;
 
--- Catálogo 03 · Unidades de medida (subconjunto usado en retail)
-INSERT INTO sunat_unidades_medida (codigo, descripcion) VALUES
-    ('NIU', 'Unidad (bienes)'),
-    ('ZZ',  'Unidad (servicios)'),
-    ('KGM', 'Kilogramo'),
-    ('GRM', 'Gramo'),
-    ('LTR', 'Litro'),
-    ('MLT', 'Mililitro'),
-    ('BX',  'Caja'),
-    ('PK',  'Paquete')
+-- Unidades de medida
+INSERT INTO unidades_medida (codigo, descripcion) VALUES
+    ('UND', 'Unidad'),
+    ('KG',  'Kilogramo'),
+    ('G',   'Gramo'),
+    ('LB',  'Libra'),
+    ('L',   'Litro'),
+    ('ML',  'Mililitro'),
+    ('SRV', 'Servicio / scoop'),
+    ('PAQ', 'Paquete')
 ON CONFLICT (codigo) DO NOTHING;
-
--- Catálogo 07 · Afectación del IGV (tributo según catálogo 05)
-INSERT INTO sunat_afectaciones_igv (codigo, descripcion, tributo_codigo, tributo_nombre, es_gravada) VALUES
-    ('10', 'Gravado - Operación onerosa',   '1000', 'IGV', true),
-    ('20', 'Exonerado - Operación onerosa', '9997', 'EXO', false),
-    ('30', 'Inafecto - Operación onerosa',  '9998', 'INA', false),
-    ('40', 'Exportación de bienes o servicios', '9995', 'EXP', false)
-ON CONFLICT (codigo) DO NOTHING;
-
--- Catálogos 09 (NC) y 10 (ND)
-INSERT INTO sunat_motivos_nota (tipo_nota, codigo, descripcion) VALUES
-    ('07', '01', 'Anulación de la operación'),
-    ('07', '02', 'Anulación por error en el RUC'),
-    ('07', '03', 'Corrección por error en la descripción'),
-    ('07', '04', 'Descuento global'),
-    ('07', '05', 'Descuento por ítem'),
-    ('07', '06', 'Devolución total'),
-    ('07', '07', 'Devolución por ítem'),
-    ('07', '08', 'Bonificación'),
-    ('07', '09', 'Disminución en el valor'),
-    ('07', '10', 'Otros conceptos'),
-    ('08', '01', 'Intereses por mora'),
-    ('08', '02', 'Aumento en el valor'),
-    ('08', '03', 'Penalidades / otros conceptos')
-ON CONFLICT (tipo_nota, codigo) DO NOTHING;
 
 -- Ubigeo INEI · distritos urbanos de Huamanga (Ayacucho).
 -- Cargar el catálogo nacional completo (≈1 890 distritos) desde la fuente oficial INEI.
@@ -61,8 +36,8 @@ INSERT INTO ubigeos (codigo, departamento, provincia, distrito) VALUES
 ON CONFLICT (codigo) DO NOTHING;
 
 INSERT INTO planes (codigo, nombre, precio_mensual, max_sucursales, max_usuarios, max_productos, caracteristicas) VALUES
-    ('BASICO',      'Básico',      0,   1, 3,  500,   '{"facturacion_electronica": false, "reportes_avanzados": false}'),
-    ('EMPRESARIAL', 'Empresarial', 0,   5, 25, 10000, '{"facturacion_electronica": true, "reportes_avanzados": true, "offline": true}')
+    ('BASICO',      'Básico',      0,   1, 3,  500,   '{"reportes_avanzados": false}'),
+    ('EMPRESARIAL', 'Empresarial', 0,   5, 25, 10000, '{"reportes_avanzados": true, "offline": true}')
 ON CONFLICT (codigo) DO NOTHING;
 
 -- -----------------------------------------------------------------------------
@@ -74,7 +49,7 @@ INSERT INTO permisos (codigo, modulo, accion, descripcion, orden) VALUES
     ('jornadas.abrir',                   'jornadas',      'abrir',      'Abrir jornada de sucursal', 21),
     ('jornadas.cerrar',                  'jornadas',      'cerrar',     'Cerrar jornada de sucursal', 22),
     ('empresa.configurar',               'empresa',       'configurar', 'Editar datos de empresa y ajustes operativos', 30),
-    ('empresa.integraciones',            'empresa',       'integrar',   'Gestionar credenciales SUNAT, WhatsApp y R2', 31),
+    ('empresa.integraciones',            'empresa',       'integrar',   'Gestionar credenciales de consulta DNI y almacenamiento', 31),
     ('sucursales.gestionar',             'sucursales',    'gestionar',  'Crear y editar sucursales', 32),
     ('metodos_pago.gestionar',           'metodos_pago',  'gestionar',  'Gestionar métodos de pago y cuentas de cobro', 33),
     ('impresoras.configurar',            'impresoras',    'configurar', 'Configurar impresoras del dispositivo', 34),
@@ -94,11 +69,10 @@ INSERT INTO permisos (codigo, modulo, accion, descripcion, orden) VALUES
     ('ventas.descuento',                 'ventas',        'descuento',  'Aplicar descuentos', 61),
     ('ventas.precio_libre',              'ventas',        'precio',     'Vender producto libre o modificar precio', 62),
     ('ventas.ver',                       'ventas',        'ver',        'Ver historial de ventas', 63),
-    ('ventas.reimprimir',                'ventas',        'reimprimir', 'Reimprimir y reenviar comprobantes', 64),
+    ('ventas.reimprimir',                'ventas',        'reimprimir', 'Reimprimir y reenviar tickets', 64),
     ('ventas.anular',                    'ventas',        'anular',     'Anular ventas', 65),
-    ('ventas.devolucion',                'ventas',        'devolucion', 'Registrar devoluciones y notas de crédito', 66),
+    ('ventas.devolucion',                'ventas',        'devolucion', 'Registrar devoluciones', 66),
     ('ventas.credito',                   'ventas',        'credito',    'Vender al crédito y registrar abonos', 67),
-    ('facturador.emitir',                'facturador',    'emitir',     'Emitir comprobantes desde el facturador', 68),
     ('cajas.gestionar',                  'cajas',         'gestionar',  'Crear y editar cajas registradoras', 70),
     ('turnos.ver',                       'turnos',        'ver',        'Ver turnos y arqueos', 71),
     ('turnos.abrir',                     'turnos',        'abrir',      'Abrir turno de caja', 72),

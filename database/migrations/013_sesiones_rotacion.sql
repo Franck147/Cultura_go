@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 014 · Rotación de refresh tokens tolerante a reintentos
+-- Cultura Fit · 013 · Rotación de refresh tokens tolerante a reintentos
 --
 -- Cada /auth/refresh reemplaza el hash del refresh token. Si la respuesta se
 -- pierde (red inestable en tienda), el POS reintenta con el token anterior:

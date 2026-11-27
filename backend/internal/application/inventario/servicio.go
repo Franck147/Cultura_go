@@ -421,11 +421,7 @@ func (s *Servicio) CrearCompra(ctx context.Context, cmd CompraCmd) (domain.Compr
 			c.Detalles[i].ID = shared.NuevoID()
 			c.Detalles[i].Descripcion = d.Descripcion
 		}
-		empresa, err := s.d.Contexto.Empresa(ctx, a.EmpresaID)
-		if err != nil {
-			return err
-		}
-		if err := c.Calcular(empresa.Configuracion.IGVPorcentaje); err != nil {
+		if err := c.Calcular(); err != nil {
 			return err
 		}
 		if err := s.d.Inventario.CrearCompra(ctx, c); err != nil {

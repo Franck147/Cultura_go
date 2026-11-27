@@ -12,7 +12,6 @@ import { Campo, FormularioAccion, Modal, aCantidad, aDinero, campo } from "@/com
 
 type Producto = components["schemas"]["Producto"];
 type ProductoCrear = components["schemas"]["ProductoCrear"];
-type Afectacion = components["schemas"]["AfectacionIgv"];
 
 const INVALIDAR = ["dashboard", "productos", "productos-kpis", "stock", "reposicion", "lotes-por-vencer"];
 
@@ -37,7 +36,7 @@ export function NuevoProducto({ onCerrar }: { onCerrar: () => void }) {
   const { id: sucursalId } = useSucursal();
   const { categorias, marcas } = useMaestros();
   const [f, setF] = useState({
-    nombre: "", tipo: "BIEN" as "BIEN" | "SERVICIO", categoria: "", marca: "", afectacion: "10" as Afectacion,
+    nombre: "", tipo: "BIEN" as "BIEN" | "SERVICIO", categoria: "", marca: "",
     codigo: "", barras: "", precio: "", costo: "", lotes: false,
     stock: "", costoStock: "", lote: "", vence: "",
   });
@@ -64,7 +63,7 @@ export function NuevoProducto({ onCerrar }: { onCerrar: () => void }) {
     }
     return ok(api.POST("/productos", {
       body: {
-        nombre: f.nombre, tipo: f.tipo, afectacion_igv: f.afectacion, unidad_medida: f.tipo === "SERVICIO" ? "ZZ" : "NIU",
+        nombre: f.nombre, tipo: f.tipo, unidad_medida: f.tipo === "SERVICIO" ? "SRV" : "UND",
         categoria_id: f.categoria || undefined, marca_id: f.marca || undefined, variantes: [variante],
       },
     }));
@@ -75,11 +74,8 @@ export function NuevoProducto({ onCerrar }: { onCerrar: () => void }) {
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Crear producto">
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo etiqueta="Nombre" className="sm:col-span-2"><input required minLength={2} maxLength={150} value={f.nombre} onChange={set("nombre")} className={campo} placeholder="Ej.: Whey Protein Isolate 2 lb" /></Campo>
-          <Campo etiqueta="Tipo">
+          <Campo etiqueta="Tipo" className="sm:col-span-2">
             <select value={f.tipo} onChange={set("tipo")} className={campo}><option value="BIEN">Producto (con stock)</option><option value="SERVICIO">Servicio (sin stock)</option></select>
-          </Campo>
-          <Campo etiqueta="IGV">
-            <select value={f.afectacion} onChange={set("afectacion")} className={campo}><option value="10">Gravado (18 %)</option><option value="20">Exonerado</option><option value="30">Inafecto</option></select>
           </Campo>
           <SelectorMaestro etiqueta="Categoría" valor={f.categoria} onCambio={(v) => setF({ ...f, categoria: v })} opciones={categorias} />
           <SelectorMaestro etiqueta="Marca" valor={f.marca} onCambio={(v) => setF({ ...f, marca: v })} opciones={marcas} />
@@ -87,8 +83,8 @@ export function NuevoProducto({ onCerrar }: { onCerrar: () => void }) {
 
         <fieldset className="grid gap-4 rounded-lg border border-borde p-4 sm:grid-cols-2">
           <legend className="px-1 text-sm font-medium">Precio y códigos</legend>
-          <Campo etiqueta="Precio de venta (S/, con IGV)"><input required inputMode="decimal" value={f.precio} onChange={set("precio")} className={campo} placeholder="0.00" /></Campo>
-          <Campo etiqueta="Costo (S/, sin IGV)" ayuda="Para el margen"><input inputMode="decimal" value={f.costo} onChange={set("costo")} className={campo} /></Campo>
+          <Campo etiqueta="Precio de venta (S/)"><input required inputMode="decimal" value={f.precio} onChange={set("precio")} className={campo} placeholder="0.00" /></Campo>
+          <Campo etiqueta="Costo referencial (S/)" ayuda="Para el margen"><input inputMode="decimal" value={f.costo} onChange={set("costo")} className={campo} /></Campo>
           <Campo etiqueta="Código interno"><input maxLength={40} value={f.codigo} onChange={set("codigo")} className={campo} placeholder="Opcional" /></Campo>
           <Campo etiqueta="Código de barras"><input maxLength={64} value={f.barras} onChange={set("barras")} className={campo} placeholder="Opcional" /></Campo>
         </fieldset>

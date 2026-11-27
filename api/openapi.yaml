@@ -381,7 +381,7 @@ paths:
     get:
       tags: [Contexto]
       operationId: listarSeries
-      summary: Series de comprobantes de la sucursal
+      summary: Series de tickets de la sucursal
       parameters:
         - $ref: '#/components/parameters/SucursalActiva'
       responses:
@@ -1303,9 +1303,6 @@ paths:
         - name: estado
           in: query
           schema: { $ref: '#/components/schemas/EstadoVenta' }
-        - name: tipo_comprobante
-          in: query
-          schema: { $ref: '#/components/schemas/TipoComprobante' }
         - name: cliente_id
           in: query
           schema: { $ref: '#/components/schemas/Uuid' }
@@ -1329,11 +1326,11 @@ paths:
     post:
       tags: [Ventas]
       operationId: crearVenta
-      summary: Procesa una venta del POS o del facturador (idempotente por `id`)
+      summary: Procesa una venta del POS (idempotente por `id`)
       description: |
-        El servidor recalcula IGV y totales a partir de las líneas y rechaza con `422 TOTAL_NO_CUADRA` si no
-        coinciden con `total_esperado`. Descuenta stock (FEFO), registra pagos, numera y, si es boleta o factura,
-        encola el comprobante electrónico. Las ventas `es_offline` traen `serie` y `numero` de la caja del dispositivo.
+        El servidor recalcula los totales a partir de las líneas y rechaza con `422 TOTAL_NO_CUADRA` si no
+        coinciden con `total_esperado`. Descuenta stock (FEFO), registra pagos y numera el ticket.
+        Las ventas `es_offline` traen `serie` y `numero` de la caja del dispositivo.
       x-permiso: ventas.crear
       parameters:
         - $ref: '#/components/parameters/SucursalActiva'
@@ -1385,7 +1382,7 @@ paths:
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
-          description: Venta con líneas, pagos, devoluciones y comprobante
+          description: Venta con líneas, pagos y devoluciones
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Venta' }
@@ -1419,7 +1416,7 @@ paths:
     post:
       tags: [Ventas]
       operationId: anularVenta
-      summary: Anulación total (reingresa stock, reembolsa y emite NC o baja SUNAT)
+      summary: Anulación total (reingresa stock y reembolsa)
       x-permiso: ventas.anular
       parameters:
         - $ref: '#/components/parameters/SucursalActiva'
@@ -1443,7 +1440,7 @@ paths:
     post:
       tags: [Ventas]
       operationId: crearDevolucion
-      summary: Devolución total o parcial (Nota de Crédito si la venta fue boleta/factura)
+      summary: Devolución total o parcial
       x-permiso: ventas.devolucion
       parameters:
         - $ref: '#/components/parameters/SucursalActiva'
@@ -1465,67 +1462,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Devolucion' }
         '422': { $ref: '#/components/responses/ReglaNegocio' }
-  /ventas/{id}/archivo:
-    parameters:
-      - $ref: '#/components/parameters/Id'
-    get:
-      tags: [Ventas]
-      operationId: descargarArchivoVenta
-      summary: PDF (ticket 58/80 mm o A4), XML firmado o CDR de SUNAT
-      x-permiso: ventas.reimprimir
-      parameters:
-        - name: tipo
-          in: query
-          required: true
-          schema: { type: string, enum: [PDF_TICKET_58, PDF_TICKET_80, PDF_A4, XML, CDR] }
-      responses:
-        default: { $ref: '#/components/responses/Error' }
-        '200':
-          description: Archivo
-          content:
-            application/pdf:
-              schema: { type: string, format: binary }
-            application/xml:
-              schema: { type: string, format: binary }
-            application/zip:
-              schema: { type: string, format: binary }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /ventas/{id}/whatsapp:
-    parameters:
-      - $ref: '#/components/parameters/Id'
-    post:
-      tags: [Ventas]
-      operationId: enviarVentaWhatsapp
-      x-permiso: ventas.reimprimir
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/WhatsappRequest' }
-      responses:
-        default: { $ref: '#/components/responses/Error' }
-        '202':
-          description: Envío encolado
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/EnvioWhatsapp' }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /ventas/{id}/comprobante/reintentar:
-    parameters:
-      - $ref: '#/components/parameters/Id'
-    post:
-      tags: [Ventas]
-      operationId: reintentarComprobante
-      summary: Reintenta el envío a SUNAT de un comprobante pendiente o con error
-      x-permiso: ventas.reimprimir
-      responses:
-        default: { $ref: '#/components/responses/Error' }
-        '202':
-          description: Reintento encolado
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ComprobanteResumen' }
-        '409': { $ref: '#/components/responses/Conflicto' }
 
   # ---------------------------------------------------------------- Clientes
   /clientes:
@@ -1617,25 +1553,21 @@ paths:
               schema: { $ref: '#/components/schemas/Cliente' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
         '409': { $ref: '#/components/responses/Conflicto' }
-  /consultas/documento/{tipo}/{numero}:
+  /consultas/dni/{numero}:
     get:
       tags: [Clientes]
-      operationId: consultarDocumento
-      summary: Consulta DNI (RENIEC) o RUC (SUNAT) con caché
+      operationId: consultarDni
+      summary: Consulta DNI (RENIEC) con caché
       x-permiso: clientes.ver
       parameters:
-        - name: tipo
-          in: path
-          required: true
-          schema: { type: string, enum: [DNI, RUC] }
         - name: numero
           in: path
           required: true
-          schema: { type: string, pattern: '^[0-9]{8}([0-9]{3})?$' }
+          schema: { type: string, pattern: '^[0-9]{8}$' }
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
-          description: Datos del documento
+          description: Datos del DNI
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ConsultaDocumento' }
@@ -2163,7 +2095,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     ServicioExterno:
-      description: Proveedor externo (RENIEC/SUNAT/APIsPERU) no disponible
+      description: Proveedor externo (RENIEC) no disponible
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -2198,8 +2130,7 @@ components:
     TipoDocumentoIdentidad:
       type: string
       enum: ['0', '1', '4', '6', '7', 'A']
-      description: Catálogo 06 SUNAT (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
-    TipoComprobante: { type: string, enum: [TICKET, BOLETA, FACTURA] }
+      description: Tipo de documento (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
     TipoProducto: { type: string, enum: [BIEN, SERVICIO, COMBO] }
     EstadoStock: { type: string, enum: [OK, BAJO, SIN_STOCK] }
     EstadoVenta: { type: string, enum: [COMPLETADA, ANULADA] }
@@ -2207,10 +2138,6 @@ components:
     EstadoTransferencia: { type: string, enum: [BORRADOR, EN_TRANSITO, RECIBIDA, RECIBIDA_PARCIAL, ANULADA] }
     TipoMovimientoCaja: { type: string, enum: [INGRESO, EGRESO] }
     TipoMetodoPago: { type: string, enum: [EFECTIVO, TARJETA, BILLETERA, TRANSFERENCIA, OTRO] }
-    AfectacionIgv:
-      type: string
-      enum: ['10', '20', '30', '40']
-      description: Catálogo 07 SUNAT (10 gravado, 20 exonerado, 30 inafecto, 40 exportación)
     Problem:
       type: object
       required: [type, title, status, code]
@@ -2473,19 +2400,14 @@ components:
           items: { $ref: '#/components/schemas/CuentaCobro' }
     Configuracion:
       type: object
-      required: [modo_operacion, requiere_caja_abierta, permitir_stock_negativo, tipo_comprobante_defecto,
-                 usar_nombre_corto, usar_variantes, facturador_habilitado, igv_porcentaje, monto_boleta_identificar]
+      required: [modo_operacion, requiere_caja_abierta, permitir_stock_negativo,
+                 usar_nombre_corto, usar_variantes]
       properties:
         modo_operacion: { type: string, enum: [CON_CAJA, LIBRE] }
         requiere_caja_abierta: { type: boolean }
         permitir_stock_negativo: { type: boolean }
-        tipo_comprobante_defecto: { $ref: '#/components/schemas/TipoComprobante' }
         usar_nombre_corto: { type: boolean }
         usar_variantes: { type: boolean }
-        facturador_habilitado: { type: boolean }
-        igv_porcentaje: { $ref: '#/components/schemas/Decimal' }
-        icbper_monto: { $ref: '#/components/schemas/Dinero' }
-        monto_boleta_identificar: { $ref: '#/components/schemas/Dinero' }
         dias_alerta_vencimiento: { type: integer }
         ticket_nota_pie: { type: string, nullable: true }
         ticket_mostrar_terminos: { type: boolean }
@@ -2528,11 +2450,10 @@ components:
         orden: { type: integer }
     Serie:
       type: object
-      required: [id, tipo_comprobante, serie, correlativo_actual, activo]
+      required: [id, serie, correlativo_actual, activo]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
-        tipo_comprobante: { type: string, enum: [TICKET, BOLETA, FACTURA, NOTA_CREDITO, NOTA_DEBITO] }
-        serie: { type: string, example: B001 }
+        serie: { type: string, example: T001 }
         correlativo_actual: { type: integer }
         caja_id: { $ref: '#/components/schemas/Uuid' }
         activo: { type: boolean }
@@ -2644,7 +2565,7 @@ components:
         id: { $ref: '#/components/schemas/Uuid' }
         codigo: { type: string, example: WHEY-GS-CHOC }
         nombre: { type: string }
-        unidad_base: { type: string, example: NIU }
+        unidad_base: { type: string, example: UND }
         es_compartido: { type: boolean }
         controla_lotes: { type: boolean }
         activo: { type: boolean }
@@ -2730,7 +2651,7 @@ components:
         cantidad: { $ref: '#/components/schemas/Cantidad' }
     Producto:
       type: object
-      required: [id, tipo, nombre, unidad_medida, afectacion_igv, aplica_icbper, tiene_variantes, activo, imagenes, variantes]
+      required: [id, tipo, nombre, unidad_medida, tiene_variantes, activo, imagenes, variantes]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         tipo: { $ref: '#/components/schemas/TipoProducto' }
@@ -2740,8 +2661,6 @@ components:
         categoria: { $ref: '#/components/schemas/Referencia' }
         marca: { $ref: '#/components/schemas/Referencia' }
         unidad_medida: { type: string }
-        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
-        aplica_icbper: { type: boolean }
         tiene_variantes: { type: boolean }
         activo: { type: boolean }
         imagenes:
@@ -2828,9 +2747,7 @@ components:
         descripcion: { type: string, maxLength: 2000 }
         categoria_id: { $ref: '#/components/schemas/Uuid' }
         marca_id: { $ref: '#/components/schemas/Uuid' }
-        unidad_medida: { type: string, maxLength: 3, default: NIU }
-        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
-        aplica_icbper: { type: boolean }
+        unidad_medida: { type: string, maxLength: 3, default: UND }
         variantes:
           type: array
           minItems: 1
@@ -2848,8 +2765,6 @@ components:
         descripcion: { type: string, maxLength: 2000 }
         categoria_id: { $ref: '#/components/schemas/Uuid' }
         marca_id: { $ref: '#/components/schemas/Uuid' }
-        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
-        aplica_icbper: { type: boolean }
         activo: { type: boolean }
         variantes:
           type: array
@@ -2875,14 +2790,12 @@ components:
         variante: { $ref: '#/components/schemas/Variante' }
     ProductoResumen:
       type: object
-      required: [id, nombre, tipo, afectacion_igv, unidad_medida, aplica_icbper]
+      required: [id, nombre, tipo, unidad_medida]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         nombre: { type: string }
         nombre_corto: { type: string, nullable: true }
         tipo: { $ref: '#/components/schemas/TipoProducto' }
-        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
-        aplica_icbper: { type: boolean }
         unidad_medida: { type: string }
         imagen_url: { type: string, nullable: true }
     Proveedor:
@@ -3111,7 +3024,7 @@ components:
     # ------------------------------------------------------------ Compras
     Compra:
       type: object
-      required: [id, sucursal_id, tipo_documento, fecha_emision, moneda, subtotal, igv, total, estado, detalles]
+      required: [id, sucursal_id, tipo_documento, fecha_emision, moneda, subtotal, total, estado, detalles]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         sucursal_id: { $ref: '#/components/schemas/Uuid' }
@@ -3125,7 +3038,6 @@ components:
         tipo_cambio: { $ref: '#/components/schemas/Decimal' }
         condicion_pago: { type: string, enum: [CONTADO, CREDITO] }
         subtotal: { $ref: '#/components/schemas/Dinero' }
-        igv: { $ref: '#/components/schemas/Dinero' }
         otros_cargos: { $ref: '#/components/schemas/Dinero' }
         total: { $ref: '#/components/schemas/Dinero' }
         monto_pagado: { $ref: '#/components/schemas/Dinero' }
@@ -3139,7 +3051,7 @@ components:
           items: { $ref: '#/components/schemas/CompraDetalle' }
     CompraDetalle:
       type: object
-      required: [id, item, variante_id, descripcion, cantidad, costo_unitario, subtotal, igv, total]
+      required: [id, item, variante_id, descripcion, cantidad, costo_unitario, subtotal, total]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         item: { type: integer }
@@ -3149,7 +3061,6 @@ components:
         costo_unitario: { $ref: '#/components/schemas/Decimal' }
         descuento: { $ref: '#/components/schemas/Dinero' }
         subtotal: { $ref: '#/components/schemas/Dinero' }
-        igv: { $ref: '#/components/schemas/Dinero' }
         total: { $ref: '#/components/schemas/Dinero' }
         lote: { type: string, nullable: true }
         fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
@@ -3188,7 +3099,7 @@ components:
               cantidad: { $ref: '#/components/schemas/Cantidad' }
               costo_unitario:
                 allOf: [{ $ref: '#/components/schemas/Decimal' }]
-                description: Sin IGV, por unidad de la variante comprada
+                description: Costo final por unidad de la variante comprada
               descuento: { $ref: '#/components/schemas/Dinero' }
               codigo_lote: { type: string, maxLength: 40 }
               fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
@@ -3219,11 +3130,10 @@ components:
         cantidad: { $ref: '#/components/schemas/Cantidad' }
         precio_unitario:
           allOf: [{ $ref: '#/components/schemas/PrecioUnitario' }]
-          description: Con IGV. Distinto al de lista exige ventas.precio_libre
+          description: Precio final. Distinto al de lista exige ventas.precio_libre
         descuento:
           allOf: [{ $ref: '#/components/schemas/Dinero' }]
-          description: Descuento total de la línea con IGV (exige ventas.descuento)
-        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
+          description: Descuento total de la línea (exige ventas.descuento)
         unidad_medida: { type: string, maxLength: 3 }
     PagoInput:
       type: object
@@ -3240,12 +3150,11 @@ components:
         referencia: { type: string, maxLength: 60, description: N.º de operación Yape/Plin/voucher }
     VentaCrear:
       type: object
-      required: [id, tipo_comprobante, lineas, pagos, total_esperado]
+      required: [id, lineas, pagos, total_esperado]
       properties:
         id:
           allOf: [{ $ref: '#/components/schemas/Uuid' }]
           description: UUIDv7 generado por el POS; llave de idempotencia
-        tipo_comprobante: { $ref: '#/components/schemas/TipoComprobante' }
         serie_id:
           allOf: [{ $ref: '#/components/schemas/Uuid' }]
           description: Opcional online (el servidor elige la serie de la caja); obligatorio offline
@@ -3260,7 +3169,7 @@ components:
         cliente_id: { $ref: '#/components/schemas/Uuid' }
         cliente: { $ref: '#/components/schemas/ClienteSnapshot' }
         vendedor_id: { $ref: '#/components/schemas/Uuid' }
-        origen: { type: string, enum: [POS, FACTURADOR], default: POS }
+        origen: { type: string, enum: [POS], default: POS }
         es_offline: { type: boolean, default: false }
         fecha_emision:
           allOf: [{ $ref: '#/components/schemas/FechaHora' }]
@@ -3282,7 +3191,7 @@ components:
           description: Total calculado por el POS; debe coincidir con el del servidor
     LineaVenta:
       type: object
-      required: [id, item, descripcion, unidad_medida, cantidad, precio_unitario, descuento, valor_venta, igv, total]
+      required: [id, item, descripcion, unidad_medida, cantidad, precio_unitario, descuento, total]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         item: { type: integer }
@@ -3294,10 +3203,6 @@ components:
         cantidad: { $ref: '#/components/schemas/Cantidad' }
         precio_unitario: { $ref: '#/components/schemas/PrecioUnitario' }
         descuento: { $ref: '#/components/schemas/Dinero' }
-        afectacion_igv: { $ref: '#/components/schemas/AfectacionIgv' }
-        valor_venta: { $ref: '#/components/schemas/Dinero' }
-        igv: { $ref: '#/components/schemas/Dinero' }
-        icbper: { $ref: '#/components/schemas/Dinero' }
         total: { $ref: '#/components/schemas/Dinero' }
         cantidad_devuelta: { $ref: '#/components/schemas/Cantidad' }
     Pago:
@@ -3314,35 +3219,19 @@ components:
         referencia: { type: string, nullable: true }
         turno_caja_id: { $ref: '#/components/schemas/Uuid' }
         fecha: { $ref: '#/components/schemas/FechaHora' }
-    ComprobanteResumen:
-      type: object
-      required: [id, tipo_documento, serie, numero, estado]
-      properties:
-        id: { $ref: '#/components/schemas/Uuid' }
-        tipo_documento: { type: string, enum: ['01', '03', '07', '08'] }
-        serie: { type: string }
-        numero: { type: integer }
-        estado: { type: string, enum: [PENDIENTE, ENVIADO, ACEPTADO, OBSERVADO, RECHAZADO, ERROR, POR_ANULAR, ANULADO] }
-        sunat_codigo: { type: string, nullable: true }
-        sunat_mensaje: { type: string, nullable: true }
-        hash: { type: string, nullable: true }
-        pdf_url: { type: string, nullable: true }
-        xml_url: { type: string, nullable: true }
-        cdr_url: { type: string, nullable: true }
     Venta:
       type: object
-      required: [id, numero_completo, tipo_comprobante, estado, estado_pago, origen, es_offline, fecha_emision,
-                 fecha_negocio, sucursal, usuario, moneda, op_gravadas, op_exoneradas, op_inafectas, descuento_items,
-                 descuento_global, igv, icbper, total, total_pagado, vuelto, saldo_pendiente, lineas, pagos, devoluciones]
+      required: [id, numero_completo, estado, estado_pago, origen, es_offline, fecha_emision,
+                 fecha_negocio, sucursal, usuario, moneda, subtotal, descuento_items,
+                 descuento_global, total, total_pagado, vuelto, saldo_pendiente, lineas, pagos, devoluciones]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
-        numero_completo: { type: string, example: B001-000123 }
-        tipo_comprobante: { $ref: '#/components/schemas/TipoComprobante' }
+        numero_completo: { type: string, example: T001-000123 }
         serie: { type: string }
         numero: { type: integer }
         estado: { $ref: '#/components/schemas/EstadoVenta' }
         estado_pago: { $ref: '#/components/schemas/EstadoPago' }
-        origen: { type: string, enum: [POS, FACTURADOR, WEB, API] }
+        origen: { type: string, enum: [POS, WEB, API] }
         es_offline: { type: boolean }
         fecha_emision: { $ref: '#/components/schemas/FechaHora' }
         fecha_negocio: { $ref: '#/components/schemas/Fecha' }
@@ -3360,13 +3249,9 @@ components:
             numero_documento: { type: string, nullable: true }
             nombre: { type: string }
         moneda: { type: string }
-        op_gravadas: { $ref: '#/components/schemas/Dinero' }
-        op_exoneradas: { $ref: '#/components/schemas/Dinero' }
-        op_inafectas: { $ref: '#/components/schemas/Dinero' }
+        subtotal: { $ref: '#/components/schemas/Dinero' }
         descuento_items: { $ref: '#/components/schemas/Dinero' }
         descuento_global: { $ref: '#/components/schemas/Dinero' }
-        igv: { $ref: '#/components/schemas/Dinero' }
-        icbper: { $ref: '#/components/schemas/Dinero' }
         total: { $ref: '#/components/schemas/Dinero' }
         total_pagado: { $ref: '#/components/schemas/Dinero' }
         vuelto: { $ref: '#/components/schemas/Dinero' }
@@ -3380,24 +3265,21 @@ components:
         devoluciones:
           type: array
           items: { $ref: '#/components/schemas/Devolucion' }
-        comprobante: { $ref: '#/components/schemas/ComprobanteResumen' }
         anulada_en: { $ref: '#/components/schemas/FechaHora' }
         motivo_anulacion: { type: string, nullable: true }
         observaciones: { type: string, nullable: true }
     VentaResumen:
       type: object
-      required: [id, numero_completo, tipo_comprobante, fecha_emision, total, estado, estado_pago, usuario, cantidad_items]
+      required: [id, numero_completo, fecha_emision, total, estado, estado_pago, usuario, cantidad_items]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         numero_completo: { type: string }
-        tipo_comprobante: { $ref: '#/components/schemas/TipoComprobante' }
         fecha_emision: { $ref: '#/components/schemas/FechaHora' }
         cliente_nombre: { type: string, nullable: true }
         total: { $ref: '#/components/schemas/Dinero' }
         saldo_pendiente: { $ref: '#/components/schemas/Dinero' }
         estado: { $ref: '#/components/schemas/EstadoVenta' }
         estado_pago: { $ref: '#/components/schemas/EstadoPago' }
-        comprobante_estado: { type: string, nullable: true }
         usuario: { type: string }
         cantidad_items: { type: integer }
         es_offline: { type: boolean }
@@ -3417,7 +3299,6 @@ components:
       required: [motivo]
       properties:
         motivo: { type: string, minLength: 3, maxLength: 300 }
-        motivo_codigo: { type: string, pattern: '^[0-9]{2}$', default: '01' }
         reembolsar:
           type: boolean
           default: true
@@ -3428,7 +3309,6 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         tipo: { type: string, enum: [DEVOLUCION_TOTAL, DEVOLUCION_PARCIAL, DESCUENTO] }
-        motivo_codigo: { type: string, pattern: '^[0-9]{2}$', example: '07' }
         motivo: { type: string, minLength: 3, maxLength: 300 }
         reintegra_stock: { type: boolean, default: true }
         lineas:
@@ -3456,7 +3336,6 @@ components:
         id: { $ref: '#/components/schemas/Uuid' }
         venta_id: { $ref: '#/components/schemas/Uuid' }
         tipo: { type: string, enum: [ANULACION, DEVOLUCION_TOTAL, DEVOLUCION_PARCIAL, DESCUENTO] }
-        motivo_codigo: { type: string, nullable: true }
         motivo: { type: string }
         reintegra_stock: { type: boolean }
         total: { $ref: '#/components/schemas/Dinero' }
@@ -3472,20 +3351,6 @@ components:
               venta_detalle_id: { $ref: '#/components/schemas/Uuid' }
               cantidad: { $ref: '#/components/schemas/Cantidad' }
               monto: { $ref: '#/components/schemas/Dinero' }
-        comprobante: { $ref: '#/components/schemas/ComprobanteResumen' }
-    WhatsappRequest:
-      type: object
-      required: [telefono]
-      properties:
-        telefono: { type: string, pattern: '^\+?[0-9]{9,15}$', example: '+51966000000' }
-    EnvioWhatsapp:
-      type: object
-      required: [id, telefono, estado, created_at]
-      properties:
-        id: { $ref: '#/components/schemas/Uuid' }
-        telefono: { type: string }
-        estado: { type: string, enum: [PENDIENTE, ENVIADO, ENTREGADO, LEIDO, FALLIDO] }
-        created_at: { $ref: '#/components/schemas/FechaHora' }
 
     # ------------------------------------------------------------ Clientes
     Cliente:
@@ -3502,9 +3367,7 @@ components:
         telefono: { type: string, nullable: true }
         email: { type: string, nullable: true }
         fecha_nacimiento: { $ref: '#/components/schemas/Fecha' }
-        estado_contribuyente: { type: string, nullable: true }
-        condicion_domicilio: { type: string, nullable: true }
-        fuente_datos: { type: string, enum: [MANUAL, RENIEC, SUNAT] }
+        fuente_datos: { type: string, enum: [MANUAL, RENIEC] }
         limite_credito: { $ref: '#/components/schemas/Dinero' }
         notas: { type: string, nullable: true }
         activo: { type: boolean }
@@ -3532,7 +3395,7 @@ components:
         telefono: { type: string, maxLength: 20 }
         email: { type: string, format: email }
         fecha_nacimiento: { $ref: '#/components/schemas/Fecha' }
-        fuente_datos: { type: string, enum: [MANUAL, RENIEC, SUNAT] }
+        fuente_datos: { type: string, enum: [MANUAL, RENIEC] }
         limite_credito: { $ref: '#/components/schemas/Dinero' }
         notas: { type: string, maxLength: 500 }
         activo: { type: boolean }
@@ -3548,7 +3411,7 @@ components:
       type: object
       required: [tipo, numero, nombre_razon_social, fuente, desde_cache, consultado_en]
       properties:
-        tipo: { type: string, enum: [DNI, RUC] }
+        tipo: { type: string, enum: [DNI] }
         numero: { type: string }
         nombre_razon_social: { type: string }
         nombres: { type: string, nullable: true }
@@ -3556,9 +3419,7 @@ components:
         apellido_materno: { type: string, nullable: true }
         direccion: { type: string, nullable: true }
         ubigeo: { type: string, nullable: true }
-        estado_contribuyente: { type: string, nullable: true, example: ACTIVO }
-        condicion_domicilio: { type: string, nullable: true, example: HABIDO }
-        fuente: { type: string, enum: [RENIEC, SUNAT] }
+        fuente: { type: string, enum: [RENIEC] }
         desde_cache: { type: boolean }
         consultado_en: { $ref: '#/components/schemas/FechaHora' }
 

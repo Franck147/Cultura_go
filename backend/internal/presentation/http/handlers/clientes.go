@@ -11,7 +11,7 @@ import (
 	"culturafit/backend/internal/presentation/http/respuesta"
 )
 
-// Clientes: CRM con métricas de compra y consulta DNI/RUC con caché.
+// Clientes: CRM con métricas de compra y consulta DNI con caché.
 type Clientes struct {
 	Svc *app.Servicio
 }
@@ -92,18 +92,13 @@ func (h Clientes) Kpis(c *gin.Context) {
 	})
 }
 
-func (h Clientes) ConsultarDocumento(c *gin.Context) {
-	r, err := h.Svc.ConsultarDocumento(c.Request.Context(), c.Param("tipo"), c.Param("numero"))
+func (h Clientes) ConsultarDni(c *gin.Context) {
+	r, err := h.Svc.ConsultarDni(c.Request.Context(), c.Param("numero"))
 	responder(c, http.StatusOK, r, err, func(x domain.ConsultaDocumento) openapi.ConsultaDocumento {
-		fuente := "RENIEC"
-		if x.Tipo == "RUC" {
-			fuente = "SUNAT"
-		}
-		return openapi.ConsultaDocumento{Tipo: openapi.ConsultaDocumentoTipo(x.Tipo), Numero: x.Numero,
+		return openapi.ConsultaDocumento{Tipo: openapi.DNI, Numero: x.Numero,
 			NombreRazonSocial: x.NombreRazonSocial, Nombres: opcional(x.Nombres), ApellidoPaterno: opcional(x.ApellidoPaterno),
 			ApellidoMaterno: opcional(x.ApellidoMaterno), Direccion: opcional(x.Direccion), Ubigeo: opcional(x.Ubigeo),
-			EstadoContribuyente: opcional(x.EstadoContribuyente), CondicionDomicilio: opcional(x.CondicionDomicilio),
-			Fuente: openapi.ConsultaDocumentoFuente(fuente), DesdeCache: x.DesdeCache, ConsultadoEn: x.ConsultadoEn}
+			Fuente: openapi.ConsultaDocumentoFuenteRENIEC, DesdeCache: x.DesdeCache, ConsultadoEn: x.ConsultadoEn}
 	})
 }
 
@@ -111,7 +106,6 @@ func aCliente(x domain.Cliente) openapi.Cliente {
 	r := openapi.Cliente{Id: x.ID, TipoDocumento: openapi.TipoDocumentoIdentidad(x.TipoDocumento), NumeroDocumento: opcional(x.NumeroDocumento),
 		NombreRazonSocial: x.NombreRazonSocial, NombreComercial: opcional(x.NombreComercial), Direccion: opcional(x.Direccion),
 		Ubigeo: opcional(x.Ubigeo), Telefono: opcional(x.Telefono), Email: opcional(x.Email), FechaNacimiento: fechaOutP(x.FechaNacimiento),
-		EstadoContribuyente: opcional(x.EstadoContribuyente), CondicionDomicilio: opcional(x.CondicionDomicilio),
 		FuenteDatos: openapi.ClienteFuenteDatos(x.FuenteDatos), LimiteCredito: dineroP(&x.LimiteCredito), Notas: opcional(x.Notas),
 		Activo: x.Activo, CreatedAt: x.CreatedAt}
 	m := nuevo(&r.Metricas)

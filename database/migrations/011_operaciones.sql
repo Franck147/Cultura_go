@@ -1,5 +1,5 @@
 -- =============================================================================
--- Cultura Fit · 012 · Provisionamiento de empresas y operaciones transaccionales
+-- Cultura Fit · 011 · Provisionamiento de empresas y operaciones transaccionales
 --
 -- Funciones que el backend invoca dentro de su transacción. Concentran las
 -- reglas que deben ser atómicas sin importar el cliente (API online, sync
@@ -102,7 +102,6 @@ DECLARE
     s          series%ROWTYPE;
     v_lineas   integer;
     v_suma     numeric;
-    v_umbral   numeric;
     r          record;
 BEGIN
     SELECT * INTO v FROM ventas WHERE id = p_venta_id FOR UPDATE;
@@ -114,13 +113,16 @@ BEGIN
     END IF;
 
     SELECT * INTO s FROM series WHERE id = v.serie_id;
-    IF NOT FOUND OR s.tipo_comprobante <> v.tipo_comprobante OR s.serie <> v.serie OR s.sucursal_id <> v.sucursal_id THEN
-        RAISE EXCEPTION 'Serie inválida para la venta % (%/%)', p_venta_id, v.tipo_comprobante, v.serie USING ERRCODE = 'CF003';
+    IF NOT FOUND OR s.serie <> v.serie OR s.sucursal_id <> v.sucursal_id THEN
+        RAISE EXCEPTION 'Serie inválida para la venta % (%)', p_venta_id, v.serie USING ERRCODE = 'CF003';
     END IF;
 
     SELECT count(*), coalesce(sum(total), 0) INTO v_lineas, v_suma FROM venta_detalles WHERE venta_id = p_venta_id;
     IF v_lineas = 0 THEN
         RAISE EXCEPTION 'La venta no tiene líneas' USING ERRCODE = 'CF004';
+    END IF;
+    IF v.subtotal <> v_suma THEN
+        RAISE EXCEPTION 'El subtotal (%) no cuadra con las líneas (%)', v.subtotal, v_suma USING ERRCODE = 'CF004';
     END IF;
     IF v_suma - v.descuento_global + v.redondeo <> v.total THEN
         RAISE EXCEPTION 'El total (%) no cuadra con las líneas (% - descuento % + redondeo %)',
@@ -130,38 +132,31 @@ BEGIN
         RAISE EXCEPTION 'Una venta con saldo pendiente requiere cliente' USING ERRCODE = 'CF004';
     END IF;
 
-    SELECT monto_boleta_identificar INTO v_umbral FROM empresa_configuracion WHERE empresa_id = v.empresa_id;
-    IF v.tipo_comprobante = 'BOLETA' AND v.total > coalesce(v_umbral, 700) AND v.cliente_numero_documento IS NULL THEN
-        RAISE EXCEPTION 'Boletas mayores a S/ % deben identificar al cliente', v_umbral USING ERRCODE = 'CF004';
-    END IF;
+    FOR r IN
+        SELECT d.id AS detalle_id, d.variante_id, e.sku_id, e.cantidad_base
+          FROM venta_detalles d
+         CROSS JOIN LATERAL fn_explotar_variante(d.variante_id, d.cantidad) e
+         WHERE d.venta_id = p_venta_id
+           AND d.variante_id IS NOT NULL
+         ORDER BY e.sku_id, d.item
+    LOOP
+        PERFORM fn_kardex_salida(
+            v.empresa_id, v.sucursal_id, r.sku_id, r.cantidad_base, 'VENTA',
+            p_variante_id       => r.variante_id,
+            p_venta_detalle_id  => r.detalle_id,
+            p_usuario_id        => v.usuario_id,
+            p_fecha             => v.fecha_emision,
+            p_permitir_negativo => p_permitir_negativo OR v.es_offline);
+    END LOOP;
 
-    IF v.afecta_inventario THEN
-        FOR r IN
-            SELECT d.id AS detalle_id, d.variante_id, e.sku_id, e.cantidad_base
-              FROM venta_detalles d
-             CROSS JOIN LATERAL fn_explotar_variante(d.variante_id, d.cantidad) e
-             WHERE d.venta_id = p_venta_id
-               AND d.variante_id IS NOT NULL
-             ORDER BY e.sku_id, d.item
-        LOOP
-            PERFORM fn_kardex_salida(
-                v.empresa_id, v.sucursal_id, r.sku_id, r.cantidad_base, 'VENTA',
-                p_variante_id       => r.variante_id,
-                p_venta_detalle_id  => r.detalle_id,
-                p_usuario_id        => v.usuario_id,
-                p_fecha             => v.fecha_emision,
-                p_permitir_negativo => p_permitir_negativo OR v.es_offline);
-        END LOOP;
-
-        UPDATE venta_detalles d
-           SET costo_unitario = round(k.costo / d.cantidad, 6)
-          FROM (SELECT m.venta_detalle_id, -sum(m.costo_total) AS costo
-                  FROM movimientos_stock m
-                  JOIN venta_detalles vd ON vd.id = m.venta_detalle_id
-                 WHERE vd.venta_id = p_venta_id
-                 GROUP BY m.venta_detalle_id) k
-         WHERE d.id = k.venta_detalle_id;
-    END IF;
+    UPDATE venta_detalles d
+       SET costo_unitario = round(k.costo / d.cantidad, 6)
+      FROM (SELECT m.venta_detalle_id, -sum(m.costo_total) AS costo
+              FROM movimientos_stock m
+              JOIN venta_detalles vd ON vd.id = m.venta_detalle_id
+             WHERE vd.venta_id = p_venta_id
+             GROUP BY m.venta_detalle_id) k
+     WHERE d.id = k.venta_detalle_id;
 
     UPDATE series SET correlativo_actual = v.numero
      WHERE id = v.serie_id AND correlativo_actual < v.numero;
@@ -246,13 +241,11 @@ $$;
 
 -- Anulación total: devolución tipo ANULACION, reingreso de stock y, si se
 -- indica el turno, egreso de caja por lo cobrado (por método de pago).
--- La NC o comunicación de baja SUNAT la gestiona el backend aparte.
 CREATE OR REPLACE FUNCTION fn_anular_venta(
     p_venta_id      uuid,
     p_usuario_id    uuid,
     p_motivo        text,
-    p_turno_caja_id uuid DEFAULT NULL,
-    p_motivo_codigo char(2) DEFAULT '01'
+    p_turno_caja_id uuid DEFAULT NULL
 ) RETURNS ventas
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -271,15 +264,15 @@ BEGIN
         RAISE EXCEPTION 'La venta tiene devoluciones parciales; registre una devolución por el saldo' USING ERRCODE = 'CF004';
     END IF;
 
-    INSERT INTO devoluciones (empresa_id, sucursal_id, venta_id, turno_caja_id, usuario_id, tipo, motivo_codigo,
+    INSERT INTO devoluciones (empresa_id, sucursal_id, venta_id, turno_caja_id, usuario_id, tipo,
                               motivo, reintegra_stock, total, monto_reembolsado)
-    VALUES (v.empresa_id, v.sucursal_id, v.id, p_turno_caja_id, p_usuario_id, 'ANULACION', p_motivo_codigo,
-            p_motivo, v.afecta_inventario, v.total,
+    VALUES (v.empresa_id, v.sucursal_id, v.id, p_turno_caja_id, p_usuario_id, 'ANULACION',
+            p_motivo, true, v.total,
             CASE WHEN p_turno_caja_id IS NULL THEN 0 ELSE least(v.total_pagado, v.total) END)
     RETURNING id INTO v_dev_id;
 
     INSERT INTO devolucion_detalles (empresa_id, devolucion_id, venta_detalle_id, cantidad, monto, reintegra_stock)
-    SELECT v.empresa_id, v_dev_id, d.id, d.cantidad, d.total, v.afecta_inventario
+    SELECT v.empresa_id, v_dev_id, d.id, d.cantidad, d.total, true
       FROM venta_detalles d
      WHERE d.venta_id = p_venta_id;
 

@@ -1,5 +1,5 @@
 // Package clientes modela el CRM: clientes con sus métricas de compra y la
-// consulta de documentos (DNI en RENIEC, RUC en SUNAT) con caché.
+// consulta de DNI en RENIEC con caché.
 package clientes
 
 import (
@@ -11,7 +11,6 @@ import (
 	"culturafit/backend/internal/domain/shared"
 )
 
-// Catálogo 06 SUNAT.
 const (
 	SinDocumento = "0"
 	DNI          = "1"
@@ -40,11 +39,9 @@ type Cliente struct {
 	Ubigeo              string
 	Telefono            string
 	Email               string
-	FechaNacimiento     *time.Time
-	EstadoContribuyente string
-	CondicionDomicilio  string
-	FuenteDatos         string
-	LimiteCredito       shared.Decimal
+	FechaNacimiento    *time.Time
+	FuenteDatos        string
+	LimiteCredito      shared.Decimal
 	SucursalRegistroID  *shared.ID
 	Notas               string
 	Activo              bool
@@ -58,7 +55,7 @@ var (
 	correo      = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 )
 
-// RucValido verifica el dígito de control del RUC (módulo 11 de SUNAT).
+// RucValido verifica el dígito de control del RUC (módulo 11).
 func RucValido(ruc string) bool {
 	if len(ruc) != 11 || !soloDigitos.MatchString(ruc) {
 		return false
@@ -164,30 +161,23 @@ type Filtro struct {
 	Cursor    string
 }
 
-// ConsultaDocumento es la respuesta de RENIEC (DNI) o SUNAT (RUC).
+// ConsultaDocumento es la respuesta de RENIEC (DNI).
 type ConsultaDocumento struct {
-	Tipo                string // DNI o RUC
-	Numero              string
-	NombreRazonSocial   string
-	Nombres             string
-	ApellidoPaterno     string
-	ApellidoMaterno     string
-	Direccion           string
-	Ubigeo              string
-	EstadoContribuyente string
-	CondicionDomicilio  string
-	Fuente              string // RENIEC o SUNAT
-	Proveedor           string
-	DesdeCache          bool
-	ConsultadoEn        time.Time
+	Tipo              string // DNI
+	Numero            string
+	NombreRazonSocial string
+	Nombres           string
+	ApellidoPaterno   string
+	ApellidoMaterno   string
+	Direccion         string
+	Ubigeo            string
+	Fuente            string // RENIEC
+	Proveedor         string
+	DesdeCache        bool
+	ConsultadoEn      time.Time
 }
 
-// VigenciaCache: los datos de una persona casi no cambian; el estado y la
-// condición de un RUC sí (se revisan cada semana).
-func VigenciaCache(tipo string) time.Duration {
-	if tipo == "RUC" {
-		return 7 * 24 * time.Hour
-	}
+func VigenciaCache(_ string) time.Duration {
 	return 180 * 24 * time.Hour
 }
 
@@ -203,9 +193,9 @@ type Repositorio interface {
 	GuardarConsulta(ctx context.Context, c ConsultaDocumento, respuesta []byte) error
 }
 
-// Consultor es el proveedor externo de consultas DNI/RUC (apis.net.pe,
-// apiperu.dev, decolecta…). Devuelve shared.ErrNoEncontrado si el documento no
-// existe y un error de servicio externo si el proveedor falla.
+// Consultor es el proveedor externo de consultas DNI (decolecta, apis.net.pe…).
+// Devuelve shared.ErrNoEncontrado si el DNI no existe y un error de servicio
+// externo si el proveedor falla.
 type Consultor interface {
 	Consultar(ctx context.Context, tipo, numero string) (ConsultaDocumento, []byte, error)
 }

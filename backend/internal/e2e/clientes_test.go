@@ -107,9 +107,9 @@ func TestClientes(t *testing.T) {
 		t.Errorf("KPIs de clientes: %+v", kpis)
 	}
 
-	// Consulta DNI/RUC: sin proveedor responde la caché o 503
-	esperarError(t, kc.llamar(t, http.MethodGet, "/consultas/documento/DNI/44556677", nil), http.StatusServiceUnavailable, "SERVICIO_EXTERNO")
-	esperarError(t, kc.llamar(t, http.MethodGet, "/consultas/documento/RUC/20100070971", nil), http.StatusBadRequest, "VALIDACION")
+	// Consulta DNI: sin proveedor responde la caché o 503
+	esperarError(t, kc.llamar(t, http.MethodGet, "/consultas/dni/44556677", nil), http.StatusServiceUnavailable, "SERVICIO_EXTERNO")
+	esperarError(t, kc.llamar(t, http.MethodGet, "/consultas/dni/1234", nil), http.StatusBadRequest, "VALIDACION")
 	if _, err := bd.Exec(context.Background(),
 		`INSERT INTO consultas_documentos (tipo_documento, numero, nombre_razon_social, proveedor, respuesta)
 		 VALUES ('1', '44556677', 'PEREZ LOPEZ, ANA', 'prueba',
@@ -117,7 +117,7 @@ func TestClientes(t *testing.T) {
 		                           "ApellidoMaterno": "LOPEZ", "Fuente": "RENIEC"}}')`); err != nil {
 		t.Fatal(err)
 	}
-	r = kc.llamar(t, http.MethodGet, "/consultas/documento/DNI/44556677", nil)
+	r = kc.llamar(t, http.MethodGet, "/consultas/dni/44556677", nil)
 	esperar(t, r, http.StatusOK)
 	var consulta openapi.ConsultaDocumento
 	r.json(t, &consulta)

@@ -422,22 +422,22 @@ func (r *InventarioRepo) CrearCompra(ctx context.Context, c inventario.Compra) e
 	}
 	if _, err := db.Exec(ctx,
 		`INSERT INTO compras (id, empresa_id, sucursal_id, proveedor_id, tipo_documento, serie, numero, fecha_emision,
-		                     fecha_vencimiento, moneda, tipo_cambio, condicion_pago, subtotal, igv, otros_cargos, total,
+		                     fecha_vencimiento, moneda, tipo_cambio, condicion_pago, subtotal, otros_cargos, total,
 		                     origen, archivo_url, datos_ocr, usuario_id, observaciones)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21)`,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19, $20)`,
 		c.ID, c.EmpresaID, c.SucursalID, c.ProveedorID, c.TipoDocumento, nuloSiVacio(c.Serie), nuloSiVacio(c.Numero),
-		c.FechaEmision, c.FechaVencimiento, c.Moneda, c.TipoCambio, c.CondicionPago, c.Subtotal, c.IGV, c.OtrosCargos,
+		c.FechaEmision, c.FechaVencimiento, c.Moneda, c.TipoCambio, c.CondicionPago, c.Subtotal, c.OtrosCargos,
 		c.Total, c.Origen, nuloSiVacio(c.ArchivoURL), ocr, c.UsuarioID, nuloSiVacio(c.Observaciones)); err != nil {
 		return Traducir(err)
 	}
 	for _, d := range c.Detalles {
 		if _, err := db.Exec(ctx,
 			`INSERT INTO compra_detalles (id, empresa_id, compra_id, item, variante_id, descripcion, cantidad, costo_unitario,
-			                             descuento, subtotal, igv, total, codigo_lote, fecha_vencimiento, actualizar_costo,
+			                             descuento, subtotal, total, codigo_lote, fecha_vencimiento, actualizar_costo,
 			                             precio_venta_sugerido)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 			d.ID, c.EmpresaID, c.ID, d.Item, d.VarianteID, d.Descripcion, d.Cantidad, d.CostoUnitario, d.Descuento,
-			d.Subtotal, d.IGV, d.Total, nuloSiVacio(d.CodigoLote), d.FechaVencimiento, d.ActualizarCosto,
+			d.Subtotal, d.Total, nuloSiVacio(d.CodigoLote), d.FechaVencimiento, d.ActualizarCosto,
 			d.PrecioVentaSugerido); err != nil {
 			return Traducir(err)
 		}
@@ -457,14 +457,14 @@ func (r *InventarioRepo) AnularCompra(ctx context.Context, id, usuarioID shared.
 
 const consultaCompra = `SELECT c.id, c.empresa_id, c.sucursal_id, c.proveedor_id, coalesce(p.razon_social, ''), c.tipo_documento,
 	coalesce(c.serie, ''), coalesce(c.numero, ''), c.fecha_emision, c.fecha_vencimiento, c.moneda, c.tipo_cambio,
-	c.condicion_pago, c.subtotal, c.igv, c.otros_cargos, c.total, c.monto_pagado, c.estado, c.origen,
+	c.condicion_pago, c.subtotal, c.otros_cargos, c.total, c.monto_pagado, c.estado, c.origen,
 	coalesce(c.archivo_url, ''), coalesce(c.observaciones, ''), c.usuario_id, c.registrada_en
 	FROM compras c LEFT JOIN proveedores p ON p.id = c.proveedor_id`
 
 func escanearCompra(f escaner) (inventario.Compra, error) {
 	var c inventario.Compra
 	err := f.Scan(&c.ID, &c.EmpresaID, &c.SucursalID, &c.ProveedorID, &c.Proveedor, &c.TipoDocumento, &c.Serie, &c.Numero,
-		&c.FechaEmision, &c.FechaVencimiento, &c.Moneda, &c.TipoCambio, &c.CondicionPago, &c.Subtotal, &c.IGV,
+		&c.FechaEmision, &c.FechaVencimiento, &c.Moneda, &c.TipoCambio, &c.CondicionPago, &c.Subtotal,
 		&c.OtrosCargos, &c.Total, &c.MontoPagado, &c.Estado, &c.Origen, &c.ArchivoURL, &c.Observaciones, &c.UsuarioID,
 		&c.RegistradaEn)
 	return c, err
@@ -514,14 +514,14 @@ func (r *InventarioRepo) detallesCompra(ctx context.Context, cs []inventario.Com
 	}
 	return recorrer(ctx, Conexion(ctx, r.pool),
 		`SELECT d.compra_id, d.id, d.item, d.variante_id, coalesce(d.descripcion, ''), d.cantidad, d.costo_unitario, d.descuento,
-		        d.subtotal, d.igv, d.total, coalesce(l.codigo, d.codigo_lote, ''), coalesce(l.fecha_vencimiento, d.fecha_vencimiento),
+		        d.subtotal, d.total, coalesce(l.codigo, d.codigo_lote, ''), coalesce(l.fecha_vencimiento, d.fecha_vencimiento),
 		        d.actualizar_costo, d.precio_venta_sugerido
 		   FROM compra_detalles d LEFT JOIN lotes l ON l.id = d.lote_id
 		  WHERE d.compra_id = ANY($1) ORDER BY d.item`, []any{ids}, func(f pgx.Rows) error {
 			var cid shared.ID
 			var d inventario.DetalleCompra
 			if err := f.Scan(&cid, &d.ID, &d.Item, &d.VarianteID, &d.Descripcion, &d.Cantidad, &d.CostoUnitario, &d.Descuento,
-				&d.Subtotal, &d.IGV, &d.Total, &d.CodigoLote, &d.FechaVencimiento, &d.ActualizarCosto, &d.PrecioVentaSugerido); err != nil {
+				&d.Subtotal, &d.Total, &d.CodigoLote, &d.FechaVencimiento, &d.ActualizarCosto, &d.PrecioVentaSugerido); err != nil {
 				return err
 			}
 			cs[pos[cid]].Detalles = append(cs[pos[cid]].Detalles, d)
