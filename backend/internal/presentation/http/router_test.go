@@ -157,6 +157,22 @@ func TestSeguridadSegunContrato(t *testing.T) {
 	if w := hacer(r, http.MethodGet, "/api/v1/health", "", nil); w.Code != http.StatusOK {
 		t.Errorf("health es público y respondió %d", w.Code)
 	}
+
+	reqCookie := httptest.NewRequest(http.MethodGet, "/api/v1/ventas", nil)
+	reqCookie.Header.Set("X-Sucursal-Id", suc["X-Sucursal-Id"])
+	reqCookie.AddCookie(&http.Cookie{Name: "cf_access_token", Value: "valido"})
+	wc := httptest.NewRecorder()
+	r.ServeHTTP(wc, reqCookie)
+	validarProblem(t, wc, http.StatusNotImplemented, shared.CodigoNoImplementado)
+}
+
+func TestErroresValidacionEnEspanol(t *testing.T) {
+	w := hacer(nuevoRouter(t, nil, nil), http.MethodPost, "/api/v1/auth/login", `{"email":"no-email","password":"123"}`, nil)
+	p := validarProblem(t, w, http.StatusBadRequest, shared.CodigoValidacion)
+	cuerpo := w.Body.String()
+	if strings.Contains(cuerpo, "minimum string length is") || strings.Contains(cuerpo, "doesn't match the format") {
+		t.Errorf("se esperaban mensajes traducidos al español, llegó: %v (%s)", p, cuerpo)
+	}
 }
 
 func TestActorLlegaAlHandler(t *testing.T) {

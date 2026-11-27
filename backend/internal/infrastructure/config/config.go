@@ -32,6 +32,12 @@ type Config struct {
 	R2AccessKeyID     string
 	R2SecretAccessKey string
 	R2PublicURL       string
+	AppPublicURL      string
+	SMTPHost          string
+	SMTPPort          int
+	SMTPUser          string
+	SMTPPass          string
+	SMTPFrom          string
 }
 
 func (c Config) Produccion() bool { return c.Entorno == "produccion" }
@@ -55,9 +61,19 @@ func Cargar() (Config, error) {
 		R2AccessKeyID:     os.Getenv("R2_ACCESS_KEY_ID"),
 		R2SecretAccessKey: os.Getenv("R2_SECRET_ACCESS_KEY"),
 		R2PublicURL:       strings.TrimRight(os.Getenv("R2_PUBLIC_URL"), "/"),
+		AppPublicURL:      strings.TrimRight(valor("APP_PUBLIC_URL", "http://localhost:3000"), "/"),
+		SMTPHost:          os.Getenv("SMTP_HOST"),
+		SMTPUser:          os.Getenv("SMTP_USER"),
+		SMTPPass:          os.Getenv("SMTP_PASS"),
+		SMTPFrom:          valor("SMTP_FROM", os.Getenv("SMTP_USER")),
 	}
 	var errs []error
 	var err error
+	if p, err := entero32("SMTP_PORT", 587); err != nil {
+		errs = append(errs, err)
+	} else {
+		c.SMTPPort = int(p)
+	}
 	if c.DBMaxConns, err = entero32("DB_MAX_CONNS", 10); err != nil {
 		errs = append(errs, err)
 	}

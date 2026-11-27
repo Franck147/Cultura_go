@@ -134,7 +134,7 @@ func TestSyncPull(t *testing.T) {
 		if c, _ := strconv.ParseInt(p.Cursor, 10, 64); c < antes {
 			t.Fatalf("el cursor retrocedió: %s → %s", cursor, p.Cursor)
 		}
-		n := 0
+		n := len(p.Eliminaciones)
 		for tabla, filas := range p.Cambios {
 			total[tabla] += len(filas)
 			n += len(filas)

@@ -206,13 +206,11 @@ func camposDeSolicitud(err error) []shared.ErrorCampo {
 		if ptr := sch.JSONPointer(); len(ptr) > 0 {
 			campo = strings.Join(ptr, ".")
 		}
-		campos = append(campos, shared.ErrorCampo{Campo: campo, Mensaje: razonMasProfunda(sch)})
+		campos = append(campos, shared.ErrorCampo{Campo: campo, Mensaje: traducirRazonOpenAPI(razonMasProfunda(sch))})
 	}
 	return campos
 }
 
-// razonMasProfunda evita mensajes genéricos como "doesn't match all schemas
-// from allOf" y devuelve la causa concreta (formato, patrón, enum...).
 func razonMasProfunda(sch *openapi3.SchemaError) string {
 	for {
 		var interno *openapi3.SchemaError
@@ -220,5 +218,41 @@ func razonMasProfunda(sch *openapi3.SchemaError) string {
 			return sch.Reason
 		}
 		sch = interno
+	}
+}
+
+func traducirRazonOpenAPI(s string) string {
+	switch {
+	case strings.HasPrefix(s, "property ") && strings.HasSuffix(s, " is missing"):
+		prop := strings.TrimSuffix(strings.TrimPrefix(s, "property \""), "\" is missing")
+		return "El campo '" + prop + "' es obligatorio"
+	case strings.HasPrefix(s, "minimum string length is "):
+		return "Longitud mínima requerida: " + strings.TrimPrefix(s, "minimum string length is ") + " caracteres"
+	case strings.HasPrefix(s, "maximum string length is "):
+		return "Longitud máxima permitida: " + strings.TrimPrefix(s, "maximum string length is ") + " caracteres"
+	case strings.HasPrefix(s, "minimum number of items is "):
+		return "Cantidad mínima de elementos: " + strings.TrimPrefix(s, "minimum number of items is ")
+	case strings.HasPrefix(s, "maximum number of items is "):
+		return "Cantidad máxima de elementos: " + strings.TrimPrefix(s, "maximum number of items is ")
+	case strings.HasPrefix(s, "number must be at least "):
+		return "El valor mínimo es " + strings.TrimPrefix(s, "number must be at least ")
+	case strings.HasPrefix(s, "number must be most "):
+		return "El valor máximo es " + strings.TrimPrefix(s, "number must be most ")
+	case strings.Contains(s, "value is not one of the allowed values"):
+		return "El valor no está entre las opciones permitidas"
+	case strings.HasPrefix(s, "string doesn't match the format "):
+		return "El formato del texto es inválido (" + strings.Trim(strings.TrimPrefix(s, "string doesn't match the format "), `"`) + ")"
+	case strings.HasPrefix(s, "string doesn't match the regular expression "):
+		return "El formato del valor no es válido"
+	case strings.Contains(s, "value must be "):
+		return "Tipo de dato inválido (" + strings.TrimPrefix(s, "value must be ") + ")"
+	case strings.HasPrefix(s, "parameter ") && strings.Contains(s, "is required"):
+		return "El parámetro requerido falta en la solicitud"
+	case strings.Contains(s, "property \"") && strings.Contains(s, "is unsupported"):
+		return "Se envió un campo no permitido"
+	case strings.Contains(s, "header is required"):
+		return "Falta una cabecera obligatoria en la solicitud"
+	default:
+		return s
 	}
 }

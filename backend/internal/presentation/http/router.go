@@ -12,6 +12,8 @@ import (
 	"culturafit/backend/internal/application/catalogo"
 	clientesapp "culturafit/backend/internal/application/clientes"
 	"culturafit/backend/internal/application/contexto"
+	cotizacionesapp "culturafit/backend/internal/application/cotizaciones"
+	cxpapp "culturafit/backend/internal/application/cxp"
 	dashboardapp "culturafit/backend/internal/application/dashboard"
 	"culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
@@ -46,10 +48,12 @@ type Dependencias struct {
 	Inventario *inventario.Servicio
 	Ventas     *ventasapp.Servicio
 	Caja       *cajaapp.Servicio
-	Clientes   *clientesapp.Servicio
-	Dashboard  *dashboardapp.Servicio
-	Reportes   *reportesapp.Servicio
-	Sync       *syncapp.Servicio
+	Clientes     *clientesapp.Servicio
+	Dashboard    *dashboardapp.Servicio
+	Reportes     *reportesapp.Servicio
+	Cotizaciones *cotizacionesapp.Servicio
+	CXP          *cxpapp.Servicio
+	Sync         *syncapp.Servicio
 }
 
 func NuevoRouter(d Dependencias) (*gin.Engine, error) {
@@ -94,6 +98,9 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 	if d.Auth != nil {
 		h := handlers.Auth{Svc: d.Auth}
 		api.POST("/auth/login", h.Login)
+		api.POST("/auth/recuperar-clave", h.RecuperarClave)
+		api.POST("/auth/restablecer-clave", h.RestablecerClave)
+		api.POST("/auth/aceptar-invitacion", h.AceptarInvitacion)
 		api.POST("/auth/refresh", h.Refresh)
 		api.POST("/auth/logout", h.Logout)
 		api.GET("/auth/me", h.Perfil)
@@ -112,6 +119,9 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.GET("/empleados", h.Empleados)
 		api.POST("/empleados", h.CrearEmpleado)
 		api.PATCH("/empleados/:id", h.ActualizarEmpleado)
+		api.GET("/empleados/invitaciones", h.ListarInvitaciones)
+		api.POST("/empleados/invitar", h.InvitarEmpleado)
+		api.DELETE("/empleados/invitaciones/:id", h.RevocarInvitacion)
 	}
 
 	if d.Contexto != nil {
@@ -145,6 +155,7 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.PATCH("/impresoras/:id", h.ActualizarImpresora)
 		api.DELETE("/impresoras/:id", h.EliminarImpresora)
 		api.GET("/suscripcion", h.Suscripcion)
+		api.PATCH("/suscripcion", h.ActualizarSuscripcion)
 		api.GET("/ubigeos", h.Ubigeos)
 	}
 
@@ -215,6 +226,24 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.POST("/ventas/:id/pagos", h.Abonar)
 		api.POST("/ventas/:id/anular", h.Anular)
 		api.POST("/ventas/:id/devoluciones", h.Devolver)
+	}
+
+	if d.Cotizaciones != nil {
+		h := handlers.Cotizaciones{Svc: d.Cotizaciones}
+		api.GET("/cotizaciones", h.Listar)
+		api.POST("/cotizaciones", h.Crear)
+		api.GET("/cotizaciones/:id", h.Obtener)
+		api.PATCH("/cotizaciones/:id", h.Actualizar)
+		api.POST("/cotizaciones/:id/convertir-venta", h.ConvertirAVenta)
+	}
+
+	if d.CXP != nil {
+		h := handlers.CXP{Svc: d.CXP}
+		api.GET("/cuentas-por-pagar", h.Listar)
+		api.POST("/cuentas-por-pagar", h.Crear)
+		api.GET("/cuentas-por-pagar/:id", h.Obtener)
+		api.POST("/cuentas-por-pagar/:id/pagos", h.RegistrarPago)
+		api.POST("/cuentas-por-pagar/:id/anular", h.Anular)
 	}
 
 	if d.Caja != nil {

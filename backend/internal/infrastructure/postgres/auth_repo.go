@@ -363,3 +363,109 @@ func (r *RolRepo) sincronizarPermisos(ctx context.Context, x auth.Rol) error {
 		 ON CONFLICT (rol_id, permiso_id) DO NOTHING`, x.EmpresaID, x.ID, x.Permisos)
 	return Traducir(err)
 }
+
+// ---------------------------------------------------------------- Recuperación e invitaciones
+
+type RecuperacionRepo struct{ base }
+
+func NuevoRecuperacionRepo(p *pgxpool.Pool) *RecuperacionRepo { return &RecuperacionRepo{base{p}} }
+
+var _ auth.RecuperacionRepositorio = (*RecuperacionRepo)(nil)
+
+func (r *RecuperacionRepo) Crear(ctx context.Context, t auth.RecuperacionToken) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx, `
+		INSERT INTO tokens_recuperacion (id, usuario_id, token_hash, expira_en, ip)
+		VALUES ($1, $2, $3, $4, $5::text::inet)`,
+		t.ID, t.UsuarioID, t.TokenHash, t.ExpiraEn, nuloSiVacio(t.IP))
+	return Traducir(err)
+}
+
+func (r *RecuperacionRepo) PorTokenHash(ctx context.Context, hash string) (auth.RecuperacionToken, error) {
+	var t auth.RecuperacionToken
+	err := Conexion(ctx, r.pool).QueryRow(ctx, `
+		SELECT id, usuario_id, token_hash, expira_en, usado_en
+		  FROM tokens_recuperacion WHERE token_hash = $1 FOR UPDATE`, hash).
+		Scan(&t.ID, &t.UsuarioID, &t.TokenHash, &t.ExpiraEn, &t.UsadoEn)
+	return t, Traducir(err)
+}
+
+func (r *RecuperacionRepo) MarcarUsado(ctx context.Context, id shared.ID, en time.Time) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx, `UPDATE tokens_recuperacion SET usado_en = $2 WHERE id = $1`, id, en)
+	return Traducir(err)
+}
+
+type InvitacionRepo struct{ base }
+
+func NuevoInvitacionRepo(p *pgxpool.Pool) *InvitacionRepo { return &InvitacionRepo{base{p}} }
+
+var _ auth.InvitacionRepositorio = (*InvitacionRepo)(nil)
+
+func (r *InvitacionRepo) Listar(ctx context.Context, empresaID shared.ID) ([]auth.Invitacion, error) {
+	filas, err := Conexion(ctx, r.pool).Query(ctx, `
+		SELECT i.id, i.empresa_id, em.nombre_comercial, i.email::text, i.nombres, coalesce(i.apellidos, ''),
+		       i.rol_id, rl.codigo, rl.nombre, coalesce(i.cargo, ''), i.todas_sucursales,
+		       i.sucursal_predeterminada_id, i.sucursales_ids, i.estado, i.invitado_por,
+		       i.expira_en, i.aceptada_en, i.created_at
+		  FROM invitaciones_empleado i
+		  JOIN empresas em ON em.id = i.empresa_id
+		  JOIN roles rl ON rl.id = i.rol_id
+		 WHERE i.empresa_id = $1
+		 ORDER BY i.created_at DESC
+		 LIMIT 100`, empresaID)
+	if err != nil {
+		return nil, Traducir(err)
+	}
+	out, err := pgx.CollectRows(filas, func(row pgx.CollectableRow) (auth.Invitacion, error) {
+		var x auth.Invitacion
+		return x, row.Scan(&x.ID, &x.EmpresaID, &x.EmpresaNombre, &x.Email, &x.Nombres, &x.Apellidos,
+			&x.RolID, &x.RolCodigo, &x.RolNombre, &x.Cargo, &x.TodasSucursales,
+			&x.SucursalPredeterminadaID, &x.SucursalesIDs, &x.Estado, &x.InvitadoPor,
+			&x.ExpiraEn, &x.AceptadaEn, &x.CreatedAt)
+	})
+	return out, Traducir(err)
+}
+
+func (r *InvitacionRepo) Crear(ctx context.Context, i auth.Invitacion) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx, `
+		INSERT INTO invitaciones_empleado (id, empresa_id, email, nombres, apellidos, rol_id, cargo,
+		                                   todas_sucursales, sucursal_predeterminada_id, sucursales_ids,
+		                                   token_hash, estado, invitado_por, expira_en)
+		VALUES ($1, $2, $3::text::citext, $4, $5, $6, $7, $8, $9, $10, $11, 'PENDIENTE', $12, $13)`,
+		i.ID, i.EmpresaID, i.Email, i.Nombres, nuloSiVacio(i.Apellidos), i.RolID, nuloSiVacio(i.Cargo),
+		i.TodasSucursales, i.SucursalPredeterminadaID, i.SucursalesIDs, i.TokenHash, i.InvitadoPor, i.ExpiraEn)
+	return Traducir(err)
+}
+
+func (r *InvitacionRepo) PorTokenHash(ctx context.Context, hash string) (auth.Invitacion, error) {
+	var x auth.Invitacion
+	err := Conexion(ctx, r.pool).QueryRow(ctx, `
+		SELECT i.id, i.empresa_id, em.nombre_comercial, i.email::text, i.nombres, coalesce(i.apellidos, ''),
+		       i.rol_id, rl.codigo, rl.nombre, coalesce(i.cargo, ''), i.todas_sucursales,
+		       i.sucursal_predeterminada_id, i.sucursales_ids, i.token_hash, i.estado, i.invitado_por,
+		       i.expira_en, i.aceptada_en, i.created_at
+		  FROM invitaciones_empleado i
+		  JOIN empresas em ON em.id = i.empresa_id
+		  JOIN roles rl ON rl.id = i.rol_id
+		 WHERE i.token_hash = $1
+		 FOR UPDATE OF i`, hash).
+		Scan(&x.ID, &x.EmpresaID, &x.EmpresaNombre, &x.Email, &x.Nombres, &x.Apellidos,
+			&x.RolID, &x.RolCodigo, &x.RolNombre, &x.Cargo, &x.TodasSucursales,
+			&x.SucursalPredeterminadaID, &x.SucursalesIDs, &x.TokenHash, &x.Estado, &x.InvitadoPor,
+			&x.ExpiraEn, &x.AceptadaEn, &x.CreatedAt)
+	return x, Traducir(err)
+}
+
+func (r *InvitacionRepo) MarcarAceptada(ctx context.Context, id shared.ID, en time.Time) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx,
+		`UPDATE invitaciones_empleado SET estado = 'ACEPTADA', aceptada_en = $2 WHERE id = $1`, id, en)
+	return Traducir(err)
+}
+
+func (r *InvitacionRepo) Revocar(ctx context.Context, empresaID, id shared.ID) error {
+	tag, err := Conexion(ctx, r.pool).Exec(ctx,
+		`UPDATE invitaciones_empleado SET estado = 'REVOCADA' WHERE id = $1 AND empresa_id = $2 AND estado = 'PENDIENTE'`, id, empresaID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return shared.NoEncontrado("Invitación pendiente no encontrada")
+	}
+	return Traducir(err)
+}

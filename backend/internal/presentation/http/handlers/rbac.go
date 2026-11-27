@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"culturafit/backend/internal/application/rbac"
 	domain "culturafit/backend/internal/domain/auth"
@@ -111,6 +112,67 @@ func (h RBAC) ActualizarEmpleado(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, aEmpleado(e))
+}
+
+func (h RBAC) ListarInvitaciones(c *gin.Context) {
+	items, err := h.Svc.ListarInvitaciones(c.Request.Context())
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": mapear(items, func(x domain.Invitacion) openapi.InvitacionEmpleado {
+		return aInvitacion(x, "")
+	})})
+}
+
+func (h RBAC) InvitarEmpleado(c *gin.Context) {
+	var req openapi.InvitarEmpleadoRequest
+	if !leer(c, &req) {
+		return
+	}
+	cmd := rbac.InvitarEmpleadoCmd{
+		Email:                    string(req.Email),
+		Nombres:                  req.Nombres,
+		Apellidos:                texto(req.Apellidos),
+		RolID:                    req.RolId,
+		Cargo:                    texto(req.Cargo),
+		TodasSucursales:          req.TodasSucursales != nil && *req.TodasSucursales,
+		SucursalPredeterminadaID: req.SucursalPredeterminadaId,
+	}
+	if req.Sucursales != nil {
+		cmd.Sucursales = *req.Sucursales
+	}
+	out, err := h.Svc.InvitarEmpleado(c.Request.Context(), cmd)
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, aInvitacion(out.Invitacion, out.EnlaceDev))
+}
+
+func (h RBAC) RevocarInvitacion(c *gin.Context) {
+	if id, ok := paramID(c, "id"); ok {
+		sinContenido(c, h.Svc.RevocarInvitacion(c.Request.Context(), id))
+	}
+}
+
+func aInvitacion(x domain.Invitacion, enlaceDev string) openapi.InvitacionEmpleado {
+	return openapi.InvitacionEmpleado{
+		Id:                       x.ID,
+		Email:                    openapi_types.Email(x.Email),
+		Nombres:                  x.Nombres,
+		Apellidos:                opcional(x.Apellidos),
+		Rol:                      openapi.RolResumen{Id: x.RolID, Codigo: x.RolCodigo, Nombre: x.RolNombre},
+		Cargo:                    opcional(x.Cargo),
+		TodasSucursales:          x.TodasSucursales,
+		Sucursales:               lista(x.SucursalesIDs),
+		SucursalPredeterminadaId: x.SucursalPredeterminadaID,
+		Estado:                   openapi.InvitacionEmpleadoEstado(x.Estado),
+		ExpiraEn:                 x.ExpiraEn,
+		AceptadaEn:               x.AceptadaEn,
+		CreatedAt:                x.CreatedAt,
+		EnlaceDev:                opcional(enlaceDev),
+	}
 }
 
 // ---------------------------------------------------------------- Mapeo

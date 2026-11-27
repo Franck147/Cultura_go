@@ -56,7 +56,8 @@ func TestCodigoGeneradoAlDia(t *testing.T) {
 func TestOperacionesBienFormadas(t *testing.T) {
 	doc := cargarArchivo(t)
 	sinPermisoPermitidas := map[string]bool{
-		"health": true, "login": true, "refrescarToken": true, "logout": true, "obtenerPerfil": true,
+		"health": true, "login": true, "recuperarClave": true, "restablecerClave": true,
+		"aceptarInvitacion": true, "refrescarToken": true, "logout": true, "obtenerPerfil": true,
 		"actualizarPreferencias": true, "cambiarPassword": true, "cambiarContexto": true,
 		"cambiarCajeroPorPin": true, "obtenerEmpresa": true, "listarSucursales": true,
 		"listarMetodosPago": true, "listarSeries": true, "listarUbigeos": true,

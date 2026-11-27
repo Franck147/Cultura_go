@@ -663,6 +663,37 @@ func (r *ContextoRepo) Suscripcion(ctx context.Context, empresaID shared.ID) (co
 	return s, Traducir(err)
 }
 
+func (r *ContextoRepo) ActualizarSuscripcion(ctx context.Context, empresaID shared.ID, cmd contexto.SuscripcionActualizarCmd) (contexto.Suscripcion, error) {
+	db := Conexion(ctx, r.pool)
+	var subID, planID shared.ID
+	var precio shared.Decimal
+	if err := db.QueryRow(ctx,
+		`SELECT id, plan_id, precio FROM suscripciones WHERE empresa_id = $1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+		empresaID).Scan(&subID, &planID, &precio); err != nil {
+		return contexto.Suscripcion{}, Traducir(err)
+	}
+	if cmd.PlanCodigo != nil {
+		if err := db.QueryRow(ctx,
+			`SELECT id, precio_mensual FROM planes WHERE codigo = $1 AND activo`, *cmd.PlanCodigo).
+			Scan(&planID, &precio); err != nil {
+			return contexto.Suscripcion{}, Traducir(err)
+		}
+	}
+	if _, err := db.Exec(ctx, `
+		UPDATE suscripciones
+		   SET plan_id               = $2,
+		       precio                = $3,
+		       estado                = coalesce($4, estado),
+		       fin                   = coalesce($5, fin),
+		       renovacion_automatica = coalesce($6, renovacion_automatica),
+		       observaciones         = CASE WHEN $7::text IS NULL THEN observaciones ELSE nullif($7, '') END
+		 WHERE id = $1`,
+		subID, planID, precio, cmd.Estado, cmd.Fin, cmd.RenovacionAutomatica, cmd.Observaciones); err != nil {
+		return contexto.Suscripcion{}, Traducir(err)
+	}
+	return r.Suscripcion(ctx, empresaID)
+}
+
 func (r *ContextoRepo) Ubigeos(ctx context.Context, q string, limite int) ([]contexto.Ubigeo, error) {
 	limite = limiteValido(limite)
 	filas, err := Conexion(ctx, r.pool).Query(ctx,

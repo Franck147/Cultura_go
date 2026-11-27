@@ -17,6 +17,8 @@ import (
 	catalogoapp "culturafit/backend/internal/application/catalogo"
 	clientesapp "culturafit/backend/internal/application/clientes"
 	"culturafit/backend/internal/application/contexto"
+	cotizacionesapp "culturafit/backend/internal/application/cotizaciones"
+	cxpapp "culturafit/backend/internal/application/cxp"
 	dashboardapp "culturafit/backend/internal/application/dashboard"
 	inventarioapp "culturafit/backend/internal/application/inventario"
 	"culturafit/backend/internal/application/rbac"
@@ -27,6 +29,7 @@ import (
 	"culturafit/backend/internal/infrastructure/almacenamiento"
 	"culturafit/backend/internal/infrastructure/config"
 	"culturafit/backend/internal/infrastructure/consultadoc"
+	"culturafit/backend/internal/infrastructure/correo"
 	"culturafit/backend/internal/infrastructure/postgres"
 	"culturafit/backend/internal/infrastructure/security"
 	httpapi "culturafit/backend/internal/presentation/http"
@@ -100,18 +103,28 @@ func Construir(o Opciones) (*gin.Engine, error) {
 		},
 	)
 
+	emisorCorreo := correo.NuevoSMTP(o.Config.SMTPHost, o.Config.SMTPPort, o.Config.SMTPUser, o.Config.SMTPPass, o.Config.SMTPFrom, o.Logger)
+	recuperaciones := postgres.NuevoRecuperacionRepo(p)
+	invitaciones := postgres.NuevoInvitacionRepo(p)
+	cxpRepo := postgres.NuevoCXPRepo(p)
+	cotRepo := postgres.NuevoCotizacionesRepo(p)
+
 	auth := authapp.NuevoServicio(authapp.Dependencias{
-		Tx: tx, Usuarios: usuarios, Empleados: empleados, Sesiones: sesiones, Roles: roles, Contexto: consultas,
-		Hasher:      hasher,
-		Tokens:      security.NuevoTokens(o.SecretoJWT, o.Config.AccessTTL),
-		Limitador:   security.NuevoLimitador(5, 15*time.Minute),
-		LimitadorIP: security.NuevoLimitador(50, 15*time.Minute),
-		AccesoTTL:   o.Config.AccessTTL,
-		RefreshTTL:  o.Config.RefreshTTL,
+		Tx: tx, Usuarios: usuarios, Empleados: empleados, Sesiones: sesiones, Roles: roles,
+		Recuperacion: recuperaciones, Invitaciones: invitaciones, Contexto: consultas, Correo: emisorCorreo,
+		Hasher:       hasher,
+		Tokens:       security.NuevoTokens(o.SecretoJWT, o.Config.AccessTTL),
+		Limitador:    postgres.NuevoLimitadorBD(p, 5, 15*time.Minute),
+		LimitadorIP:  postgres.NuevoLimitadorBD(p, 50, 15*time.Minute),
+		AccesoTTL:    o.Config.AccessTTL,
+		RefreshTTL:   o.Config.RefreshTTL,
+		AppPublicURL: o.Config.AppPublicURL,
+		Produccion:   o.Config.Produccion(),
 	})
 	permisos := rbac.NuevoServicio(rbac.Dependencias{
 		Tx: tx, Roles: roles, Empleados: empleados, Usuarios: usuarios, Sesiones: sesiones,
-		Contexto: consultas, Hasher: hasher,
+		Invitaciones: invitaciones, Contexto: consultas, Correo: emisorCorreo, Hasher: hasher,
+		AppPublicURL: o.Config.AppPublicURL, Produccion: o.Config.Produccion(),
 	})
 
 	catalogoRepo := postgres.NuevoCatalogoRepo(p)
@@ -121,13 +134,20 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	caja := cajaapp.NuevoServicio(cajaapp.Dependencias{Tx: tx, Caja: cajaRepo, Contexto: consultas})
 	clientes := clientesapp.NuevoServicio(clientesapp.Dependencias{
 		Tx: tx, Clientes: postgres.NuevoClientesRepo(p), Consultor: consultorDNI})
+	ventasRepo := postgres.NuevoVentasRepo(p)
 	ventas := ventasapp.NuevoServicio(ventasapp.Dependencias{
-		Tx: tx, Ventas: postgres.NuevoVentasRepo(p), Caja: caja, CajaRepo: cajaRepo, Contexto: consultas})
+		Tx: tx, Ventas: ventasRepo, Caja: caja, CajaRepo: cajaRepo, Contexto: consultas})
+	cotizaciones := cotizacionesapp.NuevoServicio(cotizacionesapp.Dependencias{
+		Tx: tx, Cotizaciones: cotRepo, VentasRepo: ventasRepo, VentasSvc: ventas, Contexto: consultas})
+	cxp := cxpapp.NuevoServicio(cxpapp.Dependencias{
+		Tx: tx, CXP: cxpRepo, Catalogo: catalogoRepo, Caja: caja})
 
 	return httpapi.NuevoRouter(httpapi.Dependencias{
 		Caja:     caja,
 		Clientes: clientes,
 		Ventas:   ventas,
+		Cotizaciones: cotizaciones,
+		CXP:      cxp,
 		Sync: syncapp.NuevoServicio(syncapp.Dependencias{Tx: tx, Sync: postgres.NuevoSyncRepo(p),
 			Aplicadores: handlers.AplicadoresSync(ventas, caja, clientes), Logger: o.Logger}),
 		Dashboard: dashboardapp.NuevoServicio(dashboardapp.Dependencias{
@@ -137,7 +157,7 @@ func Construir(o Opciones) (*gin.Engine, error) {
 		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{
 			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas, Almacen: almacen}),
 		Inventario: inventarioapp.NuevoServicio(inventarioapp.Dependencias{
-			Tx: tx, Inventario: inventarioRepo, Catalogo: catalogoRepo, Productos: productos, Contexto: consultas}),
+			Tx: tx, Inventario: inventarioRepo, Catalogo: catalogoRepo, Productos: productos, Contexto: consultas, CXP: cxpRepo}),
 		Logger:       o.Logger,
 		Version:      o.Config.Version,
 		Produccion:   o.Config.Produccion(),

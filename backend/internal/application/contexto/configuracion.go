@@ -258,7 +258,16 @@ type ConfiguracionRepo interface {
 	EliminarImpresora(ctx context.Context, empresaID, sucursalID, id shared.ID) error
 
 	Suscripcion(ctx context.Context, empresaID shared.ID) (Suscripcion, error)
+	ActualizarSuscripcion(ctx context.Context, empresaID shared.ID, cmd SuscripcionActualizarCmd) (Suscripcion, error)
 	Ubigeos(ctx context.Context, q string, limite int) ([]Ubigeo, error)
+}
+
+type SuscripcionActualizarCmd struct {
+	PlanCodigo           *string
+	Estado               *string
+	Fin                  *time.Time
+	RenovacionAutomatica *bool
+	Observaciones        *string
 }
 
 var (
@@ -696,6 +705,20 @@ func (s *Servicio) Suscripcion(ctx context.Context) (Suscripcion, error) {
 		return Suscripcion{}, err
 	}
 	return s.cfg.Suscripcion(ctx, a.EmpresaID)
+}
+
+func (s *Servicio) ActualizarSuscripcion(ctx context.Context, cmd SuscripcionActualizarCmd) (Suscripcion, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return Suscripcion{}, err
+	}
+	var out Suscripcion
+	err = s.tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		var e error
+		out, e = s.cfg.ActualizarSuscripcion(ctx, a.EmpresaID, cmd)
+		return e
+	})
+	return out, err
 }
 
 func (s *Servicio) Ubigeos(ctx context.Context, q string, limite int) ([]Ubigeo, error) {

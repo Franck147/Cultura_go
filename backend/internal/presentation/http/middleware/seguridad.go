@@ -31,6 +31,12 @@ func Seguridad(auth Autenticador) gin.HandlerFunc {
 		cabecera := c.GetHeader("Authorization")
 		token, conBearer := strings.CutPrefix(cabecera, "Bearer ")
 		if !conBearer || strings.TrimSpace(token) == "" {
+			if cookieTok, err := c.Cookie("cf_access_token"); err == nil && strings.TrimSpace(cookieTok) != "" {
+				token = strings.TrimSpace(cookieTok)
+				conBearer = true
+			}
+		}
+		if !conBearer || strings.TrimSpace(token) == "" {
 			respuesta.Error(c, shared.NoAutenticado(shared.CodigoNoAutenticado, "Falta el token Bearer"))
 			return
 		}

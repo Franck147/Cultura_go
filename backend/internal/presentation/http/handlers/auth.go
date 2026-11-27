@@ -131,6 +131,44 @@ func (h Auth) Pin(c *gin.Context) {
 	c.JSON(http.StatusOK, aLoginResponse(r))
 }
 
+func (h Auth) RecuperarClave(c *gin.Context) {
+	var req openapi.RecuperarClaveRequest
+	if !leer(c, &req) {
+		return
+	}
+	r, err := h.Svc.SolicitarRecuperacion(c.Request.Context(), string(req.Email), c.ClientIP())
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.RecuperarClaveResponse{
+		Mensaje:   r.Mensaje,
+		TokenDev:  opcional(r.TokenDev),
+		EnlaceDev: opcional(r.EnlaceDev),
+	})
+}
+
+func (h Auth) RestablecerClave(c *gin.Context) {
+	var req openapi.RestablecerClaveRequest
+	if !leer(c, &req) {
+		return
+	}
+	sinContenido(c, h.Svc.RestablecerClave(c.Request.Context(), req.Token, req.PasswordNueva))
+}
+
+func (h Auth) AceptarInvitacion(c *gin.Context) {
+	var req openapi.AceptarInvitacionRequest
+	if !leer(c, &req) {
+		return
+	}
+	r, err := h.Svc.AceptarInvitacion(c.Request.Context(), req.Token, req.Password, texto(req.Telefono), c.ClientIP(), c.Request.UserAgent())
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, aLoginResponse(r))
+}
+
 // ---------------------------------------------------------------- Mapeo
 
 func aTokenPar(t authapp.Tokens) openapi.TokenPar {

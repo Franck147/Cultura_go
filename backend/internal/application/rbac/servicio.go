@@ -3,8 +3,13 @@ package rbac
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"culturafit/backend/internal/application"
 	"culturafit/backend/internal/application/contexto"
@@ -12,15 +17,23 @@ import (
 	"culturafit/backend/internal/domain/shared"
 )
 
+type EnviadorCorreo interface {
+	Enviar(ctx context.Context, para, asunto, cuerpoTexto string) error
+}
+
 type Dependencias struct {
-	Tx        application.TxManager
-	Roles     domain.RolRepositorio
-	Empleados domain.EmpleadoRepositorio
-	Usuarios  domain.UsuarioRepositorio
-	Sesiones  domain.SesionRepositorio
-	Contexto  contexto.Consultas
-	Hasher    domain.HasherPassword
-	Reloj     application.Reloj
+	Tx           application.TxManager
+	Roles        domain.RolRepositorio
+	Empleados    domain.EmpleadoRepositorio
+	Usuarios     domain.UsuarioRepositorio
+	Sesiones     domain.SesionRepositorio
+	Invitaciones domain.InvitacionRepositorio
+	Contexto     contexto.Consultas
+	Correo       EnviadorCorreo
+	Hasher       domain.HasherPassword
+	Reloj        application.Reloj
+	AppPublicURL string
+	Produccion   bool
 }
 
 type Servicio struct{ d Dependencias }
@@ -260,6 +273,109 @@ func (s *Servicio) ActualizarEmpleado(ctx context.Context, id shared.ID, cmd Act
 		return domain.EmpleadoConUsuario{}, err
 	}
 	return s.d.Empleados.PorID(ctx, a.EmpresaID, id)
+}
+
+type InvitarEmpleadoCmd struct {
+	Email                    string
+	Nombres                  string
+	Apellidos                string
+	RolID                    shared.ID
+	Cargo                    string
+	TodasSucursales          bool
+	Sucursales               []shared.ID
+	SucursalPredeterminadaID *shared.ID
+}
+
+type InvitacionCreada struct {
+	domain.Invitacion
+	EnlaceDev string
+}
+
+func (s *Servicio) ListarInvitaciones(ctx context.Context) ([]domain.Invitacion, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.d.Invitaciones == nil {
+		return nil, nil
+	}
+	return s.d.Invitaciones.Listar(ctx, a.EmpresaID)
+}
+
+func (s *Servicio) InvitarEmpleado(ctx context.Context, cmd InvitarEmpleadoCmd) (InvitacionCreada, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return InvitacionCreada{}, err
+	}
+	if s.d.Invitaciones == nil {
+		return InvitacionCreada{}, shared.NoImplementado("Invitaciones no disponibles")
+	}
+	tmp := domain.Empleado{
+		EmpresaID: a.EmpresaID, RolID: cmd.RolID, TodasSucursales: cmd.TodasSucursales,
+		Sucursales: unicos(cmd.Sucursales), SucursalPredeterminadaID: cmd.SucursalPredeterminadaID,
+	}
+	if err := s.validarAsignacion(ctx, &tmp); err != nil {
+		return InvitacionCreada{}, err
+	}
+	email := strings.ToLower(strings.TrimSpace(cmd.Email))
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return InvitacionCreada{}, err
+	}
+	token := hex.EncodeToString(b)
+	sum := sha256.Sum256([]byte(token))
+	ahora := s.d.Reloj.Ahora()
+	inv := domain.Invitacion{
+		ID: shared.NuevoID(), EmpresaID: a.EmpresaID, Email: email,
+		Nombres: strings.TrimSpace(cmd.Nombres), Apellidos: strings.TrimSpace(cmd.Apellidos),
+		RolID: cmd.RolID, Cargo: strings.TrimSpace(cmd.Cargo),
+		TodasSucursales: cmd.TodasSucursales, SucursalesIDs: tmp.Sucursales,
+		SucursalPredeterminadaID: cmd.SucursalPredeterminadaID,
+		TokenHash: hex.EncodeToString(sum[:]), Estado: "PENDIENTE",
+		InvitadoPor: a.UsuarioID, ExpiraEn: ahora.Add(72 * time.Hour), CreatedAt: ahora,
+	}
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		if u, err := s.d.Usuarios.PorEmail(ctx, email); err == nil {
+			if _, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, u.ID, a.EmpresaID); err == nil {
+				return shared.Conflicto(shared.CodigoDuplicado, "Ese usuario ya es empleado de la empresa")
+			}
+		}
+		return s.d.Invitaciones.Crear(ctx, inv)
+	})
+	if err != nil {
+		return InvitacionCreada{}, err
+	}
+	rol, _ := s.d.Roles.PorID(ctx, a.EmpresaID, cmd.RolID)
+	inv.RolCodigo, inv.RolNombre = rol.Codigo, rol.Nombre
+
+	baseURL := strings.TrimRight(s.d.AppPublicURL, "/")
+	if baseURL == "" {
+		baseURL = "http://localhost:3000"
+	}
+	enlace := baseURL + "/invitacion?token=" + token
+	if s.d.Correo != nil {
+		_ = s.d.Correo.Enviar(ctx, inv.Email, "Invitación a Cultura Fit",
+			fmt.Sprintf("Hola %s,\n\nFuiste invitado a unirte al equipo en Cultura Fit (%s). Acepta tu invitación en:\n%s\n\nCódigo: %s\n",
+				inv.Nombres, rol.Nombre, enlace, token))
+	}
+	out := InvitacionCreada{Invitacion: inv}
+	if !s.d.Produccion {
+		out.EnlaceDev = enlace
+	}
+	return out, nil
+}
+
+func (s *Servicio) RevocarInvitacion(ctx context.Context, id shared.ID) error {
+	a, err := actor(ctx)
+	if err != nil {
+		return err
+	}
+	if s.d.Invitaciones == nil {
+		return nil
+	}
+	return s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		return s.d.Invitaciones.Revocar(ctx, a.EmpresaID, id)
+	})
 }
 
 // validarAsignacion: el rol y las sucursales deben ser de la empresa y la

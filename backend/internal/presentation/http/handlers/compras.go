@@ -70,7 +70,11 @@ func (h Compras) Crear(c *gin.Context) {
 	if k.fallo(c) {
 		return
 	}
-	r, existente, err := h.Svc.CrearCompra(c.Request.Context(), app.CompraCmd{Compra: compra, Registrar: req.Registrar == nil || *req.Registrar})
+	r, existente, err := h.Svc.CrearCompra(c.Request.Context(), app.CompraCmd{
+		Compra:                compra,
+		Registrar:             req.Registrar == nil || *req.Registrar,
+		GenerarCuentaPorPagar: req.GenerarCuentaPorPagar,
+	})
 	responder(c, estadoCreacion(existente), r, err, aCompra)
 }
 

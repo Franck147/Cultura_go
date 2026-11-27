@@ -465,6 +465,48 @@ func (h Contexto) Suscripcion(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+func (h Contexto) ActualizarSuscripcion(c *gin.Context) {
+	var req openapi.SuscripcionActualizar
+	if !leer(c, &req) {
+		return
+	}
+	var planCod, estado *string
+	if req.PlanCodigo != nil {
+		v := string(*req.PlanCodigo)
+		planCod = &v
+	}
+	if req.Estado != nil {
+		v := string(*req.Estado)
+		estado = &v
+	}
+	s, err := h.Svc.ActualizarSuscripcion(c.Request.Context(), contexto.SuscripcionActualizarCmd{
+		PlanCodigo: planCod, Estado: estado, Fin: fechaP(req.Fin),
+		RenovacionAutomatica: req.RenovacionAutomatica, Observaciones: req.Observaciones,
+	})
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	var out openapi.Suscripcion
+	out.Estado = openapi.SuscripcionEstado(s.Estado)
+	out.Inicio = fechaOut(s.Inicio)
+	out.Fin = fechaOutP(s.Fin)
+	out.RenovacionAutomatica = &s.RenovacionAutomatica
+	out.Precio = dinero(s.Precio)
+	out.Observaciones = opcional(s.Observaciones)
+	out.Plan.Id = s.PlanID
+	out.Plan.Codigo = s.PlanCodigo
+	out.Plan.Nombre = s.PlanNombre
+	out.Plan.PrecioMensual = dinero(s.PlanPrecioMensual)
+	out.Plan.MaxSucursales = s.MaxSucursales
+	out.Plan.MaxUsuarios = s.MaxUsuarios
+	out.Plan.MaxProductos = s.MaxProductos
+	out.Uso.Sucursales = s.UsoSucursales
+	out.Uso.Usuarios = s.UsoUsuarios
+	out.Uso.Productos = s.UsoProductos
+	c.JSON(http.StatusOK, out)
+}
+
 func (h Contexto) Ubigeos(c *gin.Context) {
 	list, err := h.Svc.Ubigeos(c.Request.Context(), c.Query("q"), queryEntero(c, "limit", 50))
 	if err != nil {

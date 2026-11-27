@@ -5,6 +5,10 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 
@@ -24,15 +28,22 @@ type Limitador interface {
 	Reiniciar(clave string)
 }
 
+type EnviadorCorreo interface {
+	Enviar(ctx context.Context, para, asunto, cuerpoTexto string) error
+}
+
 type Dependencias struct {
-	Tx        application.TxManager
-	Usuarios  domain.UsuarioRepositorio
-	Empleados domain.EmpleadoRepositorio
-	Sesiones  domain.SesionRepositorio
-	Roles     domain.RolRepositorio
-	Contexto  contexto.Consultas
-	Hasher    domain.HasherPassword
-	Tokens    domain.EmisorTokens
+	Tx           application.TxManager
+	Usuarios     domain.UsuarioRepositorio
+	Empleados    domain.EmpleadoRepositorio
+	Sesiones     domain.SesionRepositorio
+	Roles        domain.RolRepositorio
+	Recuperacion domain.RecuperacionRepositorio
+	Invitaciones domain.InvitacionRepositorio
+	Contexto     contexto.Consultas
+	Correo       EnviadorCorreo
+	Hasher       domain.HasherPassword
+	Tokens       domain.EmisorTokens
 	// Limitador cuenta fallos por cuenta (correo, PIN, contraseña); LimitadorIP,
 	// con un tope mayor, por IP: los cajeros de una tienda comparten IP.
 	Limitador   Limitador
@@ -40,6 +51,8 @@ type Dependencias struct {
 	Reloj       application.Reloj
 	AccesoTTL   time.Duration
 	RefreshTTL  time.Duration
+	AppPublicURL string
+	Produccion   bool
 }
 
 type Servicio struct{ d Dependencias }
@@ -428,6 +441,162 @@ func (s *Servicio) CambiarPassword(ctx context.Context, actual, nueva string) er
 		_, err := s.d.Sesiones.RevocarDeUsuario(ctx, u.ID, nil, &excepto, s.d.Reloj.Ahora())
 		return err
 	})
+}
+
+type SolicitudRecuperacion struct {
+	Mensaje   string
+	TokenDev  string
+	EnlaceDev string
+}
+
+func (s *Servicio) SolicitarRecuperacion(ctx context.Context, email, ip string) (SolicitudRecuperacion, error) {
+	normalizado := strings.ToLower(strings.TrimSpace(email))
+	clave := "recup:" + normalizado
+	if s.d.Limitador != nil && !s.d.Limitador.Permitido(clave) {
+		return SolicitudRecuperacion{}, demasiadosIntentos()
+	}
+	if s.d.Limitador != nil {
+		s.d.Limitador.RegistrarFallo(clave)
+	}
+	resp := SolicitudRecuperacion{Mensaje: "Si el correo existe en Cultura Fit, recibirás instrucciones para restablecer tu contraseña."}
+	if s.d.Recuperacion == nil {
+		return resp, nil
+	}
+	u, err := s.d.Usuarios.PorEmail(ctx, normalizado)
+	if esNoEncontrado(err) || !u.Activo {
+		return resp, nil
+	}
+	if err != nil {
+		return SolicitudRecuperacion{}, err
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return SolicitudRecuperacion{}, err
+	}
+	token := hex.EncodeToString(b)
+	sum := sha256.Sum256([]byte(token))
+	reg := domain.RecuperacionToken{
+		ID: shared.NuevoID(), UsuarioID: u.ID, TokenHash: hex.EncodeToString(sum[:]),
+		ExpiraEn: s.d.Reloj.Ahora().Add(time.Hour), IP: ip,
+	}
+	if err := s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		return s.d.Recuperacion.Crear(ctx, reg)
+	}); err != nil {
+		return SolicitudRecuperacion{}, err
+	}
+	baseURL := strings.TrimRight(s.d.AppPublicURL, "/")
+	if baseURL == "" {
+		baseURL = "http://localhost:3000"
+	}
+	enlace := baseURL + "/recuperar-clave?token=" + token
+	if s.d.Correo != nil {
+		_ = s.d.Correo.Enviar(ctx, u.Email, "Recuperar contraseña · Cultura Fit",
+			fmt.Sprintf("Hola %s,\n\nUsa este enlace (válido por 1 hora) para restablecer tu contraseña:\n%s\n\nCódigo: %s\n", u.Nombres, enlace, token))
+	}
+	if !s.d.Produccion {
+		resp.TokenDev = token
+		resp.EnlaceDev = enlace
+	}
+	return resp, nil
+}
+
+func (s *Servicio) RestablecerClave(ctx context.Context, token, nuevaPassword string) error {
+	if s.d.Recuperacion == nil {
+		return shared.NoImplementado("Recuperación de contraseña no disponible")
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	hash := hex.EncodeToString(sum[:])
+	pwHash, err := s.d.Hasher.Hash(nuevaPassword)
+	if err != nil {
+		return err
+	}
+	ahora := s.d.Reloj.Ahora()
+	return s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		reg, err := s.d.Recuperacion.PorTokenHash(ctx, hash)
+		if esNoEncontrado(err) {
+			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El token de recuperación es inválido")
+		}
+		if err != nil {
+			return err
+		}
+		if reg.UsadoEn != nil || !ahora.Before(reg.ExpiraEn) {
+			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El token de recuperación ya fue usado o expiró")
+		}
+		if err := s.d.Usuarios.ActualizarPassword(ctx, reg.UsuarioID, pwHash); err != nil {
+			return err
+		}
+		if err := s.d.Recuperacion.MarcarUsado(ctx, reg.ID, ahora); err != nil {
+			return err
+		}
+		_, err = s.d.Sesiones.RevocarDeUsuario(ctx, reg.UsuarioID, nil, nil, ahora)
+		return err
+	})
+}
+
+func (s *Servicio) AceptarInvitacion(ctx context.Context, token, password, telefono, ip, ua string) (SesionIniciada, error) {
+	if s.d.Invitaciones == nil {
+		return SesionIniciada{}, shared.NoImplementado("Invitaciones no disponibles")
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	hash := hex.EncodeToString(sum[:])
+	pwHash, err := s.d.Hasher.Hash(password)
+	if err != nil {
+		return SesionIniciada{}, err
+	}
+	ahora := s.d.Reloj.Ahora()
+	var usuario domain.Usuario
+	var empresaID shared.ID
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		inv, err := s.d.Invitaciones.PorTokenHash(ctx, hash)
+		if esNoEncontrado(err) {
+			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "Invitación inválida o inexistente")
+		}
+		if err != nil {
+			return err
+		}
+		if inv.Estado != "PENDIENTE" || !ahora.Before(inv.ExpiraEn) {
+			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La invitación ya fue utilizada, revocada o expiró")
+		}
+		u, err := s.d.Usuarios.PorEmail(ctx, inv.Email)
+		switch {
+		case esNoEncontrado(err):
+			u = domain.Usuario{
+				ID: shared.NuevoID(), Email: inv.Email, PasswordHash: pwHash,
+				Nombres: inv.Nombres, Apellidos: inv.Apellidos, Telefono: telefono, Activo: true,
+			}
+			if err := s.d.Usuarios.Crear(ctx, u); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			if err := s.d.Usuarios.ActualizarPassword(ctx, u.ID, pwHash); err != nil {
+				return err
+			}
+		}
+		if _, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, u.ID, inv.EmpresaID); esNoEncontrado(err) {
+			emp := domain.Empleado{
+				ID: shared.NuevoID(), EmpresaID: inv.EmpresaID, UsuarioID: u.ID, RolID: inv.RolID,
+				Cargo: inv.Cargo, TodasSucursales: inv.TodasSucursales, Sucursales: inv.SucursalesIDs,
+				SucursalPredeterminadaID: inv.SucursalPredeterminadaID, Activo: true,
+			}
+			if err := s.d.Empleados.Crear(ctx, emp); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+		if err := s.d.Invitaciones.MarcarAceptada(ctx, inv.ID, ahora); err != nil {
+			return err
+		}
+		usuario = u
+		empresaID = inv.EmpresaID
+		return nil
+	})
+	if err != nil {
+		return SesionIniciada{}, err
+	}
+	return s.abrirSesion(ctx, usuario, &empresaID, nil, ip, ua, nil)
 }
 
 // ---------------------------------------------------------------- Autenticación por petición

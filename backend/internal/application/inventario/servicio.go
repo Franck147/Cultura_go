@@ -9,6 +9,7 @@ import (
 	"culturafit/backend/internal/application"
 	"culturafit/backend/internal/application/contexto"
 	"culturafit/backend/internal/domain/catalogo"
+	domainCXP "culturafit/backend/internal/domain/cxp"
 	domain "culturafit/backend/internal/domain/inventario"
 	"culturafit/backend/internal/domain/shared"
 )
@@ -21,6 +22,7 @@ type Dependencias struct {
 	Catalogo   catalogo.Repositorio
 	Productos  catalogo.ProductoRepositorio
 	Contexto   contexto.Consultas
+	CXP        domainCXP.Repositorio
 }
 
 type Servicio struct{ d Dependencias }
@@ -377,8 +379,9 @@ func (s *Servicio) Transferencias(ctx context.Context, f domain.FiltroDocumentos
 // ---------------------------------------------------------------- Compras
 
 type CompraCmd struct {
-	Compra    domain.Compra
-	Registrar bool
+	Compra               domain.Compra
+	Registrar            bool
+	GenerarCuentaPorPagar *bool
 }
 
 func (s *Servicio) CrearCompra(ctx context.Context, cmd CompraCmd) (domain.Compra, bool, error) {
@@ -428,7 +431,27 @@ func (s *Servicio) CrearCompra(ctx context.Context, cmd CompraCmd) (domain.Compr
 			return err
 		}
 		if cmd.Registrar {
-			return s.d.Inventario.RegistrarCompra(ctx, c.ID, a.UsuarioID)
+			if err := s.d.Inventario.RegistrarCompra(ctx, c.ID, a.UsuarioID); err != nil {
+				return err
+			}
+		}
+		crearCXP := cmd.GenerarCuentaPorPagar != nil && *cmd.GenerarCuentaPorPagar
+		if cmd.GenerarCuentaPorPagar == nil && c.CondicionPago == "CREDITO" && c.ProveedorID != nil && cmd.Registrar {
+			crearCXP = true
+		}
+		if crearCXP && s.d.CXP != nil && c.ProveedorID != nil {
+			docRef := c.TipoDocumento
+			if c.Serie != "" || c.Numero != "" {
+				docRef = c.Serie + "-" + c.Numero
+			}
+			if err := s.d.CXP.Crear(ctx, domainCXP.CuentaPorPagar{
+				ID: shared.NuevoID(), EmpresaID: a.EmpresaID, SucursalID: a.SucursalID,
+				ProveedorID: *c.ProveedorID, CompraID: &c.ID, DocumentoReferencia: docRef,
+				Concepto: "Compra " + docRef, FechaEmision: c.FechaEmision, FechaVencimiento: c.FechaVencimiento,
+				Moneda: c.Moneda, MontoTotal: c.Total, Estado: domainCXP.EstadoPendiente, UsuarioID: a.UsuarioID,
+			}); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

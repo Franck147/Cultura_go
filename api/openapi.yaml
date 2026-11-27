@@ -27,7 +27,9 @@ tags:
   - name: Catalogo
   - name: Inventario
   - name: Compras
+  - name: CuentasPorPagar
   - name: Ventas
+  - name: Cotizaciones
   - name: Clientes
   - name: Caja
   - name: Dashboard
@@ -194,6 +196,62 @@ paths:
               schema: { $ref: '#/components/schemas/LoginResponse' }
         '401': { $ref: '#/components/responses/NoAutenticado' }
         '429': { $ref: '#/components/responses/DemasiadosIntentos' }
+  /auth/recuperar-clave:
+    post:
+      tags: [Auth]
+      operationId: recuperarClave
+      summary: Solicita enlace o token para restablecer contraseña
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecuperarClaveRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Solicitud procesada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecuperarClaveResponse' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '429': { $ref: '#/components/responses/DemasiadosIntentos' }
+  /auth/restablecer-clave:
+    post:
+      tags: [Auth]
+      operationId: restablecerClave
+      summary: Restablece contraseña usando un token de recuperación vigente
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RestablecerClaveRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Contraseña restablecida }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /auth/aceptar-invitacion:
+    post:
+      tags: [Auth]
+      operationId: aceptarInvitacion
+      summary: Acepta una invitación de empleado, fija contraseña inicial e inicia sesión
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AceptarInvitacionRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Invitación aceptada y sesión iniciada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
 
   # ---------------------------------------------------------------- RBAC
   /permisos:
@@ -325,6 +383,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Empleado' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /empleados/invitaciones:
+    get:
+      tags: [RBAC]
+      operationId: listarInvitaciones
+      x-permiso: empleados.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Invitaciones de empleados
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/InvitacionEmpleado' }
+  /empleados/invitar:
+    post:
+      tags: [RBAC]
+      operationId: invitarEmpleado
+      x-permiso: empleados.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvitarEmpleadoRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Invitación creada y enviada por correo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitacionEmpleado' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /empleados/invitaciones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [RBAC]
+      operationId: revocarInvitacion
+      x-permiso: empleados.gestionar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Invitación revocada }
         '404': { $ref: '#/components/responses/NoEncontrado' }
 
   # ---------------------------------------------------------------- Contexto y Configuración
@@ -895,6 +1001,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Suscripcion' }
+    patch:
+      tags: [Contexto]
+      operationId: actualizarSuscripcion
+      x-permiso: suscripcion.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SuscripcionActualizar' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Suscripción actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Suscripcion' }
+        '400': { $ref: '#/components/responses/Validacion' }
   /ubigeos:
     get:
       tags: [Contexto]
@@ -2720,6 +2843,212 @@ paths:
         '400': { $ref: '#/components/responses/Validacion' }
         '401': { $ref: '#/components/responses/NoAutenticado' }
 
+  # ---------------------------------------------------------------- Cotizaciones
+  /cotizaciones:
+    get:
+      tags: [Cotizaciones]
+      operationId: listarCotizaciones
+      x-permiso: cotizaciones.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Busqueda'
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoCotizacion' }
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cotizaciones de la sucursal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaCotizaciones' }
+    post:
+      tags: [Cotizaciones]
+      operationId: crearCotizacion
+      x-permiso: cotizaciones.crear
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CotizacionGuardar' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Cotización creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cotizacion' }
+        '400': { $ref: '#/components/responses/Validacion' }
+  /cotizaciones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Cotizaciones]
+      operationId: obtenerCotizacion
+      x-permiso: cotizaciones.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cotización
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cotizacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    patch:
+      tags: [Cotizaciones]
+      operationId: actualizarCotizacion
+      x-permiso: cotizaciones.crear
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CotizacionGuardar' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cotización actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cotizacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /cotizaciones/{id}/convertir-venta:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Cotizaciones]
+      operationId: convertirCotizacionAVenta
+      x-permiso: cotizaciones.convertir
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConvertirCotizacionRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Venta generada desde la cotización
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Venta' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+
+  # ---------------------------------------------------------------- Cuentas por pagar
+  /cuentas-por-pagar:
+    get:
+      tags: [CuentasPorPagar]
+      operationId: listarCuentasPorPagar
+      x-permiso: cxp.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - name: proveedor_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoCuentaPorPagar' }
+        - name: solo_vencidas
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Busqueda'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cuentas por pagar y resumen KPI
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaCuentasPorPagar' }
+    post:
+      tags: [CuentasPorPagar]
+      operationId: crearCuentaPorPagar
+      x-permiso: cxp.gestionar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CuentaPorPagarCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Cuenta por pagar creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaPorPagar' }
+        '400': { $ref: '#/components/responses/Validacion' }
+  /cuentas-por-pagar/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [CuentasPorPagar]
+      operationId: obtenerCuentaPorPagar
+      x-permiso: cxp.ver
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Detalle de cuenta por pagar
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaPorPagar' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /cuentas-por-pagar/{id}/pagos:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [CuentasPorPagar]
+      operationId: registrarPagoCuentaPorPagar
+      x-permiso: cxp.gestionar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PagoCuentaPorPagarCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '201':
+          description: Pago registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaPorPagar' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /cuentas-por-pagar/{id}/anular:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [CuentasPorPagar]
+      operationId: anularCuentaPorPagar
+      x-permiso: cxp.gestionar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MotivoRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cuenta por pagar anulada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaPorPagar' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3463,6 +3792,14 @@ components:
             sucursales: { type: integer }
             usuarios: { type: integer }
             productos: { type: integer }
+    SuscripcionActualizar:
+      type: object
+      properties:
+        plan_codigo: { type: string, enum: [BASICO, EMPRESARIAL] }
+        estado: { type: string, enum: [PRUEBA, ACTIVA, VENCIDA, SUSPENDIDA, CANCELADA] }
+        fin: { $ref: '#/components/schemas/Fecha' }
+        renovacion_automatica: { type: boolean }
+        observaciones: { type: string, maxLength: 300 }
     Ubigeo:
       type: object
       required: [codigo, departamento, provincia, distrito]
@@ -4079,6 +4416,7 @@ components:
           description: Resultado crudo del OCR/IA para trazabilidad
         observaciones: { type: string, maxLength: 500 }
         registrar: { type: boolean, default: true, description: Si es false queda en BORRADOR }
+        generar_cuenta_por_pagar: { type: boolean, description: Crea cuenta por pagar vinculada (automático si condicion_pago=CREDITO y hay proveedor) }
         detalles:
           type: array
           minItems: 1
@@ -5220,3 +5558,251 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/ReporteCompraItem' }
+
+    # ------------------------------------------------------------ Recuperación, invitaciones, cotizaciones y CxP
+    RecuperarClaveRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    RecuperarClaveResponse:
+      type: object
+      required: [mensaje]
+      properties:
+        mensaje: { type: string }
+        token_dev: { type: string }
+        enlace_dev: { type: string }
+    RestablecerClaveRequest:
+      type: object
+      required: [token, password_nueva]
+      properties:
+        token: { type: string, minLength: 16, maxLength: 128 }
+        password_nueva: { type: string, minLength: 8, maxLength: 128 }
+    AceptarInvitacionRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, minLength: 16, maxLength: 128 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        telefono: { type: string, maxLength: 20 }
+    InvitarEmpleadoRequest:
+      type: object
+      required: [email, nombres, rol_id]
+      properties:
+        email: { type: string, format: email }
+        nombres: { type: string, minLength: 2, maxLength: 80 }
+        apellidos: { type: string, maxLength: 80 }
+        rol_id: { $ref: '#/components/schemas/Uuid' }
+        cargo: { type: string, maxLength: 60 }
+        todas_sucursales: { type: boolean, default: false }
+        sucursales:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        sucursal_predeterminada_id: { $ref: '#/components/schemas/Uuid' }
+    InvitacionEmpleado:
+      type: object
+      required: [id, email, nombres, rol, todas_sucursales, sucursales, estado, expira_en, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        email: { type: string, format: email }
+        nombres: { type: string }
+        apellidos: { type: string, nullable: true }
+        rol: { $ref: '#/components/schemas/RolResumen' }
+        cargo: { type: string, nullable: true }
+        todas_sucursales: { type: boolean }
+        sucursales:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        sucursal_predeterminada_id: { $ref: '#/components/schemas/Uuid' }
+        estado: { type: string, enum: [PENDIENTE, ACEPTADA, REVOCADA, EXPIRADA] }
+        expira_en: { $ref: '#/components/schemas/FechaHora' }
+        aceptada_en: { $ref: '#/components/schemas/FechaHora' }
+        created_at: { $ref: '#/components/schemas/FechaHora' }
+        enlace_dev: { type: string }
+    EstadoCotizacion:
+      type: string
+      enum: [BORRADOR, ENVIADA, ACEPTADA, RECHAZADA, CONVERTIDA, VENCIDA, ANULADA]
+    ClienteCotizacion:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
+        numero_documento: { type: string, nullable: true }
+        nombre: { type: string, nullable: true }
+        telefono: { type: string, nullable: true }
+    LineaCotizacionInput:
+      type: object
+      required: [cantidad, precio_unitario]
+      properties:
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        descripcion: { type: string, maxLength: 250 }
+        unidad_medida: { type: string, maxLength: 3 }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        precio_unitario: { $ref: '#/components/schemas/PrecioUnitario' }
+        descuento: { $ref: '#/components/schemas/Dinero' }
+    LineaCotizacion:
+      type: object
+      required: [id, item, descripcion, unidad_medida, cantidad, precio_unitario, descuento, total]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        item: { type: integer }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        codigo: { type: string, nullable: true }
+        descripcion: { type: string }
+        unidad_medida: { type: string }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        precio_unitario: { $ref: '#/components/schemas/PrecioUnitario' }
+        descuento: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+    CotizacionGuardar:
+      type: object
+      required: [lineas]
+      properties:
+        cliente_id: { $ref: '#/components/schemas/Uuid' }
+        cliente: { $ref: '#/components/schemas/ClienteSnapshot' }
+        cliente_telefono: { type: string, maxLength: 20 }
+        vendedor_id: { $ref: '#/components/schemas/Uuid' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        descuento_global: { $ref: '#/components/schemas/Dinero' }
+        estado: { $ref: '#/components/schemas/EstadoCotizacion' }
+        observaciones: { type: string, maxLength: 500 }
+        terminos: { type: string, maxLength: 1000 }
+        lineas:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/LineaCotizacionInput' }
+    CotizacionResumen:
+      type: object
+      required: [id, numero, estado, fecha_emision, sucursal_id, sucursal, usuario, total]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoCotizacion' }
+        fecha_emision: { $ref: '#/components/schemas/FechaHora' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        sucursal: { type: string }
+        usuario: { type: string }
+        cliente_nombre: { type: string, nullable: true }
+        cliente_telefono: { type: string, nullable: true }
+        total: { $ref: '#/components/schemas/Dinero' }
+        venta_id: { $ref: '#/components/schemas/Uuid' }
+    Cotizacion:
+      type: object
+      required: [id, numero, estado, fecha_emision, sucursal, usuario, moneda, subtotal, descuento_items, descuento_global, total, lineas]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoCotizacion' }
+        fecha_emision: { $ref: '#/components/schemas/FechaHora' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        sucursal: { $ref: '#/components/schemas/Referencia' }
+        usuario: { $ref: '#/components/schemas/Referencia' }
+        cliente: { $ref: '#/components/schemas/ClienteCotizacion', nullable: true }
+        moneda: { type: string }
+        subtotal: { $ref: '#/components/schemas/Dinero' }
+        descuento_items: { $ref: '#/components/schemas/Dinero' }
+        descuento_global: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        venta_id: { $ref: '#/components/schemas/Uuid' }
+        observaciones: { type: string, nullable: true }
+        terminos: { type: string, nullable: true }
+        lineas:
+          type: array
+          items: { $ref: '#/components/schemas/LineaCotizacion' }
+    PaginaCotizaciones:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/CotizacionResumen' }
+        next_cursor: { type: string, nullable: true }
+    ConvertirCotizacionRequest:
+      type: object
+      properties:
+        serie_id: { $ref: '#/components/schemas/Uuid' }
+        turno_caja_id: { $ref: '#/components/schemas/Uuid' }
+        observaciones: { type: string, maxLength: 300 }
+        pagos:
+          type: array
+          items: { $ref: '#/components/schemas/PagoInput' }
+    EstadoCuentaPorPagar:
+      type: string
+      enum: [PENDIENTE, PARCIAL, PAGADA, ANULADA]
+    PagoCuentaPorPagar:
+      type: object
+      required: [id, metodo_pago_id, metodo, monto, usuario, fecha]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+        metodo: { type: string }
+        movimiento_caja_id: { $ref: '#/components/schemas/Uuid' }
+        monto: { $ref: '#/components/schemas/Dinero' }
+        referencia: { type: string, nullable: true }
+        observacion: { type: string, nullable: true }
+        usuario: { type: string }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+    PagoCuentaPorPagarCrear:
+      type: object
+      required: [metodo_pago_id, monto]
+      properties:
+        metodo_pago_id: { $ref: '#/components/schemas/Uuid' }
+        monto: { $ref: '#/components/schemas/Dinero' }
+        referencia: { type: string, maxLength: 60 }
+        observacion: { type: string, maxLength: 300 }
+        registrar_egreso_caja: { type: boolean, default: true }
+    CuentaPorPagarCrear:
+      type: object
+      required: [proveedor_id, concepto, monto_total]
+      properties:
+        proveedor_id: { $ref: '#/components/schemas/Uuid' }
+        compra_id: { $ref: '#/components/schemas/Uuid' }
+        documento_referencia: { type: string, maxLength: 40 }
+        concepto: { type: string, minLength: 2, maxLength: 200 }
+        fecha_emision: { $ref: '#/components/schemas/Fecha' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        monto_total: { $ref: '#/components/schemas/Dinero' }
+        observaciones: { type: string, maxLength: 500 }
+    CuentaPorPagar:
+      type: object
+      required: [id, sucursal_id, sucursal, proveedor, concepto, fecha_emision, moneda, monto_total, monto_pagado, saldo_pendiente, estado, pagos]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        sucursal: { type: string }
+        proveedor: { $ref: '#/components/schemas/Referencia' }
+        compra_id: { $ref: '#/components/schemas/Uuid' }
+        documento_referencia: { type: string, nullable: true }
+        concepto: { type: string }
+        fecha_emision: { $ref: '#/components/schemas/Fecha' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        moneda: { type: string }
+        monto_total: { $ref: '#/components/schemas/Dinero' }
+        monto_pagado: { $ref: '#/components/schemas/Dinero' }
+        saldo_pendiente: { $ref: '#/components/schemas/Dinero' }
+        estado: { $ref: '#/components/schemas/EstadoCuentaPorPagar' }
+        observaciones: { type: string, nullable: true }
+        anulada_en: { $ref: '#/components/schemas/FechaHora' }
+        motivo_anulacion: { type: string, nullable: true }
+        pagos:
+          type: array
+          items: { $ref: '#/components/schemas/PagoCuentaPorPagar' }
+    ResumenCuentasPorPagar:
+      type: object
+      required: [total_pendiente, total_vencido, total_pagado, cantidad_abiertas]
+      properties:
+        total_pendiente: { $ref: '#/components/schemas/Dinero' }
+        total_vencido: { $ref: '#/components/schemas/Dinero' }
+        total_pagado: { $ref: '#/components/schemas/Dinero' }
+        cantidad_abiertas: { type: integer }
+    PaginaCuentasPorPagar:
+      type: object
+      required: [data, resumen]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/CuentaPorPagar' }
+        resumen: { $ref: '#/components/schemas/ResumenCuentasPorPagar' }
+        next_cursor: { type: string, nullable: true }

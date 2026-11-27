@@ -247,3 +247,48 @@ type EmisorTokens interface {
 	NuevoRefresh() (token, hash string, err error)
 	HashRefresh(token string) string
 }
+
+type RecuperacionToken struct {
+	ID        shared.ID
+	UsuarioID shared.ID
+	TokenHash string
+	ExpiraEn  time.Time
+	UsadoEn   *time.Time
+	IP        string
+}
+
+type Invitacion struct {
+	ID                       shared.ID
+	EmpresaID                shared.ID
+	EmpresaNombre            string
+	Email                    string
+	Nombres                  string
+	Apellidos                string
+	RolID                    shared.ID
+	RolCodigo                string
+	RolNombre                string
+	Cargo                    string
+	TodasSucursales          bool
+	SucursalPredeterminadaID *shared.ID
+	SucursalesIDs            []shared.ID
+	TokenHash                string
+	Estado                   string
+	InvitadoPor              shared.ID
+	ExpiraEn                 time.Time
+	AceptadaEn               *time.Time
+	CreatedAt                time.Time
+}
+
+type RecuperacionRepositorio interface {
+	Crear(ctx context.Context, t RecuperacionToken) error
+	PorTokenHash(ctx context.Context, hash string) (RecuperacionToken, error)
+	MarcarUsado(ctx context.Context, id shared.ID, en time.Time) error
+}
+
+type InvitacionRepositorio interface {
+	Listar(ctx context.Context, empresaID shared.ID) ([]Invitacion, error)
+	Crear(ctx context.Context, i Invitacion) error
+	PorTokenHash(ctx context.Context, hash string) (Invitacion, error)
+	MarcarAceptada(ctx context.Context, id shared.ID, en time.Time) error
+	Revocar(ctx context.Context, empresaID, id shared.ID) error
+}
