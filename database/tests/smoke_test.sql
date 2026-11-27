@@ -118,7 +118,7 @@ BEGIN
     PERFORM pg_temp.ok((SELECT count(*) FROM metodos_pago WHERE empresa_id = e) = 5, 'provisionamiento: 5 métodos de pago');
     PERFORM pg_temp.ok((SELECT count(*) FROM sucursal_metodos_pago WHERE empresa_id = e) = 15, 'métodos habilitados en las 3 sucursales');
     PERFORM pg_temp.ok((SELECT count(*) FROM rol_permisos rp JOIN roles r ON r.id = rp.rol_id
-                         WHERE r.empresa_id = e AND r.codigo = 'CAJERO') = 17, 'matriz RBAC del cajero');
+                         WHERE r.empresa_id = e AND r.codigo = 'CAJERO') = 20, 'matriz RBAC del cajero');
     PERFORM pg_temp.ok(pg_temp.stock(s1, 'WHEY-GS-CHOC') = 592 AND pg_temp.stock(s2, 'WHEY-GS-CHOC') = 148,
                        'stock inicial cargado vía Kardex');
 

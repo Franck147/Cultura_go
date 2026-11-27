@@ -73,6 +73,9 @@ INSERT INTO permisos (codigo, modulo, accion, descripcion, orden) VALUES
     ('ventas.anular',                    'ventas',        'anular',     'Anular ventas', 65),
     ('ventas.devolucion',                'ventas',        'devolucion', 'Registrar devoluciones', 66),
     ('ventas.credito',                   'ventas',        'credito',    'Vender al crédito y registrar abonos', 67),
+    ('cotizaciones.ver',                 'cotizaciones',  'ver',        'Ver cotizaciones', 68),
+    ('cotizaciones.crear',               'cotizaciones',  'crear',      'Crear y editar cotizaciones', 69),
+    ('cotizaciones.convertir',           'cotizaciones',  'convertir',  'Convertir cotizaciones en ventas', 70),
     ('cajas.gestionar',                  'cajas',         'gestionar',  'Crear y editar cajas registradoras', 70),
     ('turnos.ver',                       'turnos',        'ver',        'Ver turnos y arqueos', 71),
     ('turnos.abrir',                     'turnos',        'abrir',      'Abrir turno de caja', 72),
@@ -83,6 +86,8 @@ INSERT INTO permisos (codigo, modulo, accion, descripcion, orden) VALUES
     ('compras.ver',                      'compras',       'ver',        'Ver compras', 80),
     ('compras.crear',                    'compras',       'crear',      'Registrar compras', 81),
     ('compras.anular',                   'compras',       'anular',     'Anular compras', 82),
+    ('cxp.ver',                          'cxp',           'ver',        'Ver cuentas por pagar a proveedores', 83),
+    ('cxp.gestionar',                    'cxp',           'gestionar',  'Registrar y pagar cuentas por pagar', 84),
     ('clientes.ver',                     'clientes',      'ver',        'Ver clientes', 90),
     ('clientes.crear',                   'clientes',      'crear',      'Crear clientes', 91),
     ('clientes.editar',                  'clientes',      'editar',     'Editar clientes', 92),
@@ -108,6 +113,7 @@ INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'CAJERO', unnest(ARRAY[
     'dashboard.ver', 'jornadas.ver', 'jornadas.abrir', 'productos.ver', 'inventario.ver',
     'ventas.crear', 'ventas.ver', 'ventas.reimprimir', 'ventas.credito',
+    'cotizaciones.ver', 'cotizaciones.crear', 'cotizaciones.convertir',
     'turnos.ver', 'turnos.abrir', 'turnos.cerrar', 'caja.ingreso', 'caja.egreso',
     'clientes.ver', 'clientes.crear', 'impresoras.configurar'])
 ON CONFLICT DO NOTHING;
@@ -116,11 +122,12 @@ INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'ALMACENERO', unnest(ARRAY[
     'dashboard.ver', 'productos.ver', 'productos.crear', 'productos.editar', 'productos.ver_costos',
     'catalogo.gestionar', 'proveedores.gestionar', 'inventario.ver', 'inventario.ajustar',
-    'inventario.transferir', 'inventario.recibir', 'compras.ver', 'compras.crear', 'reportes.operativos'])
+    'inventario.transferir', 'inventario.recibir', 'compras.ver', 'compras.crear', 'cxp.ver', 'reportes.operativos'])
 ON CONFLICT DO NOTHING;
 
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'VENDEDOR', unnest(ARRAY[
     'dashboard.ver', 'productos.ver', 'inventario.ver', 'ventas.crear', 'ventas.ver',
+    'cotizaciones.ver', 'cotizaciones.crear', 'cotizaciones.convertir',
     'clientes.ver', 'clientes.crear'])
 ON CONFLICT DO NOTHING;

@@ -21,12 +21,13 @@ import (
 var seedsConocidos = map[string]string{
 	"catalogos": "001_catalogos.sql",
 	"demo":      "002_demo_cultura_fit.sql",
+	"ubigeo":    "003_ubigeo_peru.sql",
 }
 
 func main() {
 	dirMigraciones := flag.String("migraciones", "../database/migrations", "carpeta de migraciones")
 	dirSeeds := flag.String("dir-seeds", "../database/seeds", "carpeta de seeds")
-	seeds := flag.String("seeds", "", "seeds a ejecutar, separados por coma: catalogos,demo")
+	seeds := flag.String("seeds", "", "seeds a ejecutar, separados por coma: catalogos,ubigeo,demo")
 	flag.Parse()
 
 	if err := run(*dirMigraciones, *dirSeeds, *seeds); err != nil {
@@ -67,7 +68,7 @@ func run(dirMigraciones, dirSeeds, seeds string) error {
 		}
 		archivo, ok := seedsConocidos[s]
 		if !ok {
-			return fmt.Errorf("seed desconocido %q (use: catalogos, demo)", s)
+			return fmt.Errorf("seed desconocido %q (use: catalogos, ubigeo, demo)", s)
 		}
 		if err := m.EjecutarScript(ctx, os.DirFS(dirSeeds), archivo); err != nil {
 			return err
