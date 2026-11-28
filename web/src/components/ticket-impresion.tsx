@@ -25,7 +25,8 @@ export function enlaceWhatsAppTicket(venta: Venta, empresaNombre: string, telefo
     "¡Gracias por tu compra!",
   ].filter((x): x is string => x !== null);
 
-  const limpio = (telefono ?? "").replace(/[^\d]/g, "");
+  const telCli = (venta.cliente as { telefono?: string | null } | undefined)?.telefono;
+  const limpio = (telefono ?? telCli ?? "").replace(/[^\d]/g, "");
   const destino = limpio.length === 9 ? `51${limpio}` : limpio;
   const texto = encodeURIComponent(lineas.join("\n"));
   return destino ? `https://wa.me/${destino}?text=${texto}` : `https://wa.me/?text=${texto}`;

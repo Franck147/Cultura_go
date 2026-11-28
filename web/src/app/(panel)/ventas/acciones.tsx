@@ -119,11 +119,15 @@ export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () 
   const suma = venta.lineas.reduce((s, l) => s + Number(l.total), 0);
   const factor = suma > 0 ? Number(venta.total) / suma : 0;
   const devuelto = venta.devoluciones.filter((d) => d.estado === "REGISTRADA").reduce((s, d) => s + Number(d.total), 0);
+  const yaReembolsado = venta.devoluciones.filter((d) => d.estado === "REGISTRADA").reduce((s, d) => s + Number(d.monto_reembolsado), 0);
   let total = elegidas.reduce((s, l) => s + Math.round(Number(l.total) * (Number(cantidades[l.id]) / Number(l.cantidad)) * factor * 100) / 100, 0);
   if (todo) total = Number(venta.total) - devuelto;
   const estimado = Math.max(0, Math.round(total * 100) / 100);
+  const saldo = Number(venta.saldo_pendiente ?? 0);
+  const maxReembolsable = Math.max(0, Number(venta.total_pagado) - yaReembolsado);
+  const sugerido = Math.max(0, Math.min(maxReembolsable, Math.round((estimado - saldo) * 100) / 100));
 
-  const montoReembolso = reembolso ?? estimado.toFixed(2);
+  const montoReembolso = reembolso ?? sugerido.toFixed(2);
 
   const accion = useAccion(
     () => ok(api.POST("/ventas/{id}/devoluciones", {
@@ -142,7 +146,7 @@ export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () 
 
   return (
     <Modal titulo={`Devolución · ${venta.numero_completo}`} descripcion="Indica cuántas unidades devuelve el cliente" onCerrar={onCerrar} ancho="max-w-2xl">
-      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending || metodos.isPending}
+      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending}
         error={accion.error} textoEnviar={`Registrar devolución${estimado > 0 ? ` (${soles(estimado)})` : ""}`}>
         <ul className="divide-y divide-borde rounded-lg border border-borde">
           {lineas.map((l) => (

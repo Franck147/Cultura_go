@@ -59,6 +59,7 @@ export default function PaginaEquipo() {
   async function revocar(id: string) {
     try {
       await ok(api.DELETE("/empleados/invitaciones/{id}", { params: { path: { id } } }));
+      setUltimoEnlace(null);
       avisar("Invitación revocada");
       await qc.invalidateQueries({ queryKey: ["invitaciones"] });
     } catch {

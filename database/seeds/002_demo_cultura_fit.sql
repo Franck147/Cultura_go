@@ -181,9 +181,6 @@ BEGIN
         (v_empresa, v_v_crea,   '2000000000035', 'EAN13'),
         (v_empresa, v_v_shaker, '2000000000042', 'EAN13');
 
-    INSERT INTO producto_imagenes (empresa_id, producto_id, origen, url, orden)
-    VALUES (v_empresa, v_p_whey, 'URL_EXTERNA', 'https://example.com/img/gold-standard-whey.webp', 1);
-
     INSERT INTO proveedores (empresa_id, tipo_documento, razon_social, contacto, telefono)
     VALUES (v_empresa, '6', 'Distribuidora de Suplementos (demo)', 'Ventas', '966000099');
 

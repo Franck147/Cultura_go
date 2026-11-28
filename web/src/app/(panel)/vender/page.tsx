@@ -55,6 +55,7 @@ export default function PaginaVender() {
   const [modalCliente, setModalCliente] = useState(false);
   const [modalCobro, setModalCobro] = useState(false);
   const [ventaCreada, setVentaCreada] = useState<Venta | null>(null);
+  const [ultimoTelefonoCliente, setUltimoTelefonoCliente] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(busqueda.trim()), 200);
@@ -319,8 +320,8 @@ export default function PaginaVender() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-        <div className="space-y-4">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-4">
           <Tarjeta>
             <form onSubmit={manejarEnterBusqueda} className="flex flex-wrap gap-2">
               <div className="relative min-w-52 flex-1">
@@ -462,6 +463,7 @@ export default function PaginaVender() {
           observaciones={observaciones}
           onCerrar={() => setModalCobro(false)}
           onExito={(v) => {
+            setUltimoTelefonoCliente(cliente?.telefono ?? null);
             setModalCobro(false);
             limpiarVenta();
             setVentaCreada(v);
@@ -492,7 +494,7 @@ export default function PaginaVender() {
                   <Printer className="size-4" /> Imprimir ticket
                 </Boton>
                 <a
-                  href={enlaceWhatsAppTicket(ventaCreada, empresa.data?.nombre_comercial ?? "Cultura Fit")}
+                  href={enlaceWhatsAppTicket(ventaCreada, empresa.data?.nombre_comercial ?? "Cultura Fit", ultimoTelefonoCliente)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-3.5 py-2 text-sm font-medium text-tinta hover:bg-superficie-alt"

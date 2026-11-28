@@ -44,8 +44,21 @@ func Traducir(err error) error {
 	case "23503":
 		e.Tipo, e.Codigo = shared.TipoReglaNegocio, shared.CodigoReglaNegocio
 		e.Mensaje = "referencia inexistente (" + pg.ConstraintName + ")"
-	case "23514", "23502", "22P02", "22003":
+	case "23514":
 		e.Tipo, e.Codigo = shared.TipoValidacion, shared.CodigoValidacion
+		switch pg.ConstraintName {
+		case "proveedores_check":
+			e.Mensaje = "el número de documento del proveedor no es válido (verifica DNI de 8 dígitos o RUC válido de 11 dígitos)"
+		case "clientes_check":
+			e.Mensaje = "el número de documento del cliente no es válido (verifica DNI de 8 dígitos o RUC válido de 11 dígitos)"
+		case "empresas_ruc_check":
+			e.Mensaje = "el RUC de la empresa no es válido"
+		default:
+			e.Mensaje = "los datos ingresados no cumplen las reglas de validación"
+		}
+	case "23502", "22P02", "22003":
+		e.Tipo, e.Codigo = shared.TipoValidacion, shared.CodigoValidacion
+		e.Mensaje = "datos inválidos o incompletos"
 	case "40001", "40P01":
 		e.Tipo, e.Codigo = shared.TipoConflicto, "REINTENTAR"
 		e.Mensaje = "conflicto de concurrencia, reintente la operación"

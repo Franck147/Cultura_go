@@ -60,7 +60,7 @@ export default function PaginaCaja() {
       </>} />
       {jornada.data !== undefined && (
         <p className={`mb-4 rounded-lg px-4 py-2.5 text-sm ${jornada.data ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"}`}>
-          {jornada.data ? <>Jornada del {fecha(jornada.data.fecha_operacion)} abierta por {jornada.data.abierta_por.nombre} desde {fechaHora(jornada.data.abierta_en)}.</> : "No hay jornada abierta: ábrela para poder abrir turnos y vender."}
+          {jornada.data ? <>Jornada del {fecha(jornada.data.fecha_operacion)} abierta por {jornada.data.abierta_por.nombre} desde {fechaHora(jornada.data.abierta_en)}</> : "No hay jornada abierta: ábrela para poder abrir turnos y vender."}
         </p>
       )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

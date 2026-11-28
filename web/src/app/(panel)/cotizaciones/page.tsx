@@ -40,7 +40,14 @@ function tonoEstado(e: EstadoCot): "verde" | "azul" | "ambar" | "rojo" | "gris" 
 }
 
 function NuevaCotizacionModal({ onCerrar }: { onCerrar: () => void }) {
-  const { cabecera } = useSucursal();
+  const { cabecera, sesion } = useSucursal();
+  const puedeClientes = tienePermiso(sesion, "clientes.ver");
+  const clientes = useQuery({
+    queryKey: ["clientes-cotizacion"],
+    enabled: puedeClientes,
+    queryFn: () => ok(api.GET("/clientes", { params: { query: { activo: true, limit: 100 } } })),
+  });
+  const [clienteSelId, setClienteSelId] = useState("");
   const [clienteNombre, setClienteNombre] = useState("");
   const [clienteDoc, setClienteDoc] = useState("");
   const [clienteTel, setClienteTel] = useState("");
@@ -101,6 +108,31 @@ function NuevaCotizacionModal({ onCerrar }: { onCerrar: () => void }) {
     <Modal titulo="Nueva cotización" descripcion="Crea un presupuesto compartible por PDF o WhatsApp" onCerrar={onCerrar} ancho="max-w-4xl">
       <FormularioAccion onEnviar={() => crear.mutate(undefined)} onCancelar={onCerrar} enviando={crear.isPending} error={crear.error} textoEnviar="Guardar cotización">
         <div className="grid gap-4 sm:grid-cols-4">
+          {puedeClientes && (clientes.data?.data.length ?? 0) > 0 && (
+            <Campo etiqueta="Elegir cliente registrado" className="sm:col-span-4">
+              <select
+                value={clienteSelId}
+                onChange={(e) => {
+                  const idSel = e.target.value;
+                  setClienteSelId(idSel);
+                  const c = clientes.data?.data.find((x) => x.id === idSel);
+                  if (c) {
+                    setClienteNombre(c.nombre_razon_social);
+                    setClienteDoc(c.numero_documento ?? "");
+                    setClienteTel(c.telefono ?? "");
+                  }
+                }}
+                className={campo}
+              >
+                <option value="">— Ingreso libre / cliente eventual —</option>
+                {clientes.data!.data.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre_razon_social} ({c.numero_documento})
+                  </option>
+                ))}
+              </select>
+            </Campo>
+          )}
           <Campo etiqueta="Cliente (opcional)" className="sm:col-span-2">
             <input value={clienteNombre} onChange={(e) => setClienteNombre(e.target.value)} placeholder="Nombre o razón social" className={campo} />
           </Campo>
@@ -230,8 +262,9 @@ function DetalleCotizacionModal({ id, onCerrar }: { id: string; onCerrar: () => 
             .join("")}</ul>`
         : "";
     w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${cot.numero}</title>
-      <style>body{font-family:system-ui,sans-serif;padding:24px;color:#18201a}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border-bottom:1px solid #ddd;padding:8px 4px;text-align:left;font-size:13px}.tot{font-size:18px;font-weight:700;text-align:right}</style>
+      <style>body{font-family:system-ui,sans-serif;padding:24px;color:#18201a}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border-bottom:1px solid #ddd;padding:8px 4px;text-align:left;font-size:13px}.tot{font-size:18px;font-weight:700;text-align:right}.barra{display:flex;justify-content:flex-end;gap:8px;margin-bottom:16px}.btn{background:#059669;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}@media print{.no-print{display:none!important}}</style>
       </head><body>
+      <div class="barra no-print"><button type="button" class="btn" onclick="window.print()">Imprimir / Guardar PDF</button></div>
       <h2>${empresa?.nombre_comercial ?? "Cultura Fit"} · Cotización ${cot.numero}</h2>
       <p>Fecha: ${fechaHora(cot.fecha_emision)}${cot.fecha_vencimiento ? ` · Válida hasta: ${fecha(cot.fecha_vencimiento)}` : ""}<br>
       Cliente: ${cot.cliente?.nombre ?? "Público general"}${cot.cliente?.numero_documento ? ` (${cot.cliente.numero_documento})` : ""}</p>
@@ -239,7 +272,7 @@ function DetalleCotizacionModal({ id, onCerrar }: { id: string; onCerrar: () => 
       <p class="tot">Total: ${soles(cot.total)}</p>
       ${cot.terminos ? `<p style="font-size:12px;color:#555">${cot.terminos}</p>` : ""}
       ${cuentasHtml}
-      <script>window.onload=()=>{window.print();}</script></body></html>`);
+      </body></html>`);
     w.document.close();
   }
 

@@ -82,10 +82,22 @@ function FormEmpresa({ emp }: { emp: Empresa }) {
     }
   }
 
+  const inicialesEmpresa = (f.nombreComercial.trim() || "CF")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+
   return (
     <Tarjeta titulo="Mi empresa · Datos generales">
       <div className="mb-6 flex flex-wrap items-center gap-4 rounded-xl border border-borde bg-superficie-alt/60 p-4">
-        <ImagenSegura url={logoUrl} alt={f.nombreComercial} className="size-16 rounded-xl" />
+        {logoUrl.trim() ? (
+          <ImagenSegura url={logoUrl} alt={f.nombreComercial} className="size-16 rounded-xl" />
+        ) : (
+          <div className="grid size-16 shrink-0 place-items-center rounded-xl bg-marca/15 text-lg font-bold text-marca ring-1 ring-inset ring-marca/25">
+            {inicialesEmpresa || "CF"}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <p className="font-medium text-tinta">{f.nombreComercial}</p>
           <p className="text-xs text-tenue">Moneda fija: {emp.moneda} ({emp.simbolo_moneda}) · Se optimiza automáticamente a WebP ≤ 500×500 px</p>

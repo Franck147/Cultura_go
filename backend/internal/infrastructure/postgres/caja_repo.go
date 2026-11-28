@@ -89,7 +89,7 @@ func (r *CajaRepo) ActualizarCaja(ctx context.Context, c caja.Caja) error {
 	return Traducir(err)
 }
 
-// Kpis: efectivo = cobros en efectivo de ventas completadas + ingresos − egresos
+// Kpis: efectivo = cobros en efectivo de ventas (excluyendo borradores) + ingresos − egresos
 // en efectivo (movimientos registrados), del día y del mes de negocio.
 func (r *CajaRepo) Kpis(ctx context.Context, empresaID, sucursalID shared.ID, hoy time.Time) (caja.Kpis, error) {
 	var k caja.Kpis
@@ -97,7 +97,7 @@ func (r *CajaRepo) Kpis(ctx context.Context, empresaID, sucursalID shared.ID, ho
 		`WITH efectivo AS (
 		     SELECT p.fecha_negocio AS dia, p.monto
 		       FROM venta_pagos p
-		       JOIN ventas v ON v.id = p.venta_id AND v.estado = 'COMPLETADA'
+		       JOIN ventas v ON v.id = p.venta_id AND v.estado <> 'BORRADOR'
 		       JOIN metodos_pago mp ON mp.id = p.metodo_pago_id AND mp.tipo = 'EFECTIVO'
 		      WHERE p.empresa_id = $1 AND p.sucursal_id = $2
 		        AND p.fecha_negocio BETWEEN date_trunc('month', $3::date)::date AND $3::date

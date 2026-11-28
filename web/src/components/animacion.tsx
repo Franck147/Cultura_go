@@ -60,7 +60,7 @@ export function PestanasAnimadas<T extends string>({
   idGrupo: string;
 }) {
   return (
-    <div className="mb-4 flex gap-1 overflow-x-auto border-b border-borde" role="tablist">
+    <div className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-borde" role="tablist">
       {pestanas.map((p) => {
         const seleccionada = activa === p.id;
         return (
@@ -70,7 +70,7 @@ export function PestanasAnimadas<T extends string>({
             role="tab"
             aria-selected={seleccionada}
             onClick={() => onCambiar(p.id)}
-            className={`relative -mb-px whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
+            className={`relative whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
               seleccionada ? "text-marca" : "text-tenue hover:text-tinta"
             }`}
           >

@@ -36,16 +36,16 @@ export function Modal({ titulo, descripcion, onCerrar, children, ancho = "max-w-
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.2, ease: CURVA }}
-        className={`relative max-h-[92vh] w-full ${ancho} overflow-y-auto rounded-t-2xl border border-borde bg-superficie shadow-xl sm:rounded-2xl`}
+        className={`relative flex max-h-[90vh] w-full ${ancho} flex-col overflow-hidden rounded-t-2xl border border-borde bg-superficie shadow-xl sm:rounded-2xl`}
       >
-        <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-borde bg-superficie px-6 py-4">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-borde bg-superficie px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-tinta">{titulo}</h2>
             {descripcion && <p className="mt-0.5 text-sm text-tenue">{descripcion}</p>}
           </div>
           <button type="button" onClick={onCerrar} className="rounded-md p-1 text-tenue hover:bg-superficie-alt hover:text-tinta" aria-label="Cerrar"><X className="size-5" /></button>
         </header>
-        <div className="px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 pb-6">{children}</div>
       </motion.div>
     </div>
   );

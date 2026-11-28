@@ -233,7 +233,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
   ].filter((m): m is ItemMenu => Boolean(m));
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
+    <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="ocultar-impresion hidden lg:sticky lg:top-0 lg:block lg:h-screen">{barra}</aside>
 
       <AnimatePresence>
@@ -273,6 +273,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
 
           <button
             type="button"
+            aria-label="Buscar módulo o producto (Ctrl+K)"
             onClick={() => setBuscadorAbierto(true)}
             className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-borde bg-superficie-alt/70 px-3 py-1.5 text-sm text-tenue transition-colors hover:border-marca/40 hover:text-tinta sm:max-w-xs"
           >

@@ -204,11 +204,11 @@ export function PaginacionCargarMas({
 
 export const estiloTabla = {
   contenedor: "relative -mx-5 -mb-5 overflow-x-auto",
-  tabla: "w-full min-w-[640px] text-left text-sm",
-  th: "border-b border-borde bg-superficie-alt px-5 py-2.5 text-xs font-medium uppercase tracking-wide text-tenue",
-  td: "whitespace-nowrap border-b border-borde px-5 py-3 align-middle",
+  tabla: "w-full text-left text-sm",
+  th: "whitespace-nowrap border-b border-borde bg-superficie-alt px-3.5 py-2.5 text-xs font-medium uppercase tracking-wide text-tenue",
+  td: "border-b border-borde px-3.5 py-3 align-middle",
   fila: "transition-colors hover:bg-superficie-alt/70",
 };
 
 export const estiloCampo =
-  "rounded-lg border border-borde bg-superficie px-3 py-2 text-sm text-tinta placeholder:text-tenue focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20";
+  "min-w-0 whitespace-nowrap rounded-lg border border-borde bg-superficie px-3 py-2 text-sm text-tinta placeholder:text-tenue focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20";
