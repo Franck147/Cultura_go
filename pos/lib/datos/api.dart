@@ -44,10 +44,13 @@ class ErrorApi implements Exception {
   String toString() => campos.isEmpty ? mensaje : '$mensaje (${campos.join('; ')})';
 }
 
-String servidorPorDefecto() =>
-    kIsWeb || defaultTargetPlatform != TargetPlatform.android
-        ? 'http://localhost:8080/api/v1'
-        : 'http://10.0.2.2:8080/api/v1';
+String servidorPorDefecto() {
+  const definido = String.fromEnvironment('API_URL');
+  if (definido.isNotEmpty) return definido;
+  return kIsWeb || defaultTargetPlatform != TargetPlatform.android
+      ? 'http://localhost:8080/api/v1'
+      : 'http://10.0.2.2:8080/api/v1';
+}
 
 class Tokens {
   const Tokens(this.acceso, this.refresco);
