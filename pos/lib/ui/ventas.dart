@@ -402,7 +402,15 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       if (sesion.puede('ventas.reimprimir'))
                         OutlinedButton.icon(
-                          onPressed: () => imprimirTicketPdf(v, empresa: sesion.empresa),
+                          onPressed: () async {
+                            try {
+                              final imp = await ref.read(baseLocalProvider).impresoraPredeterminada();
+                              final msg = await imprimirTicketSegunImpresora(v, impresora: imp, empresa: sesion.empresa);
+                              if (context.mounted) avisar(context, msg);
+                            } catch (e) {
+                              if (context.mounted) avisarError(context, e);
+                            }
+                          },
                           icon: const Icon(Icons.print_outlined, size: 17),
                           label: const Text('Imprimir'),
                         ),

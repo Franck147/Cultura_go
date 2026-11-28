@@ -10,6 +10,7 @@ import '../nucleo/dinero.dart';
 import 'clientes.dart';
 import 'cobro.dart';
 import 'componentes.dart';
+import 'escaner_camara.dart';
 import 'inicio.dart';
 import 'tema.dart';
 
@@ -149,6 +150,17 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
                     hintText: 'Buscar producto o escanear código + Enter',
                     leading: const Icon(Icons.search),
                     trailing: [
+                      IconButton(
+                        tooltip: 'Escanear con cámara',
+                        icon: const Icon(Icons.qr_code_scanner),
+                        onPressed: () async {
+                          final cod = await escanearCodigoConCamara(context);
+                          if (cod != null && cod.isNotEmpty) {
+                            _buscar.text = cod;
+                            await _codigo(cod);
+                          }
+                        },
+                      ),
                       if (_texto.isNotEmpty)
                         IconButton(
                           tooltip: 'Limpiar',

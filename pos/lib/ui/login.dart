@@ -58,6 +58,195 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
     }
   }
 
+  Future<void> _abrirRecuperarClave() async {
+    final correoCtrl = TextEditingController(text: _email.text.trim());
+    final tokenCtrl = TextEditingController();
+    final nuevaCtrl = TextEditingController();
+    var paso = 1;
+    var enviando = false;
+    String? mensaje;
+    String? err;
+
+    final listo = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSt) => AlertDialog(
+          title: Text(paso == 1 ? 'Recuperar contraseña' : 'Restablecer contraseña'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (err != null) ...[
+                    BannerAviso(texto: err!, tono: TonoInsignia.rojo),
+                    const SizedBox(height: 10),
+                  ],
+                  if (mensaje != null) ...[
+                    BannerAviso(texto: mensaje!, tono: TonoInsignia.verde),
+                    const SizedBox(height: 10),
+                  ],
+                  if (paso == 1) ...[
+                    TextField(
+                      controller: correoCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Correo registrado'),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => setSt(() {
+                          err = null;
+                          paso = 2;
+                        }),
+                        child: const Text('Ya tengo un código'),
+                      ),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: tokenCtrl,
+                      decoration: const InputDecoration(labelText: 'Código / token de recuperación'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: nuevaCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Nueva contraseña (mín. 8 caracteres)'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      final api = ref.read(apiProvider)..servidor = _servidor.text.trim();
+                      setSt(() {
+                        enviando = true;
+                        err = null;
+                      });
+                      try {
+                        if (paso == 1) {
+                          final r = await api.post('/auth/recuperar-clave', {'email': correoCtrl.text.trim()}, publica: true);
+                          if (r['token_dev'] != null) tokenCtrl.text = '${r['token_dev']}';
+                          setSt(() {
+                            mensaje = '${r['mensaje'] ?? 'Revisa tu correo.'}';
+                            paso = 2;
+                          });
+                        } else {
+                          await api.post(
+                            '/auth/restablecer-clave',
+                            {'token': tokenCtrl.text.trim(), 'password_nueva': nuevaCtrl.text},
+                            publica: true,
+                          );
+                          if (c.mounted) Navigator.pop(c, true);
+                        }
+                      } catch (e) {
+                        setSt(() => err = ErrorApi.de(e).toString());
+                      } finally {
+                        if (c.mounted) setSt(() => enviando = false);
+                      }
+                    },
+              child: Text(enviando ? 'Enviando…' : (paso == 1 ? 'Enviar instrucciones' : 'Cambiar contraseña')),
+            ),
+          ],
+        ),
+      ),
+    );
+    correoCtrl.dispose();
+    tokenCtrl.dispose();
+    nuevaCtrl.dispose();
+    if (listo == true && mounted) {
+      avisar(context, 'Contraseña actualizada. Ya puedes iniciar sesión.');
+    }
+  }
+
+  Future<void> _abrirAceptarInvitacion() async {
+    final tokenCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final telCtrl = TextEditingController();
+    var enviando = false;
+    String? err;
+
+    final activado = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSt) => AlertDialog(
+          title: const Text('Aceptar invitación'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (err != null) ...[
+                    BannerAviso(texto: err!, tono: TonoInsignia.rojo),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(controller: tokenCtrl, decoration: const InputDecoration(labelText: 'Código de invitación')),
+                  const SizedBox(height: 10),
+                  TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña nueva (mín. 8 caracteres)')),
+                  const SizedBox(height: 10),
+                  TextField(controller: telCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Teléfono (opcional)')),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      if (tokenCtrl.text.trim().length < 16 || passCtrl.text.length < 8) {
+                        setSt(() => err = 'Verifica el código de invitación y una contraseña de mínimo 8 caracteres.');
+                        return;
+                      }
+                      setSt(() {
+                        enviando = true;
+                        err = null;
+                      });
+                      try {
+                        final api = ref.read(apiProvider)..servidor = _servidor.text.trim();
+                        final r = await api.post('/auth/aceptar-invitacion', {
+                          'token': tokenCtrl.text.trim(),
+                          'password': passCtrl.text,
+                          if (telCtrl.text.trim().isNotEmpty) 'telefono': telCtrl.text.trim(),
+                        }, publica: true);
+                        final mail = ((r['perfil'] as Map?)?['usuario'] as Map?)?['email']?.toString() ?? '';
+                        if (c.mounted) Navigator.pop(c, {'email': mail, 'password': passCtrl.text});
+                      } catch (e) {
+                        setSt(() => err = ErrorApi.de(e).toString());
+                      } finally {
+                        if (c.mounted) setSt(() => enviando = false);
+                      }
+                    },
+              child: Text(enviando ? 'Activando…' : 'Activar cuenta'),
+            ),
+          ],
+        ),
+      ),
+    );
+    tokenCtrl.dispose();
+    passCtrl.dispose();
+    telCtrl.dispose();
+    if (activado != null && mounted) {
+      if ((activado['email'] ?? '').isNotEmpty) {
+        _email.text = activado['email']!;
+        _clave.text = activado['password']!;
+        await _ingresar();
+      } else {
+        avisar(context, 'Cuenta activada. Inicia sesión con tu correo y contraseña.');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.paleta;
@@ -125,7 +314,22 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                           ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
                           : const Text('Entrar'),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8,
+                      children: [
+                        TextButton(
+                          onPressed: _enviando ? null : _abrirRecuperarClave,
+                          child: const Text('¿Olvidaste tu contraseña?'),
+                        ),
+                        TextButton(
+                          onPressed: _enviando ? null : _abrirAceptarInvitacion,
+                          child: const Text('Tengo invitación'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: Text('Servidor API', style: TextStyle(fontSize: 13, color: p.tenue)),

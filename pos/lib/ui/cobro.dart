@@ -46,6 +46,7 @@ Future<void> cobrar(
       empresa: sesion.empresa,
       notaPie: cfg?['ticket_nota_pie'] as String?,
       anchoMm: (imp?['ancho_papel_mm'] as int?) ?? 80,
+      impresora: imp,
       clienteTelefono: clienteTelefono,
     ),
   );
@@ -383,6 +384,7 @@ class _VentaHecha extends StatelessWidget {
     required this.empresa,
     this.notaPie,
     this.anchoMm = 80,
+    this.impresora,
     this.clienteTelefono,
   });
 
@@ -390,6 +392,7 @@ class _VentaHecha extends StatelessWidget {
   final String empresa;
   final String? notaPie;
   final int anchoMm;
+  final Map<String, dynamic>? impresora;
   final String? clienteTelefono;
 
   @override
@@ -429,9 +432,22 @@ class _VentaHecha extends StatelessWidget {
             runSpacing: 8,
             children: [
               OutlinedButton.icon(
-                onPressed: () => imprimirTicketPdf(detalle, empresa: empresa, notaPie: notaPie, anchoMm: anchoMm),
+                onPressed: () async {
+                  try {
+                    final msg = await imprimirTicketSegunImpresora(
+                      detalle,
+                      impresora: impresora,
+                      empresa: empresa,
+                      notaPie: notaPie,
+                      anchoMm: anchoMm,
+                    );
+                    if (context.mounted) avisar(context, msg);
+                  } catch (e) {
+                    if (context.mounted) avisarError(context, e);
+                  }
+                },
                 icon: const Icon(Icons.print_outlined, size: 17),
-                label: const Text('Imprimir PDF'),
+                label: Text(impresora != null && impresora!['tipo_conexion'] != 'SISTEMA' ? 'Imprimir ESC/POS' : 'Imprimir PDF'),
               ),
               OutlinedButton.icon(
                 onPressed: () => abrirWhatsAppTicket(detalle, empresa: empresa, telefono: clienteTelefono),

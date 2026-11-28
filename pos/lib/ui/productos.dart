@@ -5,6 +5,7 @@ import '../datos/api.dart';
 import '../estado/sesion.dart';
 import '../nucleo/dinero.dart';
 import 'componentes.dart';
+import 'escaner_camara.dart';
 import 'tema.dart';
 
 class PantallaProductos extends ConsumerStatefulWidget {
@@ -133,7 +134,20 @@ class _PantallaProductosState extends ConsumerState<PantallaProductos> {
             const SizedBox(height: 10),
             TextField(controller: costo, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Costo referencial S/')),
             const SizedBox(height: 10),
-            TextField(controller: codigo, decoration: const InputDecoration(labelText: 'Código interno (opcional)')),
+            TextField(
+              controller: codigo,
+              decoration: InputDecoration(
+                labelText: 'Código interno / barras (opcional)',
+                suffixIcon: IconButton(
+                  tooltip: 'Escanear',
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: () async {
+                    final cod = await escanearCodigoConCamara(c);
+                    if (cod != null && cod.isNotEmpty) codigo.text = cod;
+                  },
+                ),
+              ),
+            ),
           ]),
         ),
         actions: [
@@ -332,14 +346,31 @@ class _PantallaProductosState extends ConsumerState<PantallaProductos> {
                           _cargar();
                         },
                         decoration: InputDecoration(
-                          hintText: 'Buscar producto…',
+                          hintText: 'Buscar producto o código…',
                           prefixIcon: const Icon(Icons.search),
-                          suffixIcon: IconButton(
-                            icon: const Icon(Icons.arrow_forward),
-                            onPressed: () {
-                              _q = _buscar.text.trim();
-                              _cargar();
-                            },
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Escanear con cámara',
+                                icon: const Icon(Icons.qr_code_scanner),
+                                onPressed: () async {
+                                  final cod = await escanearCodigoConCamara(context);
+                                  if (cod != null && cod.isNotEmpty) {
+                                    _buscar.text = cod;
+                                    _q = cod;
+                                    await _cargar();
+                                  }
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.arrow_forward),
+                                onPressed: () {
+                                  _q = _buscar.text.trim();
+                                  _cargar();
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ),

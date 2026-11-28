@@ -5,6 +5,8 @@ import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'dinero.dart';
+import 'escpos.dart';
+import 'escpos_transporte.dart';
 
 final _fmtFechaHora = DateFormat('dd/MM/yyyy HH:mm', 'es_PE');
 
@@ -129,6 +131,166 @@ Future<bool> abrirWhatsAppTicket(
     if ((Dinero.leer(venta['saldo_pendiente']) ?? 0) > 0) '*Saldo:* ${_moneda(venta['saldo_pendiente'])}',
     '',
     '¡Gracias por tu compra!',
+  ];
+  final telLimpio = (telefono ?? '').replaceAll(RegExp(r'[^\d]'), '');
+  final destino = telLimpio.length == 9 ? '51$telLimpio' : telLimpio;
+  final texto = Uri.encodeComponent(partes.join('\n'));
+  final uri = Uri.parse(destino.isNotEmpty ? 'https://wa.me/$destino?text=$texto' : 'https://wa.me/?text=$texto');
+  return launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+Future<String> imprimirTicketSegunImpresora(
+  Map<String, dynamic> venta, {
+  Map<String, dynamic>? impresora,
+  String empresa = 'Cultura Fit',
+  String? notaPie,
+  int anchoMm = 80,
+}) async {
+  final tipo = '${impresora?['tipo_conexion'] ?? 'SISTEMA'}'.toUpperCase();
+  final direccion = '${impresora?['direccion'] ?? ''}'.trim();
+  final ancho = (impresora?['ancho_papel_mm'] as int?) ?? anchoMm;
+  final opciones = (impresora?['opciones'] as Map?) ?? const {};
+  final cortar = opciones['cortar_papel'] != false;
+  final gaveta = opciones['abrir_gaveta'] == true;
+
+  if ((tipo == 'RED' || tipo == 'BLUETOOTH') && direccion.isNotEmpty) {
+    final gen = GeneradorEscPos(anchoMm: ancho);
+    final bytes = gen.construirTicketVenta(
+      venta,
+      empresa: empresa,
+      notaPie: notaPie,
+      cortarPapel: cortar,
+      abrirGaveta: gaveta,
+    );
+    if (tipo == 'RED') {
+      await enviarEscPosTcp(direccion, bytes);
+      return 'Ticket enviado por TCP a $direccion';
+    }
+    await enviarEscPosBluetooth(direccion, bytes);
+    return 'Ticket enviado por Bluetooth a $direccion';
+  }
+
+  await imprimirTicketPdf(venta, empresa: empresa, notaPie: notaPie, anchoMm: ancho);
+  return 'Vista PDF generada';
+}
+
+Future<void> imprimirCotizacionPdf(
+  Map<String, dynamic> cot, {
+  String empresa = 'Cultura Fit',
+  List<Map<String, dynamic>> cuentasCobro = const [],
+}) async {
+  final doc = pw.Document();
+  final numero = '${cot['numero_completo'] ?? cot['codigo'] ?? 'COTIZACION'}';
+  final fechaRaw = DateTime.tryParse('${cot['fecha_emision'] ?? cot['creado_en'] ?? ''}');
+  final fechaTxt = fechaRaw != null ? _fmtFechaHora.format(fechaRaw.toLocal()) : _fmtFechaHora.format(DateTime.now());
+  final venceRaw = DateTime.tryParse('${cot['fecha_vencimiento'] ?? ''}');
+  final venceTxt = venceRaw != null ? _fmtFechaHora.format(venceRaw.toLocal()) : '';
+  final cliente = (cot['cliente'] as Map?)?['nombre']?.toString() ?? '${cot['cliente_nombre'] ?? 'Cliente'}';
+  final sucursal = (cot['sucursal'] as Map?)?['nombre']?.toString() ?? '';
+  final lineas = (cot['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+
+  doc.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(28),
+      build: (_) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text(empresa.toUpperCase(), style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+                if (sucursal.isNotEmpty) pw.Text('Sucursal: $sucursal', style: const pw.TextStyle(fontSize: 10)),
+              ]),
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                pw.Text('COTIZACIÓN $numero', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+                pw.Text('Fecha: $fechaTxt', style: const pw.TextStyle(fontSize: 10)),
+                if (venceTxt.isNotEmpty) pw.Text('Vence: $venceTxt', style: const pw.TextStyle(fontSize: 10)),
+              ]),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          pw.Text('Cliente: $cliente', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 12),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                children: [
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Producto', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Cant.', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('P. Unit.', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Total', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10))),
+                ],
+              ),
+              for (final l in lineas)
+                pw.TableRow(children: [
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${l['descripcion'] ?? ''}', style: const pw.TextStyle(fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${l['cantidad'] ?? 1}', style: const pw.TextStyle(fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_moneda(l['precio_unitario']), style: const pw.TextStyle(fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_moneda(l['total']), style: const pw.TextStyle(fontSize: 9))),
+                ]),
+            ],
+          ),
+          pw.SizedBox(height: 10),
+          pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+              if ((Dinero.leer(cot['descuento_total']) ?? 0) > 0)
+                pw.Text('Descuento: -${_moneda(cot['descuento_total'])}', style: const pw.TextStyle(fontSize: 10)),
+              pw.Text('TOTAL: ${_moneda(cot['total'])}', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+            ]),
+          ),
+          if (cuentasCobro.isNotEmpty) ...[
+            pw.SizedBox(height: 18),
+            pw.Divider(color: PdfColors.grey400),
+            pw.Text('Cuentas para pagos y transferencias', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            for (final cta in cuentasCobro)
+              pw.Text(
+                '• ${cta['entidad'] ?? ''} · ${cta['titular'] ?? ''}: ${cta['numero_cuenta'] ?? cta['telefono'] ?? ''} ${cta['cci'] != null ? '(CCI: ${cta['cci']})' : ''}',
+                style: const pw.TextStyle(fontSize: 9),
+              ),
+          ],
+          if ((cot['observaciones'] ?? '').toString().trim().isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('Observaciones: ${cot['observaciones']}', style: const pw.TextStyle(fontSize: 9)),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  await Printing.layoutPdf(name: 'Cotizacion_$numero', onLayout: (_) async => doc.save());
+}
+
+Future<bool> abrirWhatsAppCotizacion(
+  Map<String, dynamic> cot, {
+  required String empresa,
+  String? telefono,
+  List<Map<String, dynamic>> cuentasCobro = const [],
+}) async {
+  final numero = '${cot['numero_completo'] ?? cot['codigo'] ?? 'COT'}';
+  final lineas = (cot['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+  final partes = <String>[
+    '*$empresa*',
+    'Cotización: *$numero*',
+    if (cot['cliente'] is Map && (cot['cliente'] as Map)['nombre'] != null)
+      'Cliente: ${(cot['cliente'] as Map)['nombre']}',
+    '',
+    '*Productos:*',
+    for (final l in lineas) '• ${l['cantidad']}x ${l['descripcion']} — ${_moneda(l['total'])}',
+    '',
+    '*Total:* ${_moneda(cot['total'])}',
+    if (cuentasCobro.isNotEmpty) ...[
+      '',
+      '*Cuentas de cobro:*',
+      for (final c in cuentasCobro)
+        '• ${c['entidad']}: ${c['numero_cuenta'] ?? c['telefono'] ?? ''} (${c['titular'] ?? ''})',
+    ],
   ];
   final telLimpio = (telefono ?? '').replaceAll(RegExp(r'[^\d]'), '');
   final destino = telLimpio.length == 9 ? '51$telLimpio' : telLimpio;

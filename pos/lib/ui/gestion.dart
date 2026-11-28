@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../datos/api.dart';
 import '../estado/sesion.dart';
 import '../nucleo/dinero.dart';
+import '../nucleo/escpos.dart';
+import '../nucleo/escpos_transporte.dart';
 import '../nucleo/ticket_pdf.dart';
 import 'componentes.dart';
 import 'tema.dart';
@@ -159,7 +162,10 @@ class PantallaEquipo extends ConsumerStatefulWidget {
 class _PantallaEquipoState extends ConsumerState<PantallaEquipo> {
   String _tab = 'empleados';
   List<Map<String, dynamic>> _empleados = const [];
+  List<Map<String, dynamic>> _invitaciones = const [];
   List<Map<String, dynamic>> _roles = const [];
+  List<Map<String, dynamic>> _sucursales = const [];
+  String? _ultimoEnlace;
   bool _cargando = true;
   bool _offline = false;
 
@@ -178,8 +184,16 @@ class _PantallaEquipoState extends ConsumerState<PantallaEquipo> {
     try {
       final api = ref.read(apiProvider);
       if (s.puede('empleados.gestionar')) {
-        final e = await api.get('/empleados', query: {'limit': 50});
-        _empleados = (e['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+        final res = await Future.wait([
+          api.get('/empleados', query: {'limit': 50}),
+          api.get('/empleados/invitaciones'),
+        ]);
+        _empleados = (res[0]['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+        _invitaciones = (res[1]['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+      }
+      if (s.puede('sucursales.gestionar') || s.puede('empleados.gestionar')) {
+        final sucs = await api.get('/sucursales', query: {'todas': true});
+        _sucursales = (sucs['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
       }
       if (s.puede('roles.gestionar') || s.puede('empleados.gestionar')) {
         final r = await api.get('/roles');
@@ -196,6 +210,121 @@ class _PantallaEquipoState extends ConsumerState<PantallaEquipo> {
     }
   }
 
+  Future<void> _abrirInvitar() async {
+    final rolesActivos = _roles.where((r) => r['activo'] != false).toList();
+    if (rolesActivos.isEmpty) {
+      avisar(context, 'No hay roles activos disponibles', error: true);
+      return;
+    }
+    final emailCtrl = TextEditingController();
+    final nomCtrl = TextEditingController();
+    final apeCtrl = TextEditingController();
+    final cargoCtrl = TextEditingController();
+    var rolSel = '${rolesActivos.first['id']}';
+    var todas = true;
+    final sucsSel = <String>{};
+
+    final enlace = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSt) => AlertDialog(
+          title: const Text('Invitar empleado por correo'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Correo electrónico')),
+                  const SizedBox(height: 10),
+                  TextField(controller: nomCtrl, decoration: const InputDecoration(labelText: 'Nombres')),
+                  const SizedBox(height: 10),
+                  TextField(controller: apeCtrl, decoration: const InputDecoration(labelText: 'Apellidos (opcional)')),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: rolSel,
+                    decoration: const InputDecoration(labelText: 'Rol'),
+                    items: [for (final r in rolesActivos) DropdownMenuItem(value: '${r['id']}', child: Text('${r['nombre']}'))],
+                    onChanged: (v) => setSt(() => rolSel = v ?? rolSel),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: cargoCtrl, decoration: const InputDecoration(labelText: 'Cargo (opcional)')),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Acceso a todas las sucursales'),
+                    value: todas,
+                    onChanged: (v) => setSt(() => todas = v),
+                  ),
+                  if (!todas && _sucursales.isNotEmpty)
+                    for (final su in _sucursales)
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${su['nombre']}'),
+                        value: sucsSel.contains('${su['id']}'),
+                        onChanged: (v) => setSt(() {
+                          final id = '${su['id']}';
+                          if (v == true) {
+                            sucsSel.add(id);
+                          } else {
+                            sucsSel.remove(id);
+                          }
+                        }),
+                      ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () async {
+                if (!emailCtrl.text.contains('@') || nomCtrl.text.trim().length < 2) return;
+                try {
+                  final r = await ref.read(apiProvider).post('/empleados/invitar', {
+                    'email': emailCtrl.text.trim(),
+                    'nombres': nomCtrl.text.trim(),
+                    if (apeCtrl.text.trim().isNotEmpty) 'apellidos': apeCtrl.text.trim(),
+                    'rol_id': rolSel,
+                    if (cargoCtrl.text.trim().isNotEmpty) 'cargo': cargoCtrl.text.trim(),
+                    'todas_sucursales': todas,
+                    if (!todas) 'sucursales': sucsSel.toList(),
+                  });
+                  if (c.mounted) Navigator.pop(c, '${r['enlace_dev'] ?? ''}');
+                } catch (e) {
+                  if (c.mounted) avisarError(c, e);
+                }
+              },
+              child: const Text('Enviar invitación'),
+            ),
+          ],
+        ),
+      ),
+    );
+    emailCtrl.dispose();
+    nomCtrl.dispose();
+    apeCtrl.dispose();
+    cargoCtrl.dispose();
+    if (enlace != null && mounted) {
+      setState(() {
+        _ultimoEnlace = enlace.isNotEmpty ? enlace : null;
+        _tab = 'invitaciones';
+      });
+      avisar(context, 'Invitación enviada');
+      await _cargar();
+    }
+  }
+
+  Future<void> _revocarInvitacion(String id) async {
+    try {
+      await ref.read(apiProvider).delete('/empleados/invitaciones/$id');
+      if (mounted) avisar(context, 'Invitación revocada');
+      await _cargar();
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(sesionActivaProvider);
@@ -209,14 +338,37 @@ class _PantallaEquipoState extends ConsumerState<PantallaEquipo> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const EncabezadoSeccion(titulo: 'Equipo y roles', descripcion: 'Personal, PIN rápido de cajero y permisos RBAC'),
+            EncabezadoSeccion(
+              titulo: 'Equipo y roles',
+              descripcion: 'Personal, invitaciones, PIN rápido de cajero y permisos RBAC',
+              acciones: [
+                if (s.puede('empleados.gestionar'))
+                  FilledButton.icon(onPressed: _abrirInvitar, icon: const Icon(Icons.mail_outline, size: 17), label: const Text('Invitar')),
+              ],
+            ),
             const SizedBox(height: 14),
             Wrap(spacing: 8, children: [
-              if (s.puede('empleados.gestionar'))
+              if (s.puede('empleados.gestionar')) ...[
                 ChoiceChip(label: const Text('Empleados'), selected: _tab == 'empleados', onSelected: (_) => setState(() => _tab = 'empleados')),
+                ChoiceChip(label: const Text('Invitaciones'), selected: _tab == 'invitaciones', onSelected: (_) => setState(() => _tab = 'invitaciones')),
+              ],
               if (s.puede('roles.gestionar'))
                 ChoiceChip(label: const Text('Roles'), selected: _tab == 'roles', onSelected: (_) => setState(() => _tab = 'roles')),
             ]),
+            if (_ultimoEnlace != null) ...[
+              const SizedBox(height: 10),
+              BannerAviso(
+                texto: 'Enlace dev: $_ultimoEnlace',
+                tono: TonoInsignia.azul,
+                accion: TextButton(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: _ultimoEnlace!));
+                    if (context.mounted) avisar(context, 'Enlace copiado');
+                  },
+                  child: const Text('Copiar'),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             if (_offline)
               const BannerAviso(texto: 'Equipo y roles requiere conexión.', tono: TonoInsignia.ambar)
@@ -238,6 +390,27 @@ class _PantallaEquipoState extends ConsumerState<PantallaEquipo> {
                     Divider(height: 1, color: p.borde),
                   ],
                 ]),
+              )
+            else if (_tab == 'invitaciones')
+              TarjetaCultura(
+                child: _invitaciones.isEmpty
+                    ? const EstadoVacio(texto: 'Sin invitaciones registradas')
+                    : Column(children: [
+                        for (final inv in _invitaciones) ...[
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${inv['nombres']} ${inv['apellidos'] ?? ''} (${inv['email']})'),
+                            subtitle: Text('Rol: ${(inv['rol'] as Map?)?['nombre'] ?? ''} · Estado: ${inv['estado']}'),
+                            trailing: inv['estado'] == 'PENDIENTE'
+                                ? TextButton(onPressed: () => _revocarInvitacion('${inv['id']}'), child: const Text('Revocar'))
+                                : InsigniaCultura(
+                                    texto: '${inv['estado']}',
+                                    tono: inv['estado'] == 'ACEPTADA' ? TonoInsignia.verde : TonoInsignia.gris,
+                                  ),
+                          ),
+                          Divider(height: 1, color: p.borde),
+                        ],
+                      ]),
               )
             else
               TarjetaCultura(
@@ -324,6 +497,237 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
       if (mounted) avisar(context, 'Regla actualizada');
     } catch (e) {
       if (mounted) avisarError(context, e);
+    }
+  }
+
+  Future<void> _nuevaImpresora() async {
+    final s = ref.read(sesionActivaProvider);
+    final nomCtrl = TextEditingController(text: 'Caja Principal');
+    final dirCtrl = TextEditingController();
+    var tipo = 'RED';
+    var ancho = 80;
+    var pred = true;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSt) => AlertDialog(
+          title: const Text('Nueva impresora'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nomCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: tipo,
+                  decoration: const InputDecoration(labelText: 'Tipo de conexión'),
+                  items: const [
+                    DropdownMenuItem(value: 'RED', child: Text('Red TCP/IP (ESC/POS)')),
+                    DropdownMenuItem(value: 'BLUETOOTH', child: Text('Bluetooth SPP (Android)')),
+                    DropdownMenuItem(value: 'SISTEMA', child: Text('Impresora del sistema (PDF)')),
+                    DropdownMenuItem(value: 'USB', child: Text('USB')),
+                  ],
+                  onChanged: (v) => setSt(() => tipo = v ?? tipo),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: dirCtrl,
+                  decoration: InputDecoration(
+                    labelText: tipo == 'BLUETOOTH' ? 'Dirección MAC (ej. AA:BB:CC:DD:EE:FF)' : 'IP:puerto o ruta (ej. 192.168.1.50:9100)',
+                  ),
+                ),
+                if (tipo == 'BLUETOOTH') ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final devs = await listarImpresorasBluetooth();
+                          if (!c.mounted) return;
+                          if (devs.isEmpty) {
+                            avisar(c, 'No se hallaron impresoras Bluetooth emparejadas', error: true);
+                            return;
+                          }
+                          final elegido = await showDialog<DispositivoBluetooth>(
+                            context: c,
+                            builder: (dCtx) => SimpleDialog(
+                              title: const Text('Seleccionar Bluetooth'),
+                              children: [
+                                for (final d in devs)
+                                  SimpleDialogOption(
+                                    onPressed: () => Navigator.pop(dCtx, d),
+                                    child: Text('${d.nombre} (${d.mac})'),
+                                  ),
+                              ],
+                            ),
+                          );
+                          if (elegido != null) dirCtrl.text = elegido.mac;
+                        } catch (e) {
+                          if (c.mounted) avisarError(c, e);
+                        }
+                      },
+                      icon: const Icon(Icons.bluetooth_searching, size: 17),
+                      label: const Text('Buscar Bluetooth'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: ancho,
+                  decoration: const InputDecoration(labelText: 'Ancho de papel'),
+                  items: const [
+                    DropdownMenuItem(value: 80, child: Text('80 mm (48 columnas)')),
+                    DropdownMenuItem(value: 58, child: Text('58 mm (32 columnas)')),
+                  ],
+                  onChanged: (v) => setSt(() => ancho = v ?? 80),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Predeterminada'),
+                  value: pred,
+                  onChanged: (v) => setSt(() => pred = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () async {
+                if (nomCtrl.text.trim().length < 2) return;
+                try {
+                  await ref.read(apiProvider).post('/impresoras', {
+                    'dispositivo_id': s.dispositivoId,
+                    'nombre': nomCtrl.text.trim(),
+                    'tipo_conexion': tipo,
+                    if (dirCtrl.text.trim().isNotEmpty) 'direccion': dirCtrl.text.trim(),
+                    'ancho_papel_mm': ancho,
+                    'es_predeterminada': pred,
+                  });
+                  if (c.mounted) Navigator.pop(c, true);
+                } catch (e) {
+                  if (c.mounted) avisarError(c, e);
+                }
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nomCtrl.dispose();
+    dirCtrl.dispose();
+    if (ok == true) await _cargar();
+  }
+
+  Future<void> _probarImpresora(Map<String, dynamic> imp) async {
+    final s = ref.read(sesionActivaProvider);
+    final tipo = '${imp['tipo_conexion'] ?? 'SISTEMA'}'.toUpperCase();
+    final dir = '${imp['direccion'] ?? ''}'.trim();
+    final ancho = (imp['ancho_papel_mm'] as int?) ?? 80;
+    try {
+      if (tipo == 'RED' && dir.isNotEmpty) {
+        final bytes = GeneradorEscPos(anchoMm: ancho).construirPrueba(empresa: s.empresa, nombreImpresora: '${imp['nombre']}');
+        await enviarEscPosTcp(dir, bytes);
+        if (mounted) avisar(context, 'Prueba ESC/POS enviada por TCP a $dir');
+      } else if (tipo == 'BLUETOOTH' && dir.isNotEmpty) {
+        final bytes = GeneradorEscPos(anchoMm: ancho).construirPrueba(empresa: s.empresa, nombreImpresora: '${imp['nombre']}');
+        await enviarEscPosBluetooth(dir, bytes);
+        if (mounted) avisar(context, 'Prueba ESC/POS enviada por Bluetooth');
+      } else {
+        await imprimirTicketPdf(
+          {
+            'numero_completo': 'PRUEBA-0001',
+            'total': '25.00',
+            'lineas': [{'cantidad': 1, 'descripcion': 'Prueba térmica', 'total': '25.00'}],
+            'pagos': [{'metodo': 'Efectivo', 'monto': '25.00'}],
+          },
+          empresa: s.empresa,
+          anchoMm: ancho,
+          notaPie: 'Impresora configurada correctamente',
+        );
+      }
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    }
+  }
+
+  Future<void> _editarSuscripcion() async {
+    if (_sub == null) return;
+    final planActual = '${(_sub!['plan'] as Map?)?['codigo'] ?? 'BASICO'}';
+    var planSel = ['BASICO', 'PRO', 'ENTERPRISE'].contains(planActual) ? planActual : 'BASICO';
+    final estActual = '${_sub!['estado'] ?? 'ACTIVA'}';
+    var estSel = ['PRUEBA', 'ACTIVA', 'SUSPENDIDA', 'CANCELADA'].contains(estActual) ? estActual : 'ACTIVA';
+    var renov = _sub!['renovacion_automatica'] != false;
+    final obsCtrl = TextEditingController(text: '${_sub!['observaciones'] ?? ''}');
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSt) => AlertDialog(
+          title: const Text('Actualizar suscripción'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: planSel,
+                decoration: const InputDecoration(labelText: 'Plan'),
+                items: const [
+                  DropdownMenuItem(value: 'BASICO', child: Text('Básico')),
+                  DropdownMenuItem(value: 'PRO', child: Text('Pro')),
+                  DropdownMenuItem(value: 'ENTERPRISE', child: Text('Enterprise')),
+                ],
+                onChanged: (v) => setSt(() => planSel = v ?? planSel),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: estSel,
+                decoration: const InputDecoration(labelText: 'Estado'),
+                items: const [
+                  DropdownMenuItem(value: 'PRUEBA', child: Text('Prueba')),
+                  DropdownMenuItem(value: 'ACTIVA', child: Text('Activa')),
+                  DropdownMenuItem(value: 'SUSPENDIDA', child: Text('Suspendida')),
+                  DropdownMenuItem(value: 'CANCELADA', child: Text('Cancelada')),
+                ],
+                onChanged: (v) => setSt(() => estSel = v ?? estSel),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Renovación automática'),
+                value: renov,
+                onChanged: (v) => setSt(() => renov = v),
+              ),
+              TextField(controller: obsCtrl, decoration: const InputDecoration(labelText: 'Observaciones (opcional)')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ref.read(apiProvider).patch('/suscripcion', {
+                    'plan_codigo': planSel,
+                    'estado': estSel,
+                    'renovacion_automatica': renov,
+                    if (obsCtrl.text.trim().isNotEmpty) 'observaciones': obsCtrl.text.trim(),
+                  });
+                  if (c.mounted) Navigator.pop(c, true);
+                } catch (e) {
+                  if (c.mounted) avisarError(c, e);
+                }
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    obsCtrl.dispose();
+    if (ok == true) {
+      if (mounted) avisar(context, 'Suscripción actualizada');
+      await _cargar();
     }
   }
 
@@ -438,23 +842,34 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
               if (_sec == 'operacion')
                 TarjetaCultura(
                   titulo: 'Series (${_series.length}) e Impresoras (${_impresoras.length})',
-                  acciones: OutlinedButton.icon(
-                    onPressed: () => imprimirTicketPdf(
-                      {
-                        'numero_completo': 'PRUEBA-0001',
-                        'total': '25.00',
-                        'lineas': [
-                          {'cantidad': 1, 'descripcion': 'Prueba de impresión térmica', 'total': '25.00'},
-                        ],
-                        'pagos': [
-                          {'metodo': 'Efectivo', 'monto': '25.00'},
-                        ],
-                      },
-                      empresa: s.empresa,
-                      notaPie: 'Impresora configurada correctamente',
-                    ),
-                    icon: const Icon(Icons.print_outlined, size: 17),
-                    label: const Text('Prueba PDF'),
+                  acciones: Wrap(
+                    spacing: 8,
+                    children: [
+                      if (s.puede('impresoras.configurar'))
+                        FilledButton.icon(
+                          onPressed: _nuevaImpresora,
+                          icon: const Icon(Icons.add, size: 17),
+                          label: const Text('Impresora'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: () => imprimirTicketPdf(
+                          {
+                            'numero_completo': 'PRUEBA-0001',
+                            'total': '25.00',
+                            'lineas': [
+                              {'cantidad': 1, 'descripcion': 'Prueba de impresión térmica', 'total': '25.00'},
+                            ],
+                            'pagos': [
+                              {'metodo': 'Efectivo', 'monto': '25.00'},
+                            ],
+                          },
+                          empresa: s.empresa,
+                          notaPie: 'Impresora configurada correctamente',
+                        ),
+                        icon: const Icon(Icons.print_outlined, size: 17),
+                        label: const Text('Prueba PDF'),
+                      ),
+                    ],
                   ),
                   child: Column(children: [
                     for (final sr in _series)
@@ -469,7 +884,18 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
                         contentPadding: EdgeInsets.zero,
                         title: Text('${imp['nombre']} (${imp['ancho_papel_mm']}mm)'),
                         subtitle: Text('${imp['tipo_conexion']} ${imp['direccion'] ?? ''}'),
-                        trailing: imp['es_predeterminada'] == true ? const InsigniaCultura(texto: 'Predeterminada', tono: TonoInsignia.azul) : null,
+                        trailing: Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (imp['es_predeterminada'] == true) const InsigniaCultura(texto: 'Predeterminada', tono: TonoInsignia.azul),
+                            IconButton(
+                              tooltip: 'Probar ESC/POS',
+                              icon: const Icon(Icons.print_outlined, size: 19),
+                              onPressed: () => _probarImpresora(imp),
+                            ),
+                          ],
+                        ),
                       ),
                   ]),
                 ),
@@ -491,7 +917,18 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
               if (_sec == 'suscripcion' && _sub != null)
                 TarjetaCultura(
                   titulo: 'Plan ${(_sub!['plan'] as Map)['nombre']}',
-                  acciones: InsigniaCultura(texto: '${_sub!['estado']}', tono: TonoInsignia.verde),
+                  acciones: Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      InsigniaCultura(texto: '${_sub!['estado']}', tono: TonoInsignia.verde),
+                      OutlinedButton.icon(
+                        onPressed: _editarSuscripcion,
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('Editar'),
+                      ),
+                    ],
+                  ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(
                       Dinero.mostrar(Dinero.leer(_sub!['precio']) ?? 0),

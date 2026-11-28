@@ -9,6 +9,8 @@ import 'buscador_global.dart';
 import 'caja.dart';
 import 'clientes.dart';
 import 'componentes.dart';
+import 'cotizaciones.dart';
+import 'cuentas_por_pagar.dart';
 import 'dashboard.dart';
 import 'gestion.dart';
 import 'inventario.dart';
@@ -31,11 +33,13 @@ final _itemsNav = <_NavItem>[
   _NavItem('inicio', 'Inicio', 'Resumen operativo del día', Icons.dashboard_outlined, permiso: (s) => s.puede('dashboard.ver')),
   _NavItem('vender', 'Vender', 'Punto de venta offline-first', Icons.shopping_cart_outlined, permiso: (s) => s.puede('ventas.crear')),
   _NavItem('ventas', 'Ventas', 'Historial, abonos y anulaciones', Icons.receipt_long_outlined, permiso: (s) => s.puede('ventas.ver')),
+  _NavItem('cotizaciones', 'Cotizaciones', 'Presupuestos y conversión a venta', Icons.request_quote_outlined, permiso: (s) => s.puede('cotizaciones.ver')),
   _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.inventory_2_outlined, permiso: (s) => s.puede('inventario.ver')),
   _NavItem('productos', 'Productos', 'Catálogo maestro y variantes', Icons.category_outlined, permiso: (s) => s.puede('productos.ver')),
   _NavItem('caja', 'Caja', 'Turnos, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
   _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
   _NavItem('reportes', 'Reportes', '11 reportes JSON y CSV', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
+  _NavItem('cuentas_por_pagar', 'Cuentas por pagar', 'Deudas con proveedores y pagos', Icons.account_balance_wallet_outlined, permiso: (s) => s.puede('cxp.ver'), secundario: true),
   _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar'), secundario: true),
   _NavItem('equipo', 'Equipo y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar'), secundario: true),
   _NavItem(
@@ -128,11 +132,13 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
           ),
         'vender' => PantallaVender(irASincronizar: () => _irA('sincronizar'), irACaja: () => _irA('caja')),
         'ventas' => PantallaVentas(irAVender: () => _irA('vender')),
+        'cotizaciones' => PantallaCotizaciones(irAVentas: () => _irA('ventas')),
         'inventario' => const PantallaInventario(),
         'productos' => const PantallaProductos(),
         'caja' => const PantallaCaja(),
         'clientes' => const PantallaClientes(),
         'reportes' => const PantallaReportes(),
+        'cuentas_por_pagar' => const PantallaCuentasPorPagar(),
         'proveedores' => const PantallaProveedores(),
         'equipo' => const PantallaEquipo(),
         'configuracion' => const PantallaConfiguracion(),

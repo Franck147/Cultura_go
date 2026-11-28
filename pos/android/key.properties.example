@@ -1,0 +1,4 @@
+storePassword=CAMBIAR_STORE_PASSWORD
+keyPassword=CAMBIAR_KEY_PASSWORD
+keyAlias=cultura-pos
+storeFile=../../cultura-pos-release.jks
