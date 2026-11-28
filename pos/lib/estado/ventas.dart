@@ -31,7 +31,7 @@ class LineaCarrito {
   bool get esLibre => descripcionLibre != null;
   int get precioAplicado => precioUnitario ?? item.precio;
   int get importe => precioAplicado * cantidad;
-  int get total => (importe - descuento).clamp(0, 1 << 50);
+  int get total => importe > descuento ? importe - descuento : 0;
 
   LineaCarrito copiar({int? cantidad, int? precioUnitario, int? descuento}) => LineaCarrito(
         item,
@@ -43,8 +43,10 @@ class LineaCarrito {
       );
 }
 
-int totalDe(List<LineaCarrito> lineas, {int descuentoGlobal = 0}) =>
-    (lineas.fold<int>(0, (s, l) => s + l.total) - descuentoGlobal).clamp(0, 1 << 50);
+int totalDe(List<LineaCarrito> lineas, {int descuentoGlobal = 0}) {
+  final bruto = lineas.fold<int>(0, (s, l) => s + l.total) - descuentoGlobal;
+  return bruto > 0 ? bruto : 0;
+}
 
 class CarritoNotifier extends Notifier<List<LineaCarrito>> {
   @override

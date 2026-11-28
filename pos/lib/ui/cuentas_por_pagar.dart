@@ -235,15 +235,21 @@ class _PantallaCuentasPorPagarState extends ConsumerState<PantallaCuentasPorPaga
               const BannerAviso(texto: 'Cuentas por pagar requiere conexión con la API.', tono: TonoInsignia.ambar)
             else ...[
               if (_resumen != null) ...[
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    SizedBox(width: 190, child: KpiCultura(etiqueta: 'Saldo pendiente', valor: Dinero.mostrar(Dinero.leer(_resumen!['total_pendiente']) ?? 0))),
-                    SizedBox(width: 190, child: KpiCultura(etiqueta: 'Vencido', valor: Dinero.mostrar(Dinero.leer(_resumen!['total_vencido']) ?? 0))),
-                    SizedBox(width: 190, child: KpiCultura(etiqueta: 'Pagado', valor: Dinero.mostrar(Dinero.leer(_resumen!['total_pagado']) ?? 0))),
-                    SizedBox(width: 170, child: KpiCultura(etiqueta: 'Abiertas', valor: '${_resumen!['cantidad_abiertas'] ?? 0}')),
-                  ],
+                LayoutBuilder(
+                  builder: (_, box) {
+                    final cols = box.maxWidth >= 720 ? 4 : 2;
+                    final w = (box.maxWidth - (cols - 1) * 12) / cols;
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        SizedBox(width: w, child: KpiCultura(etiqueta: 'Saldo pendiente', valor: Dinero.mostrar(Dinero.leer(_resumen!['total_pendiente']) ?? 0))),
+                        SizedBox(width: w, child: KpiCultura(etiqueta: 'Vencido', valor: Dinero.mostrar(Dinero.leer(_resumen!['total_vencido']) ?? 0))),
+                        SizedBox(width: w, child: KpiCultura(etiqueta: 'Pagado', valor: Dinero.mostrar(Dinero.leer(_resumen!['total_pagado']) ?? 0))),
+                        SizedBox(width: w, child: KpiCultura(etiqueta: 'Abiertas', valor: '${_resumen!['cantidad_abiertas'] ?? 0}')),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 14),
               ],
@@ -262,7 +268,7 @@ class _PantallaCuentasPorPagarState extends ConsumerState<PantallaCuentasPorPaga
                             controller: _buscar,
                             onSubmitted: (_) => _cargar(),
                             decoration: InputDecoration(
-                              hintText: 'Proveedor, concepto o documento…',
+                              hintText: 'Proveedor o concepto',
                               prefixIcon: const Icon(Icons.search),
                               suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: _cargar),
                             ),

@@ -339,6 +339,17 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
   }
 }
 
+const _sesionVacia = Sesion(
+  usuario: '',
+  rol: '',
+  empresa: '',
+  sucursalId: '',
+  sucursal: '',
+  dispositivoId: '',
+  cajaId: '',
+  permisos: [],
+);
+
 final sesionProvider = AsyncNotifierProvider<SesionNotifier, Sesion?>(SesionNotifier.new);
 
-final sesionActivaProvider = Provider<Sesion>((ref) => ref.watch(sesionProvider).requireValue!);
+final sesionActivaProvider = Provider<Sesion>((ref) => ref.watch(sesionProvider).value ?? _sesionVacia);

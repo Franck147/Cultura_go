@@ -137,7 +137,7 @@ class _PantallaProductosState extends ConsumerState<PantallaProductos> {
             TextField(
               controller: codigo,
               decoration: InputDecoration(
-                labelText: 'Código interno / barras (opcional)',
+                labelText: 'Código / barras',
                 suffixIcon: IconButton(
                   tooltip: 'Escanear',
                   icon: const Icon(Icons.qr_code_scanner),

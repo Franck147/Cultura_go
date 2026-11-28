@@ -220,6 +220,9 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                         final fec = DateTime.tryParse('${v['fecha_emision'] ?? ''}');
                         final est = '${v['estado'] ?? ''}';
                         final estPago = '${v['estado_pago'] ?? ''}';
+                        final saldo = Dinero.leer(v['saldo_pendiente']) ?? 0;
+                        final esParcial = saldo > 0 || estPago == 'PARCIAL';
+                        final esCredito = estPago == 'CREDITO';
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           onTap: () async {
@@ -233,8 +236,18 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                             Text('${v['numero_completo']}', style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600)),
                             const SizedBox(width: 8),
                             InsigniaCultura(
-                              texto: est == 'ANULADA' ? 'Anulada' : estPago == 'CREDITO' ? 'Crédito' : 'Pagada',
-                              tono: est == 'ANULADA' ? TonoInsignia.rojo : estPago == 'CREDITO' ? TonoInsignia.ambar : TonoInsignia.verde,
+                              texto: est == 'ANULADA'
+                                  ? 'Anulada'
+                                  : esCredito
+                                      ? 'Crédito'
+                                      : esParcial
+                                          ? 'Parcial'
+                                          : 'Pagada',
+                              tono: est == 'ANULADA'
+                                  ? TonoInsignia.rojo
+                                  : (esCredito || esParcial)
+                                      ? TonoInsignia.ambar
+                                      : TonoInsignia.verde,
                             ),
                           ]),
                           subtitle: Text([

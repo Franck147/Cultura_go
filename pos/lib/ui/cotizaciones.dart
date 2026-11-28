@@ -147,7 +147,7 @@ class _PantallaCotizacionesState extends ConsumerState<PantallaCotizaciones> {
                             controller: _buscar,
                             onSubmitted: (_) => _cargar(),
                             decoration: InputDecoration(
-                              hintText: 'Buscar número o cliente…',
+                              hintText: 'Buscar número o cliente',
                               prefixIcon: const Icon(Icons.search),
                               suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: _cargar),
                             ),
@@ -194,7 +194,7 @@ class _PantallaCotizacionesState extends ConsumerState<PantallaCotizaciones> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      (c['cliente'] as Map?)?['nombre']?.toString() ?? 'Público general',
+                                      '${c['cliente_nombre'] ?? (c['cliente'] as Map?)?['nombre'] ?? 'Público general'}',
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(color: p.tenue, fontSize: 13),
                                     ),
@@ -731,6 +731,25 @@ class _DialogoDetalleCotizacionState extends ConsumerState<_DialogoDetalleCotiza
                         trailing: Text(Dinero.mostrar(Dinero.leer(l['total']) ?? 0), style: const TextStyle(fontWeight: FontWeight.w600)),
                       ),
                     const Divider(),
+                    if (((Dinero.leer(c['descuento_items']) ?? 0) + (Dinero.leer(c['descuento_global']) ?? 0)) > 0) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Subtotal', style: TextStyle(color: p.tenue)),
+                          Text(Dinero.mostrar(Dinero.leer(c['subtotal']) ?? 0)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Descuento', style: TextStyle(color: p.tenue)),
+                          Text('-${Dinero.mostrar((Dinero.leer(c['descuento_items']) ?? 0) + (Dinero.leer(c['descuento_global']) ?? 0))}',
+                              style: TextStyle(color: p.verdeTexto)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [

@@ -222,7 +222,7 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
                         etiqueta: 'Ticket promedio',
                         icono: Icons.receipt_long_outlined,
                         valor: d != null ? _solesTexto(d['ticket_promedio']) : '—',
-                        detalle: 'Sucursal ${s.sucursal}',
+                        detalle: s.sucursal,
                       ),
                     ),
                     SizedBox(

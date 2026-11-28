@@ -192,7 +192,7 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
                 children: [
                   for (final m in principales) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
                   if (secundarios.isNotEmpty) ...[

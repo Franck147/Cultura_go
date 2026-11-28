@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../datos/api.dart';
@@ -6,6 +7,8 @@ import '../estado/sesion.dart';
 import '../nucleo/dinero.dart';
 import 'componentes.dart';
 import 'tema.dart';
+
+final _fmtFechaHora = DateFormat('dd/MM/yyyy HH:mm', 'es_PE');
 
 class PantallaInventario extends ConsumerStatefulWidget {
   const PantallaInventario({super.key});
@@ -21,6 +24,8 @@ class _PantallaInventarioState extends ConsumerState<PantallaInventario> {
   bool _cargando = true;
   bool _offline = false;
   List<Map<String, dynamic>> _items = const [];
+  List<Map<String, dynamic>> _skus = const [];
+  String? _skuIdKardex;
   String? _sucursalCargada;
 
   @override
@@ -43,9 +48,30 @@ class _PantallaInventarioState extends ConsumerState<PantallaInventario> {
     });
     final api = ref.read(apiProvider);
     try {
+      if (_tab == 'kardex') {
+        if (_skus.isEmpty) {
+          final skusRes = await api.get('/skus', query: {'limit': 100});
+          _skus = (skusRes['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+          _skuIdKardex ??= _skus.isNotEmpty ? '${_skus.first['id']}' : null;
+        }
+        if (_skuIdKardex == null) {
+          if (!mounted) return;
+          setState(() {
+            _items = const [];
+            _cargando = false;
+          });
+          return;
+        }
+        final r = await api.get('/inventario/kardex', query: {'sku_id': _skuIdKardex, 'limit': 50});
+        if (!mounted) return;
+        setState(() {
+          _items = (r['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+          _cargando = false;
+        });
+        return;
+      }
       final ruta = switch (_tab) {
         'stock' => '/inventario/stock',
-        'kardex' => '/inventario/kardex',
         'reposicion' => '/inventario/reposicion',
         'lotes' => '/inventario/lotes-por-vencer',
         'ajustes' => '/inventario/ajustes',
@@ -158,6 +184,26 @@ class _PantallaInventarioState extends ConsumerState<PantallaInventario> {
                       ),
                       const SizedBox(height: 12),
                     ],
+                    if (_tab == 'kardex') ...[
+                      if (_skus.isNotEmpty)
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(_skuIdKardex),
+                          isExpanded: true,
+                          initialValue: _skus.any((k) => '${k['id']}' == _skuIdKardex) ? _skuIdKardex : '${_skus.first['id']}',
+                          decoration: const InputDecoration(labelText: 'SKU para consultar Kardex'),
+                          items: [
+                            for (final k in _skus)
+                              DropdownMenuItem(value: '${k['id']}', child: Text('${k['codigo'] ?? ''} · ${k['nombre'] ?? ''}', overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) {
+                            setState(() => _skuIdKardex = v);
+                            _cargar();
+                          },
+                        )
+                      else
+                        const Text('No hay SKUs registrados.'),
+                      const SizedBox(height: 12),
+                    ],
                     if (_cargando)
                       const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
                     else if (_items.isEmpty)
@@ -183,6 +229,15 @@ class _PantallaInventarioState extends ConsumerState<PantallaInventario> {
         final est = '${it['estado_stock'] ?? ''}';
         return ListTile(
           contentPadding: EdgeInsets.zero,
+          onTap: it['sku_id'] == null
+              ? null
+              : () {
+                  setState(() {
+                    _skuIdKardex = '${it['sku_id']}';
+                    _tab = 'kardex';
+                  });
+                  _cargar();
+                },
           title: Text('${it['producto'] ?? ''}${it['variante'] != null ? ' · ${it['variante']}' : ''}'),
           subtitle: Text('SKU: ${it['sku'] ?? '—'} · Mín: ${it['stock_minimo'] ?? 0}'),
           trailing: InsigniaCultura(
@@ -191,13 +246,22 @@ class _PantallaInventarioState extends ConsumerState<PantallaInventario> {
           ),
         );
       case 'kardex':
+        final fechaRaw = DateTime.tryParse('${it['fecha'] ?? ''}');
+        final fechaTxt = fechaRaw != null ? _fmtFechaHora.format(fechaRaw.toLocal()) : '${it['fecha'] ?? ''}';
+        final entrada = double.tryParse('${it['entrada'] ?? 0}') ?? 0;
+        final salida = double.tryParse('${it['salida'] ?? 0}') ?? 0;
+        final deltaTxt = entrada > 0 ? '+${it['entrada']}' : '-${it['salida'] ?? 0}';
         return ListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text('${it['sku_nombre'] ?? it['sku'] ?? ''} · ${it['tipo'] ?? ''}'),
-          subtitle: Text('${it['fecha'] ?? ''}'),
+          title: Text('${it['tipo'] ?? ''}${it['lote'] != null ? ' · Lote ${it['lote']}' : ''}'),
+          subtitle: Text('$fechaTxt${it['usuario'] != null ? ' · ${it['usuario']}' : ''}'),
           trailing: Text(
-            'Cant: ${it['cantidad'] ?? 0} · Saldo: ${it['saldo'] ?? 0}',
-            style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+            '$deltaTxt · Saldo: ${it['saldo_cantidad'] ?? 0}',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: entrada > 0 ? p.verdeTexto : (salida > 0 ? p.rojoTexto : p.tinta),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         );
       case 'reposicion':

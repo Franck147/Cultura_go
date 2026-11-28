@@ -191,7 +191,7 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                   ],
                   TextField(controller: tokenCtrl, decoration: const InputDecoration(labelText: 'Código de invitación')),
                   const SizedBox(height: 10),
-                  TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña nueva (mín. 8 caracteres)')),
+                  TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña nueva (mín. 8)')),
                   const SizedBox(height: 10),
                   TextField(controller: telCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Teléfono (opcional)')),
                 ],

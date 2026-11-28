@@ -87,7 +87,8 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
 
   int get _descuentoGlobalCentimos {
     if (!ref.read(sesionActivaProvider).puede('ventas.descuento')) return 0;
-    return (Dinero.leer(_descGlobal.text) ?? 0).clamp(0, 1 << 40);
+    final d = Dinero.leer(_descGlobal.text) ?? 0;
+    return d > 0 ? d : 0;
   }
 
   Future<void> _iniciarCobro({required bool volverInicio}) async {
@@ -224,7 +225,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
                             crossAxisCount: ancho >= 1240 ? 4 : ancho >= 920 ? 3 : 2,
                             crossAxisSpacing: 10,
                             mainAxisSpacing: 10,
-                            childAspectRatio: 1.25,
+                            childAspectRatio: 1.05,
                           ),
                           itemCount: value.length,
                           itemBuilder: (_, i) {
@@ -493,6 +494,7 @@ class _PanelCarrito extends ConsumerWidget {
                           Row(children: [
                             Expanded(child: Text(l.descripcionLibre ?? l.item.nombre, style: TextStyle(fontWeight: FontWeight.w500, color: p.tinta))),
                             IconButton(
+                              tooltip: 'Quitar',
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.close, size: 16),
                               onPressed: () => cart.cambiar(l.item.varianteId, 0),
@@ -500,6 +502,7 @@ class _PanelCarrito extends ConsumerWidget {
                           ]),
                           Row(children: [
                             IconButton.outlined(
+                              tooltip: 'Disminuir cantidad',
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.remove, size: 15),
                               onPressed: () => cart.cambiar(l.item.varianteId, l.cantidad - 1),
@@ -509,6 +512,7 @@ class _PanelCarrito extends ConsumerWidget {
                               child: Text('${l.cantidad}', style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
                             ),
                             IconButton.outlined(
+                              tooltip: 'Aumentar cantidad',
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.add, size: 15),
                               onPressed: () => cart.cambiar(l.item.varianteId, l.cantidad + 1),

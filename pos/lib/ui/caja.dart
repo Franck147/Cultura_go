@@ -443,7 +443,7 @@ class _DialogoMovimientoState extends ConsumerState<_DialogoMovimiento> {
               const SizedBox(height: 12),
               TextField(controller: _desc, decoration: const InputDecoration(labelText: 'Descripción (opcional)')),
               const SizedBox(height: 12),
-              TextField(controller: _doc, decoration: const InputDecoration(labelText: 'N.º comprobante (opcional)')),
+              TextField(controller: _doc, decoration: const InputDecoration(labelText: 'N.º comprobante')),
             ],
           ),
         ),

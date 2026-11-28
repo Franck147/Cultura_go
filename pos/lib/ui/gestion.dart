@@ -657,7 +657,13 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
   Future<void> _editarSuscripcion() async {
     if (_sub == null) return;
     final planActual = '${(_sub!['plan'] as Map?)?['codigo'] ?? 'BASICO'}';
-    var planSel = ['BASICO', 'PRO', 'ENTERPRISE'].contains(planActual) ? planActual : 'BASICO';
+    final planNombreActual = '${(_sub!['plan'] as Map?)?['nombre'] ?? planActual}';
+    final opcionesPlan = <MapEntry<String, String>>[
+      const MapEntry('BASICO', 'Básico'),
+      const MapEntry('EMPRESARIAL', 'Empresarial'),
+      if (planActual != 'BASICO' && planActual != 'EMPRESARIAL') MapEntry(planActual, planNombreActual),
+    ];
+    var planSel = planActual;
     final estActual = '${_sub!['estado'] ?? 'ACTIVA'}';
     var estSel = ['PRUEBA', 'ACTIVA', 'SUSPENDIDA', 'CANCELADA'].contains(estActual) ? estActual : 'ACTIVA';
     var renov = _sub!['renovacion_automatica'] != false;
@@ -674,11 +680,7 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
               DropdownButtonFormField<String>(
                 initialValue: planSel,
                 decoration: const InputDecoration(labelText: 'Plan'),
-                items: const [
-                  DropdownMenuItem(value: 'BASICO', child: Text('Básico')),
-                  DropdownMenuItem(value: 'PRO', child: Text('Pro')),
-                  DropdownMenuItem(value: 'ENTERPRISE', child: Text('Enterprise')),
-                ],
+                items: [for (final op in opcionesPlan) DropdownMenuItem(value: op.key, child: Text(op.value))],
                 onChanged: (v) => setSt(() => planSel = v ?? planSel),
               ),
               const SizedBox(height: 10),
@@ -902,17 +904,19 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
               if (_sec == 'integraciones')
                 TarjetaCultura(
                   titulo: 'Integraciones externas',
-                  child: Column(children: [
-                    for (final i in _integs)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${i['proveedor']}'),
-                        trailing: InsigniaCultura(
-                          texto: i['configurado'] == true ? (i['activo'] == true ? 'Activa' : 'Inactiva') : 'Sin configurar',
-                          tono: i['activo'] == true && i['configurado'] == true ? TonoInsignia.verde : TonoInsignia.gris,
-                        ),
-                      ),
-                  ]),
+                  child: _integs.isEmpty
+                      ? const EstadoVacio(texto: 'Sin integraciones configuradas', icono: Icons.extension_outlined)
+                      : Column(children: [
+                          for (final i in _integs)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text('${i['proveedor']}'),
+                              trailing: InsigniaCultura(
+                                texto: i['configurado'] == true ? (i['activo'] == true ? 'Activa' : 'Inactiva') : 'Sin configurar',
+                                tono: i['activo'] == true && i['configurado'] == true ? TonoInsignia.verde : TonoInsignia.gris,
+                              ),
+                            ),
+                        ]),
                 ),
               if (_sec == 'suscripcion' && _sub != null)
                 TarjetaCultura(
