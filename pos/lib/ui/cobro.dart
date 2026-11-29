@@ -7,6 +7,7 @@ import '../estado/sesion.dart';
 import '../estado/ventas.dart';
 import '../nucleo/dinero.dart';
 import '../nucleo/ticket_pdf.dart';
+import 'caja.dart';
 import 'componentes.dart';
 import 'tema.dart';
 
@@ -378,7 +379,7 @@ class _TarjetaPago extends StatelessWidget {
   }
 }
 
-class _VentaHecha extends StatelessWidget {
+class _VentaHecha extends ConsumerWidget {
   const _VentaHecha({
     required this.venta,
     required this.empresa,
@@ -396,8 +397,9 @@ class _VentaHecha extends StatelessWidget {
   final String? clienteTelefono;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.paleta;
+    final puedeDescuento = ref.watch(sesionActivaProvider).puede('caja.egreso');
     final detalle = venta.detalleApi ??
         {
           'numero_completo': venta.numero,
@@ -459,6 +461,15 @@ class _VentaHecha extends StatelessWidget {
         ],
       ),
       actions: [
+        if (puedeDescuento)
+          TextButton.icon(
+            onPressed: () async {
+              final base = {'id': venta.id, 'numero_completo': venta.numero, 'total': Dinero.api(venta.total), ...detalle};
+              await abrirDialogoDescuentoGastos(context, base);
+            },
+            icon: const Icon(Icons.percent, size: 17),
+            label: const Text('Descuento en gastos'),
+          ),
         FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Nueva venta')),
       ],
     );

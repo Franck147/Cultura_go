@@ -187,6 +187,8 @@ type Movimiento struct {
 	DocumentoRef    string
 	CompraID        *shared.ID
 	DevolucionID    *shared.ID
+	VentaID         *shared.ID // ticket al que corresponde (descuento a cliente)
+	VentaNumero     string
 	UsuarioID       shared.ID
 	Usuario         string
 	DispositivoID   *shared.ID
@@ -194,6 +196,43 @@ type Movimiento struct {
 	Fecha           time.Time
 	FechaNegocio    time.Time
 	MotivoAnulacion string
+}
+
+// ConceptoDescuento es el concepto de sistema con el que se registra en Gastos
+// el descuento dado a un cliente: la venta se cobra a precio de lista.
+const ConceptoDescuento = "DESCUENTO_CLIENTE"
+
+// VentaDescontable es lo que hace falta de un ticket para descontarle un monto.
+type VentaDescontable struct {
+	SucursalID shared.ID
+	Numero     string
+	Estado     string
+	Total      shared.Decimal
+	Descontado shared.Decimal // descuentos ya registrados (no anulados)
+}
+
+// ValidarDescuento: el descuento sale como egreso, se enlaza a un ticket
+// vigente de la misma sucursal y, sumado a los anteriores, no supera su total.
+func (m Movimiento) ValidarDescuento(c Concepto, v *VentaDescontable) error {
+	esDescuento := c.Codigo == ConceptoDescuento
+	switch {
+	case !esDescuento && m.VentaID != nil:
+		return shared.Validacion("Solo un descuento a cliente se enlaza a un ticket",
+			shared.ErrorCampo{Campo: "venta_id", Mensaje: "use el concepto Descuento a cliente"})
+	case !esDescuento:
+		return nil
+	case m.VentaID == nil || v == nil:
+		return shared.Validacion("Indique el ticket del descuento", shared.ErrorCampo{Campo: "venta_id", Mensaje: "obligatorio"})
+	case v.SucursalID != m.SucursalID:
+		return shared.SinPermiso(shared.CodigoSucursalNoPermitida, "El ticket pertenece a otra sucursal")
+	case v.Estado != "COMPLETADA":
+		return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El ticket "+v.Numero+" no está vigente")
+	}
+	if disponible := v.Total.Sub(v.Descontado); m.Monto.GreaterThan(disponible) {
+		return shared.ReglaNegocio(shared.CodigoReglaNegocio,
+			"El descuento supera lo que queda del ticket "+v.Numero+" ("+disponible.StringFixed(2)+")")
+	}
+	return nil
 }
 
 // Validar comprueba el movimiento contra su concepto.
@@ -254,6 +293,7 @@ type FiltroTurnos struct {
 type FiltroMovimientos struct {
 	EmpresaID, SucursalID shared.ID
 	TurnoID               *shared.ID
+	VentaID               *shared.ID
 	Tipo                  string
 	Desde, Hasta          *time.Time
 	Limite                int
@@ -288,4 +328,7 @@ type Repositorio interface {
 	Movimientos(ctx context.Context, f FiltroMovimientos) ([]Movimiento, string, error)
 	RegistrarMovimiento(ctx context.Context, m Movimiento) error
 	AnularMovimiento(ctx context.Context, id, usuarioID shared.ID, motivo string) error
+	// VentaDescontable bloquea el ticket (FOR UPDATE) para que dos descuentos
+	// simultáneos no superen juntos su total.
+	VentaDescontable(ctx context.Context, empresaID, ventaID shared.ID) (VentaDescontable, error)
 }

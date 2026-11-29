@@ -4,7 +4,7 @@ ERP + POS omnicanal multi-sucursal para suplementos deportivos. Esquema para **P
 
 ```
 database/
-├── migrations/          15 archivos, aplicar en orden (o con `go run ./cmd/migrate` desde backend/)
+├── migrations/          18 archivos, aplicar en orden (o con `go run ./cmd/migrate` desde backend/)
 │   ├── 001_base.sql                    extensiones, uuid_v7(), validación DNI/RUC, triggers genéricos
 │   ├── 002_plataforma.sql              catálogos de identidad/medida, ubigeo, planes, permisos, usuarios
 │   ├── 003_empresa.sql                 empresas, ajustes, sucursales, RBAC, cajas, dispositivos, impresoras, métodos de pago, series
@@ -19,7 +19,10 @@ database/
 │   ├── 012_vistas.sql                  vistas de dashboard y reportes
 │   ├── 013_sesiones_rotacion.sql       refresh token anterior para reintentos del POS (Fase 3)
 │   ├── 014_caja_anulacion_motivo.sql   motivo al anular movimientos de caja (Fase 3)
-│   └── 015_sync_error_codigo.sql       código de error de la API en sync_operaciones (Fase 3)
+│   ├── 015_sync_error_codigo.sql       código de error de la API en sync_operaciones (Fase 3)
+│   ├── 016_completar_operaciones.sql   operaciones complementarias (cotizaciones, CxP, invitaciones)
+│   ├── 017_descuento_como_gasto.sql    concepto DESCUENTO_CLIENTE y enlace egreso → ticket
+│   └── 018_combos_batidos_postres.sql  líneas de producto, recetas, producciones por lote y Kardex de producción
 ├── seeds/
 │   ├── 001_catalogos.sql               catálogos base, permisos y matriz de 5 roles (producción)
 │   └── 002_demo_cultura_fit.sql        empresa demo, 3 sucursales, catálogo y stock (solo desarrollo)

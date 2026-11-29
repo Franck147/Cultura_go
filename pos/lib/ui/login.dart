@@ -247,6 +247,21 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
     }
   }
 
+  InputDecoration _campo(BuildContext context, String etiqueta, IconData icono, {Widget? sufijo}) {
+    final p = context.paleta;
+    final borde = OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.borde));
+    return InputDecoration(
+      labelText: etiqueta,
+      prefixIcon: Icon(icono, size: 20, color: p.tenue),
+      suffixIcon: sufijo,
+      filled: true,
+      fillColor: p.superficieAlt.withValues(alpha: 0.6),
+      border: borde,
+      enabledBorder: borde,
+      focusedBorder: borde.copyWith(borderSide: BorderSide(color: p.marca, width: 1.6)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.paleta;
@@ -256,7 +271,7 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
 
     final formulario = Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
           child: EntradaAnimada(
@@ -266,40 +281,43 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!escritorio) ...[
-                      Row(children: [
-                        Icon(Icons.fitness_center, color: p.marca, size: 24),
-                        const SizedBox(width: 8),
-                        Text('Cultura Fit', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.tinta)),
-                      ]),
-                      const SizedBox(height: 20),
-                    ],
-                    Text('Iniciar sesión', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, color: p.tinta, letterSpacing: -0.4)),
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Image.asset('assets/marca/logo-cultura-fit.webp', height: 64, semanticLabel: 'Cultura Fit'),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    Text('Bienvenido de nuevo',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: p.tinta, letterSpacing: -0.3)),
                     const SizedBox(height: 4),
-                    Text('Ingresa con tu cuenta de empleado.', style: TextStyle(fontSize: 14, color: p.tenue)),
-                    const SizedBox(height: 24),
+                    Text('Ingresa tus credenciales para administrar la tienda',
+                        textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: p.tenue)),
+                    const SizedBox(height: 26),
                     if (_error != null) ...[
                       BannerAviso(texto: _error!, tono: TonoInsignia.rojo, icono: Icons.error_outline),
                       const SizedBox(height: 16),
                     ],
                     TextFormField(
                       controller: _email,
-                      decoration: const InputDecoration(labelText: 'Correo', prefixIcon: Icon(Icons.mail_outline)),
+                      decoration: _campo(context, 'Correo electrónico', Icons.mail_outline),
                       keyboardType: TextInputType.emailAddress,
                       autofillHints: const [AutofillHints.email],
                       textInputAction: TextInputAction.next,
                       validator: (v) => v == null || !v.contains('@') ? 'Ingresa tu correo' : null,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     TextFormField(
                       controller: _clave,
                       obscureText: !_verClave,
-                      decoration: InputDecoration(
-                        labelText: 'Contraseña',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
+                      decoration: _campo(
+                        context,
+                        'Contraseña',
+                        Icons.lock_outline,
+                        sufijo: IconButton(
                           tooltip: _verClave ? 'Ocultar' : 'Mostrar',
-                          icon: Icon(_verClave ? Icons.visibility_off : Icons.visibility),
+                          icon: Icon(_verClave ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
                           onPressed: () => setState(() => _verClave = !_verClave),
                         ),
                       ),
@@ -307,29 +325,39 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                       onFieldSubmitted: (_) => _ingresar(),
                       validator: (v) => v == null || v.length < 8 ? 'Mínimo 8 caracteres' : null,
                     ),
-                    const SizedBox(height: 22),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _enviando ? null : _abrirRecuperarClave,
+                        child: const Text('¿Olvidaste tu contraseña?', style: TextStyle(fontSize: 13)),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     FilledButton(
                       onPressed: _enviando ? null : _ingresar,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
                       child: _enviando
                           ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
-                          : const Text('Entrar'),
+                          : const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [Text('Ingresar al sistema'), SizedBox(width: 8), Icon(Icons.arrow_forward, size: 18)],
+                            ),
                     ),
                     const SizedBox(height: 10),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 8,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        TextButton(
-                          onPressed: _enviando ? null : _abrirRecuperarClave,
-                          child: const Text('¿Olvidaste tu contraseña?'),
-                        ),
+                        Text('¿Te invitaron al equipo?', style: TextStyle(fontSize: 13, color: p.tenue)),
                         TextButton(
                           onPressed: _enviando ? null : _abrirAceptarInvitacion,
-                          child: const Text('Tengo invitación'),
+                          child: const Text('Activa tu cuenta', style: TextStyle(fontSize: 13)),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: Text('Servidor API', style: TextStyle(fontSize: 13, color: p.tenue)),
@@ -350,6 +378,9 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                         const SizedBox(height: 8),
                       ],
                     ),
+                    const SizedBox(height: 18),
+                    Text('© 2026 Cultura Fit · Todos los derechos reservados',
+                        textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: p.tenue)),
                   ],
                 ),
               ),
@@ -359,51 +390,63 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
       ),
     );
 
+    final foto = Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset('assets/marca/login-local.webp', fit: BoxFit.cover, semanticLabel: 'Equipo de Cultura Fit en la tienda'),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: [Color(0xB3000000), Color(0x1A000000), Color(0x00000000)],
+              stops: [0, 0.45, 1],
+            ),
+          ),
+        ),
+        if (escritorio)
+          const Positioned(
+            left: 40,
+            right: 40,
+            bottom: 40,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Ventas, caja, inventario y recetas de tus sucursales en un solo lugar.',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, color: Colors.white, height: 1.25),
+                ),
+                SizedBox(height: 8),
+                Text('Nutrición deportiva & suplementos', style: TextStyle(fontSize: 14, color: Colors.white70)),
+              ],
+            ),
+          ),
+      ],
+    );
+
     return Scaffold(
+      backgroundColor: p.superficie,
       body: Stack(
         children: [
           if (escritorio)
             Row(
               children: [
-                Expanded(
-                  child: Container(
-                    color: p.barra,
-                    padding: const EdgeInsets.all(40),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(children: [
-                          Icon(Icons.fitness_center, color: Color(0xFF34D399), size: 24),
-                          SizedBox(width: 10),
-                          Text('Cultura Fit', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Colors.white)),
-                        ]),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Ventas, caja, inventario y reportes de tus sucursales en un solo lugar.',
-                              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: Colors.white, height: 1.2),
-                            ),
-                            SizedBox(height: 12),
-                            Text('Suplementos deportivos · Ayacucho · PEN (S/)', style: TextStyle(fontSize: 14, color: Colors.white60)),
-                          ],
-                        ),
-                        const Text('POS Multi-Sucursal Offline-First', style: TextStyle(fontSize: 12, color: Colors.white38)),
-                      ],
-                    ),
-                  ),
-                ),
-                Expanded(child: formulario),
+                Expanded(flex: 11, child: foto),
+                Expanded(flex: 10, child: formulario),
               ],
             )
           else
-            SafeArea(child: formulario),
+            Column(
+              children: [
+                SizedBox(height: ancho >= 600 ? 220 : 170, width: double.infinity, child: foto),
+                Expanded(child: SafeArea(top: false, child: formulario)),
+              ],
+            ),
           Positioned(
             top: 14,
             right: 14,
             child: SafeArea(
-              child: IconButton.outlined(
+              child: IconButton.filledTonal(
                 tooltip: oscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro',
                 icon: Icon(oscuro ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 18),
                 onPressed: () => ref.read(temaProvider.notifier).alternar(),

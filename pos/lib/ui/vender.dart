@@ -85,11 +85,9 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     );
   }
 
-  int get _descuentoGlobalCentimos {
-    if (!ref.read(sesionActivaProvider).puede('ventas.descuento')) return 0;
-    final d = Dinero.leer(_descGlobal.text) ?? 0;
-    return d > 0 ? d : 0;
-  }
+  // La venta se cobra a precio de lista: un descuento al cliente se registra
+  // después en Gastos, enlazado al ticket (abrirDialogoDescuentoGastos).
+  int get _descuentoGlobalCentimos => 0;
 
   Future<void> _iniciarCobro({required bool volverInicio}) async {
     await cobrar(
@@ -518,9 +516,9 @@ class _PanelCarrito extends ConsumerWidget {
                               onPressed: () => cart.cambiar(l.item.varianteId, l.cantidad + 1),
                             ),
                             const Spacer(),
-                            if (sesion.puede('ventas.descuento') || sesion.puede('ventas.precio_libre'))
+                            if (sesion.puede('ventas.precio_libre'))
                               IconButton(
-                                tooltip: 'Editar precio / descuento',
+                                tooltip: 'Editar precio',
                                 visualDensity: VisualDensity.compact,
                                 icon: Icon(Icons.tune, size: 17, color: p.tenue),
                                 onPressed: () => showDialog<void>(
@@ -528,7 +526,7 @@ class _PanelCarrito extends ConsumerWidget {
                                   builder: (_) => _DialogoAjusteLinea(
                                     linea: l,
                                     puedePrecio: sesion.puede('ventas.precio_libre'),
-                                    puedeDesc: sesion.puede('ventas.descuento'),
+                                    puedeDesc: false,
                                     alGuardar: (pu, desc) => cart.actualizarPrecioYDescuento(l.item.varianteId, precioUnitario: pu, descuento: desc),
                                   ),
                                 ),
@@ -547,15 +545,6 @@ class _PanelCarrito extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (sesion.puede('ventas.descuento') && carrito.isNotEmpty) ...[
-                TextField(
-                  controller: descGlobalCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Descuento global', prefixText: 'S/ ', isDense: true),
-                  onChanged: (_) => onCambioDescuento(),
-                ),
-                const SizedBox(height: 8),
-              ],
               TextField(controller: obsCtrl, decoration: const InputDecoration(labelText: 'Observación (opcional)', isDense: true)),
               const SizedBox(height: 12),
               Row(

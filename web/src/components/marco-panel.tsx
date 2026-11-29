@@ -8,7 +8,6 @@ import {
   Building2,
   ChevronDown,
   CreditCard,
-  Dumbbell,
   LogOut,
   Menu,
   Moon,
@@ -94,47 +93,69 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const barra = (enDrawer: boolean) => (
-    <nav className="flex h-full flex-col bg-barra text-white">
-      <div className="flex items-center justify-between gap-2 px-5 py-5">
-        <div className="flex min-w-0 items-center gap-2.5">
+  const selectorSucursal = (id: string) => (
+    <select
+      id={id}
+      value={sesion.sucursalId}
+      onChange={(e) => cambiarSucursal(e.target.value)}
+      className="w-full rounded-lg border border-borde bg-superficie-alt/60 px-2.5 py-1.5 text-sm font-medium text-tinta focus:border-marca focus:outline-none"
+    >
+      {perfil.sucursales.map((s) => (
+        <option key={s.id} value={s.id}>{s.nombre}</option>
+      ))}
+    </select>
+  );
+
+  const barra = () => (
+    <nav className="flex h-full flex-col border-r border-borde bg-superficie">
+      <div className="flex items-center gap-2 px-4 pb-3 pt-4">
+        <Link href="/inicio" onClick={() => setMenuAbierto(false)} className="block min-w-0 flex-1" aria-label={`${perfil.empresa.nombre_comercial} · inicio`}>
           {perfil.empresa.logo_url ? (
-            <ImagenSegura url={perfil.empresa.logo_url} alt={perfil.empresa.nombre_comercial} className="size-8 rounded-lg border-white/15 bg-white" />
+            <ImagenSegura url={perfil.empresa.logo_url} alt={perfil.empresa.nombre_comercial} className="h-12 w-full rounded-xl object-contain" />
           ) : (
-            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-500/20 text-emerald-400">
-              <Dumbbell className="size-4" aria-hidden />
-            </div>
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/marca/logo-cultura-fit.webp" alt={perfil.empresa.nombre_comercial} className="h-12 w-full rounded-xl object-cover shadow-sm" />
           )}
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold leading-tight">{perfil.empresa.nombre_comercial}</p>
-            <p className="text-[11px] text-white/50">PEN · S/</p>
-          </div>
-        </div>
+        </Link>
         <button
           type="button"
           onClick={() => setMenuAbierto(false)}
-          className="rounded-md p-1 text-white/60 hover:bg-white/10 hover:text-white lg:hidden"
+          className="rounded-md p-1 text-tenue hover:bg-superficie-alt hover:text-tinta lg:hidden"
           aria-label="Cerrar menú"
         >
           <X className="size-5" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 pb-4">
-        <MenuLateral ruta={ruta} puede={puede} unico={enDrawer} onNavegar={() => setMenuAbierto(false)} />
+      <div className="mx-3 space-y-3 border-b border-borde pb-3">
+        <Link href="/perfil" onClick={() => setMenuAbierto(false)} className="flex items-center gap-2.5 rounded-lg p-1.5 transition-colors hover:bg-superficie-alt">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-marca text-sm font-semibold text-white">{iniciales}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-tinta">{nombre}</span>
+            <span className="mt-0.5 inline-block rounded-md bg-marca-suave px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-marca">
+              {perfil.empleado.rol.nombre}
+            </span>
+          </span>
+        </Link>
+        <div className="px-1.5">
+          <label htmlFor="sucursal-lateral" className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tenue">
+            <Store className="size-3" aria-hidden /> Sucursal activa
+          </label>
+          {selectorSucursal("sucursal-lateral")}
+        </div>
       </div>
 
-      <div className="border-t border-white/10 p-4 text-sm">
-        <Link href="/perfil" onClick={() => setMenuAbierto(false)} className="block rounded-lg p-1.5 -m-1.5 transition-colors hover:bg-white/6">
-          <p className="truncate font-medium">{nombre}</p>
-          <p className="truncate text-xs text-white/55">{perfil.empleado.rol.nombre}</p>
-        </Link>
+      <div className="flex-1 overflow-y-auto px-3 py-4">
+        <MenuLateral ruta={ruta} puede={puede} onNavegar={() => setMenuAbierto(false)} />
+      </div>
+
+      <div className="border-t border-borde p-3">
         <button
           type="button"
           onClick={salir}
-          className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-white/70 hover:text-white"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-red-300 px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
         >
-          <LogOut className="size-3.5" aria-hidden /> Cerrar sesión
+          <LogOut className="size-4" aria-hidden /> Cerrar sesión
         </button>
       </div>
     </nav>
@@ -145,8 +166,8 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
     .filter((m): m is ItemMenu => Boolean(m));
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="ocultar-impresion hidden lg:sticky lg:top-0 lg:block lg:h-screen">{barra(false)}</aside>
+    <div className="min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
+      <aside className="ocultar-impresion hidden lg:sticky lg:top-0 lg:block lg:h-screen">{barra()}</aside>
 
       <AnimatePresence>
         {menuAbierto && (
@@ -166,7 +187,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
               transition={{ duration: 0.22, ease: CURVA }}
               className="absolute inset-y-0 left-0 w-72 shadow-2xl"
             >
-              {barra(true)}
+              {barra()}
             </motion.aside>
           </div>
         )}
@@ -217,7 +238,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 lg:hidden">
               <Store className="size-4 shrink-0 text-tenue" aria-hidden />
               <label htmlFor="sucursal" className="sr-only">Sucursal activa</label>
               <select

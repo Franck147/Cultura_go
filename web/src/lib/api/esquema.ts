@@ -827,6 +827,24 @@ export interface paths {
         patch: operations["actualizarSku"];
         trace?: never;
     };
+    "/producciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Producciones de postres de la sucursal (más recientes primero) */
+        get: operations["listarProducciones"];
+        put?: never;
+        /** Registra una producción de postres (consume la receta y suma unidades al stock); idempotente por id */
+        post: operations["registrarProduccion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/productos": {
         parameters: {
             query?: never;
@@ -2057,6 +2075,11 @@ export interface components {
         TipoDocumentoIdentidad: "0" | "1" | "4" | "6" | "7" | "A";
         /** @enum {string} */
         TipoProducto: "BIEN" | "SERVICIO" | "COMBO";
+        /**
+         * @description GENERAL (tienda; los combos son tipo COMBO), BATIDO (tipo COMBO: su receta se descuenta al vender), POSTRE (tipo BIEN: su receta se consume al registrar una producción) o INSUMO (tipo BIEN, fuera del POS).
+         * @enum {string}
+         */
+        LineaProducto: "GENERAL" | "BATIDO" | "POSTRE" | "INSUMO";
         /** @enum {string} */
         EstadoStock: "OK" | "BAJO" | "SIN_STOCK";
         /** @enum {string} */
@@ -2721,8 +2744,10 @@ export interface components {
             margen_porcentaje?: components["schemas"]["Decimal"];
             codigos_barra: string[];
             atributos: components["schemas"]["VarianteAtributo"][];
-            /** @description Solo combos */
+            /** @description Solo combos y batidos (se descuentan del stock al vender) */
             componentes?: components["schemas"]["ComponenteCombo"][];
+            /** @description Solo postres. Ingredientes por tanda (se consumen al registrar una producción) */
+            receta?: components["schemas"]["ComponenteCombo"][];
             stock?: components["schemas"]["StockResumen"];
             es_principal: boolean;
             activo: boolean;
@@ -2741,9 +2766,13 @@ export interface components {
         Producto: {
             id: components["schemas"]["Uuid"];
             tipo: components["schemas"]["TipoProducto"];
+            linea?: components["schemas"]["LineaProducto"];
             nombre: string;
             nombre_corto?: string | null;
             descripcion?: string | null;
+            /** @description Pasos de la receta (batidos y postres) */
+            preparacion?: string | null;
+            rendimiento?: components["schemas"]["Cantidad"];
             categoria?: components["schemas"]["Referencia"];
             marca?: components["schemas"]["Referencia"];
             unidad_medida: string;
@@ -2773,6 +2802,11 @@ export interface components {
                 variante_id: components["schemas"]["Uuid"];
                 cantidad: components["schemas"]["Cantidad"];
             }[];
+            /** @description Solo postres. Ingredientes (productos con stock) por tanda de rendimiento unidades */
+            receta?: {
+                variante_id: components["schemas"]["Uuid"];
+                cantidad: components["schemas"]["Cantidad"];
+            }[];
             precios_sucursal?: {
                 sucursal_id: components["schemas"]["Uuid"];
                 precio_venta: components["schemas"]["Dinero"];
@@ -2796,9 +2830,12 @@ export interface components {
         };
         ProductoCrear: {
             tipo?: components["schemas"]["TipoProducto"];
+            linea?: components["schemas"]["LineaProducto"];
             nombre: string;
             nombre_corto?: string;
             descripcion?: string;
+            preparacion?: string;
+            rendimiento?: components["schemas"]["Cantidad"];
             categoria_id?: components["schemas"]["Uuid"];
             marca_id?: components["schemas"]["Uuid"];
             /** @default UND */
@@ -2807,15 +2844,40 @@ export interface components {
             imagenes?: components["schemas"]["ImagenUrlInput"][];
         };
         ProductoActualizar: {
+            linea?: components["schemas"]["LineaProducto"];
             nombre?: string;
             nombre_corto?: string;
             descripcion?: string;
+            preparacion?: string;
+            rendimiento?: components["schemas"]["Cantidad"];
             categoria_id?: components["schemas"]["Uuid"];
             marca_id?: components["schemas"]["Uuid"];
             activo?: boolean;
             /** @description Con id se actualiza; sin id se crea. Las omitidas no cambian. */
             variantes?: components["schemas"]["VarianteInput"][];
             variantes_eliminar?: components["schemas"]["Uuid"][];
+        };
+        ProduccionCrear: {
+            id: components["schemas"]["Uuid"];
+            variante_id: components["schemas"]["Uuid"];
+            cantidad: components["schemas"]["Cantidad"];
+            observacion?: string;
+        };
+        /** @description Los costos solo se incluyen con el permiso productos.ver_costos */
+        Produccion: {
+            id: components["schemas"]["Uuid"];
+            variante_id: components["schemas"]["Uuid"];
+            producto: string;
+            cantidad: components["schemas"]["Cantidad"];
+            costo_total?: components["schemas"]["Decimal"];
+            costo_unitario?: components["schemas"]["Decimal"];
+            observacion?: string | null;
+            usuario: string;
+            fecha: components["schemas"]["FechaHora"];
+        };
+        PaginaProducciones: {
+            data: components["schemas"]["Produccion"][];
+            next_cursor?: string | null;
         };
         ProductosKpis: {
             total: number;
@@ -2889,7 +2951,7 @@ export interface components {
             secuencia: string;
             fecha: components["schemas"]["FechaHora"];
             /** @enum {string} */
-            tipo: "STOCK_INICIAL" | "COMPRA" | "DEVOLUCION_VENTA" | "TRANSFERENCIA_ENTRADA" | "AJUSTE_ENTRADA" | "VENTA" | "DEVOLUCION_COMPRA" | "TRANSFERENCIA_SALIDA" | "AJUSTE_SALIDA" | "MERMA" | "VENCIMIENTO" | "CONSUMO_INTERNO" | "ANULACION_COMPRA";
+            tipo: "STOCK_INICIAL" | "COMPRA" | "DEVOLUCION_VENTA" | "TRANSFERENCIA_ENTRADA" | "AJUSTE_ENTRADA" | "VENTA" | "DEVOLUCION_COMPRA" | "TRANSFERENCIA_SALIDA" | "AJUSTE_SALIDA" | "MERMA" | "VENCIMIENTO" | "CONSUMO_INTERNO" | "ANULACION_COMPRA" | "PRODUCCION" | "CONSUMO_PRODUCCION";
             lote?: string | null;
             fecha_vencimiento?: components["schemas"]["Fecha"];
             entrada?: components["schemas"]["Cantidad"];
@@ -3481,6 +3543,10 @@ export interface components {
             /** @enum {string} */
             estado: "REGISTRADO" | "ANULADO";
             motivo_anulacion?: string | null;
+            /** @description Ticket al que corresponde (descuento a cliente) */
+            venta_id?: components["schemas"]["Uuid"] | null;
+            /** @description Serie-número del ticket enlazado */
+            venta_numero?: string | null;
             usuario: components["schemas"]["Referencia"];
             fecha: components["schemas"]["FechaHora"];
         };
@@ -3494,6 +3560,8 @@ export interface components {
             descripcion?: string;
             documento_ref?: string;
             turno_caja_id?: components["schemas"]["Uuid"];
+            /** @description Ticket al que corresponde. Obligatorio con el concepto DESCUENTO_CLIENTE: el descuento se registra como egreso (la venta se cobra a precio de lista); misma sucursal, ticket vigente y sin superar su total. */
+            venta_id?: components["schemas"]["Uuid"];
             /** @description Solo operaciones offline */
             fecha?: components["schemas"]["FechaHora"];
         };
@@ -6064,6 +6132,75 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listarProducciones: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                limit?: components["parameters"]["Limite"];
+                /** @description Valor opaco `next_cursor` de la página anterior */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Producciones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaProducciones"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    registrarProduccion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProduccionCrear"];
+            };
+        };
+        responses: {
+            /** @description Ya estaba registrada (reintento) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Produccion"];
+                };
+            };
+            /** @description Producción registrada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Produccion"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listarProductos: {
         parameters: {
             query?: {
@@ -6072,6 +6209,9 @@ export interface operations {
                 categoria_id?: components["schemas"]["Uuid"];
                 marca_id?: components["schemas"]["Uuid"];
                 tipo?: components["schemas"]["TipoProducto"];
+                linea?: components["schemas"]["LineaProducto"];
+                /** @description Solo lo que se ofrece en el POS (excluye la línea INSUMO) */
+                vendibles?: boolean;
                 estado_stock?: components["schemas"]["EstadoStock"];
                 activo?: components["parameters"]["SoloActivos"];
                 limit?: components["parameters"]["Limite"];
@@ -7755,6 +7895,8 @@ export interface operations {
             query?: {
                 turno_id?: components["schemas"]["Uuid"];
                 tipo?: components["schemas"]["TipoMovimientoCaja"];
+                /** @description Solo los movimientos enlazados a este ticket (descuentos a cliente) */
+                venta_id?: components["schemas"]["Uuid"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */

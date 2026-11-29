@@ -21,6 +21,16 @@ const (
 	TipoCombo    TipoProducto = "COMBO"
 )
 
+// Linea agrupa los productos por cómo se preparan y venden.
+type Linea string
+
+const (
+	LineaGeneral Linea = "GENERAL" // tienda; los combos son tipo COMBO de esta línea
+	LineaBatido  Linea = "BATIDO"  // tipo COMBO: su receta (componentes) se descuenta al vender
+	LineaPostre  Linea = "POSTRE"  // tipo BIEN: su receta se consume al registrar una producción
+	LineaInsumo  Linea = "INSUMO"  // tipo BIEN: ingrediente, no se ofrece en el POS
+)
+
 // ---------------------------------------------------------------- Maestros
 
 type Categoria struct {
@@ -142,6 +152,7 @@ type Variante struct {
 	CodigosBarra     []string
 	Atributos        []ValorAsignado
 	Componentes      []ComponenteCombo
+	Receta           []ComponenteCombo // postres: ingredientes por tanda (producción)
 	PreciosSucursal  []PrecioSucursal
 	EsPrincipal      bool
 	Activo           bool
@@ -169,9 +180,12 @@ type Producto struct {
 	ID              shared.ID
 	EmpresaID       shared.ID
 	Tipo            TipoProducto
+	Linea           Linea
 	Nombre          string
 	NombreCorto     string
 	Descripcion     string
+	Preparacion     string         // pasos de la receta (batidos y postres)
+	Rendimiento     shared.Decimal // unidades por tanda de la receta de un postre
 	CategoriaID     *shared.ID
 	CategoriaNombre string
 	MarcaID         *shared.ID
@@ -199,6 +213,22 @@ func (p Producto) Variante(id shared.ID) (int, bool) {
 func (p *Producto) Normalizar() error {
 	if p.Tipo == "" {
 		p.Tipo = TipoBien
+	}
+	if p.Linea == "" {
+		p.Linea = LineaGeneral
+	}
+	if p.Rendimiento.IsZero() {
+		p.Rendimiento = decimal.NewFromInt(1)
+	}
+	switch {
+	case p.Linea != LineaGeneral && p.Linea != LineaBatido && p.Linea != LineaPostre && p.Linea != LineaInsumo:
+		return shared.Validacion("Línea de producto inválida", campo("linea", "GENERAL, BATIDO, POSTRE o INSUMO"))
+	case p.Linea == LineaBatido && p.Tipo != TipoCombo:
+		return shared.Validacion("Un batido se arma con su receta", campo("tipo", "un batido es de tipo COMBO"))
+	case (p.Linea == LineaPostre || p.Linea == LineaInsumo) && p.Tipo != TipoBien:
+		return shared.Validacion("Los postres e insumos controlan stock", campo("tipo", "debe ser BIEN"))
+	case !p.Rendimiento.IsPositive():
+		return shared.Validacion("Rendimiento inválido", campo("rendimiento", "debe ser mayor que cero"))
 	}
 	if p.UnidadMedida == "" {
 		p.UnidadMedida = "UND"
@@ -246,6 +276,17 @@ func (p *Producto) Normalizar() error {
 			}
 			if !c.Cantidad.IsPositive() {
 				errs = append(errs, campo(pref+"componentes", "cantidad debe ser mayor que cero"))
+			}
+		}
+		if p.Linea != LineaPostre && len(v.Receta) > 0 {
+			errs = append(errs, campo(pref+"receta", "solo los postres tienen receta de producción"))
+		}
+		for _, c := range v.Receta {
+			if c.VarianteID == v.ID {
+				errs = append(errs, campo(pref+"receta", "un postre no puede ser su propio ingrediente"))
+			}
+			if !c.Cantidad.IsPositive() {
+				errs = append(errs, campo(pref+"receta", "cantidad debe ser mayor que cero"))
 			}
 		}
 		if v.Codigo != "" {
@@ -307,6 +348,8 @@ type FiltroProductos struct {
 	CategoriaID *shared.ID
 	MarcaID     *shared.ID
 	Tipo        *TipoProducto
+	Linea       *Linea
+	Vendibles   bool // excluye INSUMO (catálogo del POS)
 	EstadoStock *string
 	Activo      *bool
 	Limite      int

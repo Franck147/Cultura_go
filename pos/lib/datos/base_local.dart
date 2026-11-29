@@ -245,7 +245,7 @@ class BaseLocal extends _$BaseLocal {
           WHERE tabla = 'conceptos_caja'
             AND json_extract(datos, '\$.tipo') = ?
             AND coalesce(json_extract(datos, '\$.activo'), 1) = 1
-            AND json_extract(datos, '\$.codigo') <> 'DEVOLUCION_CLIENTE'
+            AND coalesce(json_extract(datos, '\$.codigo'), '') NOT IN ('DEVOLUCION_CLIENTE', 'DESCUENTO_CLIENTE')
           ORDER BY nombre''',
       variables: [Variable.withString(tipo)],
     ).get();
@@ -253,6 +253,16 @@ class BaseLocal extends _$BaseLocal {
       for (final r in rows)
         (id: r.read<String>('id'), codigo: r.readNullable<String>('codigo') ?? '', nombre: r.read<String>('nombre')),
     ];
+  }
+
+  /// Concepto de sistema con el que se registra en Gastos un descuento a cliente.
+  Future<String?> conceptoDescuentoId() async {
+    final r = await customSelect(
+      '''SELECT id FROM filas
+          WHERE tabla = 'conceptos_caja' AND json_extract(datos, '\$.codigo') = 'DESCUENTO_CLIENTE'
+          LIMIT 1''',
+    ).getSingleOrNull();
+    return r?.read<String>('id');
   }
 
   Future<List<Map<String, dynamic>>> sucursalesLocales() async {
@@ -365,7 +375,8 @@ class BaseLocal extends _$BaseLocal {
                             AND json_extract(s.datos, '\$.sucursal_id') = ?1
           WHERE v.tabla = 'producto_variantes'
             AND json_extract(v.datos, '\$.activo') = 1 AND json_extract(v.datos, '\$.deleted_at') IS NULL
-            AND json_extract(p.datos, '\$.activo') = 1 AND json_extract(p.datos, '\$.deleted_at') IS NULL''',
+            AND json_extract(p.datos, '\$.activo') = 1 AND json_extract(p.datos, '\$.deleted_at') IS NULL
+            AND coalesce(json_extract(p.datos, '\$.linea'), 'GENERAL') <> 'INSUMO' ''',
       variables: [Variable.withString(sucursalId)],
     ).get();
 

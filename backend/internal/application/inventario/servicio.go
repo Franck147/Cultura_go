@@ -234,7 +234,11 @@ func (s *Servicio) Ajuste(ctx context.Context, id shared.ID) (domain.Ajuste, err
 	if err != nil {
 		return domain.Ajuste{}, err
 	}
-	return s.d.Inventario.Ajuste(ctx, a.EmpresaID, id)
+	aj, err := s.d.Inventario.Ajuste(ctx, a.EmpresaID, id)
+	if err != nil {
+		return domain.Ajuste{}, err
+	}
+	return aj, enSucursal(a, aj.SucursalID)
 }
 
 func (s *Servicio) Ajustes(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Ajuste], error) {
@@ -363,7 +367,15 @@ func (s *Servicio) Transferencia(ctx context.Context, id shared.ID) (domain.Tran
 	if err != nil {
 		return domain.Transferencia{}, err
 	}
-	return s.d.Inventario.Transferencia(ctx, a.EmpresaID, id)
+	t, err := s.d.Inventario.Transferencia(ctx, a.EmpresaID, id)
+	if err != nil {
+		return domain.Transferencia{}, err
+	}
+	// La ven la sucursal que envía y la que recibe.
+	if a.SucursalID != t.SucursalOrigenID && a.SucursalID != t.SucursalDestinoID {
+		return domain.Transferencia{}, enSucursal(a, t.SucursalOrigenID)
+	}
+	return t, nil
 }
 
 func (s *Servicio) Transferencias(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Transferencia], error) {
@@ -379,8 +391,8 @@ func (s *Servicio) Transferencias(ctx context.Context, f domain.FiltroDocumentos
 // ---------------------------------------------------------------- Compras
 
 type CompraCmd struct {
-	Compra               domain.Compra
-	Registrar            bool
+	Compra                domain.Compra
+	Registrar             bool
 	GenerarCuentaPorPagar *bool
 }
 
@@ -500,7 +512,11 @@ func (s *Servicio) Compra(ctx context.Context, id shared.ID) (domain.Compra, err
 	if err != nil {
 		return domain.Compra{}, err
 	}
-	return s.d.Inventario.Compra(ctx, a.EmpresaID, id)
+	c, err := s.d.Inventario.Compra(ctx, a.EmpresaID, id)
+	if err != nil {
+		return domain.Compra{}, err
+	}
+	return c, enSucursal(a, c.SucursalID)
 }
 
 func (s *Servicio) Compras(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Compra], error) {
@@ -520,4 +536,62 @@ func referencia(err error, c string) error {
 		return shared.Validacion("Referencia inexistente", campo(c, "no pertenece a la empresa"))
 	}
 	return err
+}
+
+// ---------------------------------------------------------------- Producciones
+
+type ProduccionCmd struct {
+	ID          shared.ID
+	VarianteID  shared.ID
+	Cantidad    shared.Decimal
+	Observacion string
+}
+
+// RegistrarProduccion prepara postres por lote en la sucursal activa: consume
+// los insumos de la receta (FEFO, costo promedio) y suma las unidades con su
+// costo real. Idempotente por id (un reintento devuelve la producción existente).
+func (s *Servicio) RegistrarProduccion(ctx context.Context, cmd ProduccionCmd) (domain.Produccion, bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.Produccion{}, false, err
+	}
+	if previa, err := s.d.Inventario.Produccion(ctx, a.EmpresaID, cmd.ID); err == nil {
+		if err := enSucursal(a, previa.SucursalID); err != nil {
+			return domain.Produccion{}, false, err
+		}
+		return conCostos(a, previa), true, nil
+	} else if shared.Como(err).Tipo != shared.TipoNoEncontrado {
+		return domain.Produccion{}, false, err
+	}
+	if !cmd.Cantidad.IsPositive() {
+		return domain.Produccion{}, false, shared.Validacion("Cantidad inválida",
+			shared.ErrorCampo{Campo: "cantidad", Mensaje: "debe ser mayor que cero"})
+	}
+	p := domain.Produccion{ID: cmd.ID, EmpresaID: a.EmpresaID, SucursalID: a.SucursalID, VarianteID: cmd.VarianteID,
+		Cantidad: cmd.Cantidad, Observacion: cmd.Observacion}
+	if err := s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		return s.d.Inventario.RegistrarProduccion(ctx, p, a.UsuarioID)
+	}); err != nil {
+		return domain.Produccion{}, false, err
+	}
+	p, err = s.d.Inventario.Produccion(ctx, a.EmpresaID, cmd.ID)
+	return conCostos(a, p), false, err
+}
+
+func (s *Servicio) Producciones(ctx context.Context, f domain.FiltroDocumentos) (application.Pagina[domain.Produccion], error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.Produccion]{}, err
+	}
+	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Inventario.Producciones(ctx, f)
+	for i := range items {
+		items[i] = conCostos(a, items[i])
+	}
+	return application.Pagina[domain.Produccion]{Items: items, Siguiente: sig}, err
+}
+
+func conCostos(a shared.Actor, p domain.Produccion) domain.Produccion {
+	p.ConCostos = a.Tiene(permisoVerCostos)
+	return p
 }

@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownUp, CalendarCheck, CalendarX, EyeOff, Lock, Pencil, Plus, Unlock } from "lucide-react";
+import { ArrowDownUp, CalendarCheck, CalendarX, Download, EyeOff, FileText, Lock, Pencil, Plus, Unlock } from "lucide-react";
 import { api, ok, ErrorApi } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { AbrirJornada, AbrirTurno, AnularMovimiento, CerrarJornada, CerrarTurno, FormCaja, NuevoMovimiento } from "./acciones";
+import { ReporteCierre } from "./reporte-cierre";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { duracion, fecha, fechaHora, soles } from "@/lib/formato";
@@ -96,13 +97,34 @@ function Diferencia({ valor }: { valor?: string }) {
 function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
   const { id, cabecera, sesion } = useSucursal();
   const [estado, setEstado] = useState<"" | "ABIERTO" | "CERRADO">("");
+  const [cajaId, setCajaId] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [reporte, setReporte] = useState<Turno | null>(null);
   const cajas = useQuery({
     queryKey: ["cajas", id],
     queryFn: () => ok(api.GET("/cajas", { params: { header: cabecera } })),
   });
-  const turnos = usePaginado(["turnos", id, estado], (cursor) =>
-    ok(api.GET("/turnos", { params: { header: cabecera, query: { estado: estado || undefined, limit: 20, cursor } } })),
+  const turnos = usePaginado(["turnos", id, estado, cajaId, desde, hasta], (cursor) =>
+    ok(api.GET("/turnos", { params: { header: cabecera, query: {
+      estado: estado || undefined, caja_id: cajaId || undefined, desde: desde || undefined, hasta: hasta || undefined, limit: 50, cursor,
+    } } })),
   );
+  const cerrados = turnos.filas.filter((t) => t.estado === "CERRADO");
+  const total = (k: "monto_inicial" | "monto_esperado" | "monto_final" | "diferencia") => cerrados.reduce((s, t) => s + Number(t[k] ?? 0), 0);
+
+  function exportarCsv() {
+    const filas = [["Caja", "Cajero", "Apertura", "Cierre", "Tipo de cierre", "Inicial", "Esperado", "Contado", "Diferencia"]];
+    for (const t of turnos.filas) {
+      filas.push([t.caja.nombre, t.abierto_por.nombre, fechaHora(t.abierto_en), t.cerrado_en ? fechaHora(t.cerrado_en) : "",
+        t.tipo_cierre ?? "", t.monto_inicial ?? "", t.monto_esperado ?? "", t.monto_final ?? "", t.diferencia ?? ""]);
+    }
+    const csv = filas.map((f) => f.map((c) => '"' + String(c).replaceAll('"', '""') + '"').join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: "cierres-caja" + (desde ? "-" + desde : "") + (hasta ? "-" + hasta : "") + ".csv" });
+    a.click();
+    URL.revokeObjectURL(url);
+  }
   const supervisa = tienePermiso(sesion, "jornadas.cerrar");
   const puede = (p: string) => tienePermiso(sesion, p);
 
@@ -139,10 +161,19 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
         ))}
       </div>
 
-      <Tarjeta titulo="Turnos" acciones={
-        <select aria-label="Estado del turno" value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)} className={estiloCampo}>
-          <option value="">Todos</option><option value="ABIERTO">Abiertos</option><option value="CERRADO">Cerrados</option>
-        </select>
+      <Tarjeta titulo="Turnos y cierres de caja" acciones={
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <select aria-label="Caja" value={cajaId} onChange={(e) => setCajaId(e.target.value)} className={estiloCampo}>
+            <option value="">Todas las cajas</option>
+            {(cajas.data?.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+          <select aria-label="Estado del turno" value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)} className={estiloCampo}>
+            <option value="">Todos</option><option value="ABIERTO">Abiertos</option><option value="CERRADO">Cerrados</option>
+          </select>
+          <input type="date" aria-label="Desde" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className={estiloCampo} />
+          <input type="date" aria-label="Hasta" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className={estiloCampo} />
+          <Boton variante="secundario" onClick={exportarCsv} disabled={turnos.filas.length === 0}><Download className="size-4" /> CSV</Boton>
+        </div>
       }>
         {!supervisa && <p className="mb-4 text-xs text-tenue">Cierre ciego: el esperado de los turnos abiertos solo lo ven los supervisores.</p>}
         {turnos.isPending ? <EsqueletoTabla /> : turnos.error ? <MensajeError error={turnos.error} /> : turnos.filas.length === 0 ? <Vacio texto="Sin turnos" /> : (
@@ -151,6 +182,7 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
               <thead><tr>
                 <th className={estiloTabla.th}>Caja</th><th className={estiloTabla.th}>Cajero</th><th className={estiloTabla.th}>Apertura</th><th className={estiloTabla.th}>Cierre</th>
                 <th className={`${estiloTabla.th} text-right`}>Inicial</th><th className={`${estiloTabla.th} text-right`}>Esperado</th><th className={`${estiloTabla.th} text-right`}>Contado</th><th className={`${estiloTabla.th} text-right`}>Diferencia</th>
+                <th className={estiloTabla.th}><span className="sr-only">Reporte</span></th>
               </tr></thead>
               <tbody>
                 {turnos.filas.map((t) => (
@@ -163,14 +195,32 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
                     <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(t.monto_esperado)}</td>
                     <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(t.monto_final)}</td>
                     <td className={`${estiloTabla.td} text-right`}><Diferencia valor={t.diferencia} /></td>
+                    <td className={estiloTabla.td}>
+                      {(t.estado === "CERRADO" || supervisa) && (
+                        <button className={botonChico} onClick={() => setReporte(t)}><FileText className="size-3.5" /> Reporte</button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
+              {cerrados.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-borde font-semibold">
+                    <td className={estiloTabla.td} colSpan={4}>Total de {cerrados.length} {cerrados.length === 1 ? "cierre" : "cierres"}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(total("monto_inicial"))}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(total("monto_esperado"))}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(total("monto_final"))}</td>
+                    <td className={`${estiloTabla.td} text-right`}><Diferencia valor={total("diferencia").toFixed(2)} /></td>
+                    <td />
+                  </tr>
+                </tfoot>
+              )}
             </table>
             {turnos.hasNextPage && <div className="flex justify-center p-4"><Boton variante="secundario" onClick={() => turnos.fetchNextPage()}>Cargar más</Boton></div>}
           </div>
         )}
       </Tarjeta>
+      {reporte && <ReporteCierre turno={reporte} onCerrar={() => setReporte(null)} />}
     </div>
   );
 }
@@ -236,7 +286,7 @@ function Movimientos({ onAnular }: { onAnular: (m: Movimiento) => void }) {
                 <tr key={m.id} className={`${estiloTabla.fila} ${m.estado === "ANULADO" ? "opacity-60" : ""}`}>
                   <td className={estiloTabla.td}>{fechaHora(m.fecha)}</td>
                   <td className={estiloTabla.td}>{m.concepto.nombre}</td>
-                  <td className={estiloTabla.td}>{m.descripcion ?? "—"}{m.documento_ref && <span className="text-xs text-tenue"> · {m.documento_ref}</span>}</td>
+                  <td className={estiloTabla.td}>{m.descripcion ?? "—"}{m.documento_ref && <span className="text-xs text-tenue"> · {m.documento_ref}</span>}{m.venta_numero && <span className="ml-1 font-mono text-xs text-marca">· Ticket {m.venta_numero}</span>}</td>
                   <td className={estiloTabla.td}>{m.metodo_pago.nombre}</td>
                   <td className={estiloTabla.td}>{m.usuario.nombre}</td>
                   <td className={`${estiloTabla.td} text-right tabular-nums font-medium ${m.tipo === "EGRESO" ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>{m.tipo === "EGRESO" ? "− " : "+ "}{soles(m.monto)}</td>

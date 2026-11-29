@@ -29,9 +29,22 @@ docker compose up -d
 ```
 
 Al arrancar, el contenedor `backend` ejecuta `backend/docker-entrypoint.sh`:
-1. Con `AUTO_MIGRAR=true`, aplica las 16 migraciones SQL de `database/migrations/` y ejecuta los seeds idempotentes `catalogos,ubigeo` (`001_catalogos.sql` + `003_ubigeo_peru.sql`). **Nunca** incluir `demo` en producción.
+1. Con `AUTO_MIGRAR=true`, aplica las 18 migraciones SQL de `database/migrations/` y ejecuta los seeds idempotentes `catalogos,ubigeo` (`001_catalogos.sql` + `003_ubigeo_peru.sql`). **Nunca** incluir `demo` en producción.
 2. Inicia `/app/api` en `:8080` con `GET /api/v1/health`.
 3. El contenedor `web` (Next.js `standalone`) sirve la interfaz en `:3000` comunicándose internamente con `http://backend:8080/api/v1` mediante cookies `httpOnly` (`SameSite=Lax`).
+
+### Actualizar una instalación existente (migraciones 017 y 018)
+
+Esta versión agrega el descuento a cliente registrado como gasto (017) y combos, batidos, postres e insumos con producción por lote (018). Ambas migraciones son aditivas y se probaron sobre una base en la versión 016 con datos.
+
+1. Respalda la base **antes** de desplegar: `./scripts/backup_postgres.sh`.
+2. `docker compose build && docker compose up -d`: el backend aplica 017 y 018 en una transacción por archivo, con bloqueo para que dos despliegues no migren a la vez.
+3. Verifica `GET /api/v1/health` y entra al panel: el menú muestra *Gastos y salidas*, *Combos*, *Batidos*, *Postres* e *Insumos*.
+4. Publica un nuevo release del POS Flutter (sección 6). Las versiones anteriores siguen funcionando, pero solo la nueva trae el login y el menú nuevos, oculta los insumos del catálogo de venta, registra descuentos en Gastos y administra combos, batidos, postres (con producción) e insumos.
+
+Cambios de comportamiento a comunicar al equipo:
+- La venta se cobra a precio de lista y el ticket ya no muestra descuentos. Si se rebaja algo al cliente, se registra desde la venta con **Descuento en gastos**: queda enlazado al ticket y sale del método con el que se cobró, para que la caja cuadre.
+- Una venta, turno, ajuste, transferencia o compra solo se puede consultar desde su propia sucursal (desde la que envía o la que recibe, en las transferencias).
 
 ## 3. Reverse proxy y TLS (Dokploy / Caddy / Traefik)
 

@@ -1292,6 +1292,49 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Sku' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
+  /producciones:
+    get:
+      tags: [Inventario]
+      operationId: listarProducciones
+      summary: Producciones de postres de la sucursal (más recientes primero)
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Producciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaProducciones' }
+    post:
+      tags: [Inventario]
+      operationId: registrarProduccion
+      summary: Registra una producción de postres (consume la receta y suma unidades al stock); idempotente por id
+      x-permiso: inventario.ajustar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProduccionCrear' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ya estaba registrada (reintento)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Produccion' }
+        '201':
+          description: Producción registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Produccion' }
   /productos:
     get:
       tags: [Catalogo]
@@ -1310,6 +1353,13 @@ paths:
         - name: tipo
           in: query
           schema: { $ref: '#/components/schemas/TipoProducto' }
+        - name: linea
+          in: query
+          schema: { $ref: '#/components/schemas/LineaProducto' }
+        - name: vendibles
+          in: query
+          description: Solo lo que se ofrece en el POS (excluye la línea INSUMO)
+          schema: { type: boolean }
         - name: estado_stock
           in: query
           schema: { $ref: '#/components/schemas/EstadoStock' }
@@ -2471,6 +2521,10 @@ paths:
         - name: tipo
           in: query
           schema: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        - name: venta_id
+          in: query
+          description: Solo los movimientos enlazados a este ticket (descuentos a cliente)
+          schema: { $ref: '#/components/schemas/Uuid' }
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - $ref: '#/components/parameters/Limite'
@@ -3187,6 +3241,12 @@ components:
       enum: ['0', '1', '4', '6', '7', 'A']
       description: Tipo de documento (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
     TipoProducto: { type: string, enum: [BIEN, SERVICIO, COMBO] }
+    LineaProducto:
+      type: string
+      enum: [GENERAL, BATIDO, POSTRE, INSUMO]
+      description: >
+        GENERAL (tienda; los combos son tipo COMBO), BATIDO (tipo COMBO: su receta se descuenta al vender),
+        POSTRE (tipo BIEN: su receta se consume al registrar una producción) o INSUMO (tipo BIEN, fuera del POS).
     EstadoStock: { type: string, enum: [OK, BAJO, SIN_STOCK] }
     EstadoVenta: { type: string, enum: [COMPLETADA, ANULADA] }
     EstadoPago: { type: string, enum: [PAGADO, PARCIAL, PENDIENTE] }
@@ -3958,7 +4018,11 @@ components:
           items: { $ref: '#/components/schemas/VarianteAtributo' }
         componentes:
           type: array
-          description: Solo combos
+          description: Solo combos y batidos (se descuentan del stock al vender)
+          items: { $ref: '#/components/schemas/ComponenteCombo' }
+        receta:
+          type: array
+          description: Solo postres. Ingredientes por tanda (se consumen al registrar una producción)
           items: { $ref: '#/components/schemas/ComponenteCombo' }
         stock: { $ref: '#/components/schemas/StockResumen' }
         es_principal: { type: boolean }
@@ -3984,9 +4048,12 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         tipo: { $ref: '#/components/schemas/TipoProducto' }
+        linea: { $ref: '#/components/schemas/LineaProducto' }
         nombre: { type: string }
         nombre_corto: { type: string, nullable: true }
         descripcion: { type: string, nullable: true }
+        preparacion: { type: string, nullable: true, description: Pasos de la receta (batidos y postres) }
+        rendimiento: { $ref: '#/components/schemas/Cantidad' }
         categoria: { $ref: '#/components/schemas/Referencia' }
         marca: { $ref: '#/components/schemas/Referencia' }
         unidad_medida: { type: string }
@@ -4035,6 +4102,15 @@ components:
             properties:
               variante_id: { $ref: '#/components/schemas/Uuid' }
               cantidad: { $ref: '#/components/schemas/Cantidad' }
+        receta:
+          type: array
+          description: Solo postres. Ingredientes (productos con stock) por tanda de rendimiento unidades
+          items:
+            type: object
+            required: [variante_id, cantidad]
+            properties:
+              variante_id: { $ref: '#/components/schemas/Uuid' }
+              cantidad: { $ref: '#/components/schemas/Cantidad' }
         precios_sucursal:
           type: array
           items:
@@ -4071,9 +4147,12 @@ components:
       required: [nombre, variantes]
       properties:
         tipo: { $ref: '#/components/schemas/TipoProducto' }
+        linea: { $ref: '#/components/schemas/LineaProducto' }
         nombre: { type: string, minLength: 2, maxLength: 150 }
         nombre_corto: { type: string, maxLength: 40 }
         descripcion: { type: string, maxLength: 2000 }
+        preparacion: { type: string, maxLength: 4000 }
+        rendimiento: { $ref: '#/components/schemas/Cantidad' }
         categoria_id: { $ref: '#/components/schemas/Uuid' }
         marca_id: { $ref: '#/components/schemas/Uuid' }
         unidad_medida: { type: string, maxLength: 3, default: UND }
@@ -4089,9 +4168,12 @@ components:
     ProductoActualizar:
       type: object
       properties:
+        linea: { $ref: '#/components/schemas/LineaProducto' }
         nombre: { type: string, minLength: 2, maxLength: 150 }
         nombre_corto: { type: string, maxLength: 40 }
         descripcion: { type: string, maxLength: 2000 }
+        preparacion: { type: string, maxLength: 4000 }
+        rendimiento: { $ref: '#/components/schemas/Cantidad' }
         categoria_id: { $ref: '#/components/schemas/Uuid' }
         marca_id: { $ref: '#/components/schemas/Uuid' }
         activo: { type: boolean }
@@ -4102,6 +4184,36 @@ components:
         variantes_eliminar:
           type: array
           items: { $ref: '#/components/schemas/Uuid' }
+    ProduccionCrear:
+      type: object
+      required: [id, variante_id, cantidad]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        observacion: { type: string, maxLength: 300 }
+    Produccion:
+      type: object
+      description: Los costos solo se incluyen con el permiso productos.ver_costos
+      required: [id, variante_id, producto, cantidad, usuario, fecha]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        producto: { type: string }
+        cantidad: { $ref: '#/components/schemas/Cantidad' }
+        costo_total: { $ref: '#/components/schemas/Decimal' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        observacion: { type: string, nullable: true }
+        usuario: { type: string }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+    PaginaProducciones:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Produccion' }
+        next_cursor: { type: string, nullable: true }
     ProductosKpis:
       type: object
       required: [total, activos, inactivos, sin_stock, stock_bajo]
@@ -4196,7 +4308,7 @@ components:
           type: string
           enum: [STOCK_INICIAL, COMPRA, DEVOLUCION_VENTA, TRANSFERENCIA_ENTRADA, AJUSTE_ENTRADA, VENTA,
                  DEVOLUCION_COMPRA, TRANSFERENCIA_SALIDA, AJUSTE_SALIDA, MERMA, VENCIMIENTO, CONSUMO_INTERNO,
-                 ANULACION_COMPRA]
+                 ANULACION_COMPRA, PRODUCCION, CONSUMO_PRODUCCION]
         lote: { type: string, nullable: true }
         fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
         entrada: { $ref: '#/components/schemas/Cantidad' }
@@ -4904,6 +5016,11 @@ components:
         documento_ref: { type: string, nullable: true }
         estado: { type: string, enum: [REGISTRADO, ANULADO] }
         motivo_anulacion: { type: string, nullable: true }
+        venta_id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          nullable: true
+          description: Ticket al que corresponde (descuento a cliente)
+        venta_numero: { type: string, nullable: true, description: 'Serie-número del ticket enlazado' }
         usuario: { $ref: '#/components/schemas/Referencia' }
         fecha: { $ref: '#/components/schemas/FechaHora' }
     MovimientoCajaCrear:
@@ -4920,6 +5037,11 @@ components:
         descripcion: { type: string, maxLength: 300 }
         documento_ref: { type: string, maxLength: 40 }
         turno_caja_id: { $ref: '#/components/schemas/Uuid' }
+        venta_id:
+          allOf: [{ $ref: '#/components/schemas/Uuid' }]
+          description: >
+            Ticket al que corresponde. Obligatorio con el concepto DESCUENTO_CLIENTE: el descuento se registra
+            como egreso (la venta se cobra a precio de lista); misma sucursal, ticket vigente y sin superar su total.
         fecha:
           allOf: [{ $ref: '#/components/schemas/FechaHora' }]
           description: Solo operaciones offline

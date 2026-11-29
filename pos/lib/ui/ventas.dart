@@ -8,6 +8,7 @@ import '../estado/sesion.dart';
 import '../estado/ventas.dart';
 import '../nucleo/dinero.dart';
 import '../nucleo/ticket_pdf.dart';
+import 'caja.dart';
 import 'componentes.dart';
 import 'tema.dart';
 
@@ -437,6 +438,12 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
                           onPressed: () => _abonar(v),
                           icon: const Icon(Icons.payments_outlined, size: 17),
                           label: const Text('Abonar'),
+                        ),
+                      if (v['estado'] == 'COMPLETADA' && sesion.puede('caja.egreso'))
+                        OutlinedButton.icon(
+                          onPressed: () => abrirDialogoDescuentoGastos(context, Map<String, dynamic>.from(v)),
+                          icon: const Icon(Icons.percent, size: 17),
+                          label: const Text('Descuento en gastos'),
                         ),
                       if (v['estado'] == 'COMPLETADA' && sesion.puede('ventas.anular'))
                         OutlinedButton(onPressed: _anular, child: Text('Anular', style: TextStyle(color: p.rojoTexto))),

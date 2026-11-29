@@ -41,13 +41,13 @@ type Dependencias struct {
 
 	// Casos de uso por módulo. Un módulo nil no registra rutas: sus
 	// operaciones responden 501 según el contrato.
-	Auth       *authapp.Servicio
-	RBAC       *rbac.Servicio
-	Contexto   *contexto.Servicio
-	Catalogo   *catalogo.Servicio
-	Inventario *inventario.Servicio
-	Ventas     *ventasapp.Servicio
-	Caja       *cajaapp.Servicio
+	Auth         *authapp.Servicio
+	RBAC         *rbac.Servicio
+	Contexto     *contexto.Servicio
+	Catalogo     *catalogo.Servicio
+	Inventario   *inventario.Servicio
+	Ventas       *ventasapp.Servicio
+	Caja         *cajaapp.Servicio
 	Clientes     *clientesapp.Servicio
 	Dashboard    *dashboardapp.Servicio
 	Reportes     *reportesapp.Servicio
@@ -208,6 +208,8 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.GET("/inventario/transferencias/:id", h.Transferencia)
 		api.POST("/inventario/transferencias/:id/despachar", h.DespacharTransferencia)
 		api.POST("/inventario/transferencias/:id/recibir", h.RecibirTransferencia)
+		api.GET("/producciones", h.Producciones)
+		api.POST("/producciones", h.RegistrarProduccion)
 
 		k := handlers.Compras{Svc: d.Inventario}
 		api.GET("/compras", k.Listar)

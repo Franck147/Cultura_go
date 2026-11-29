@@ -370,6 +370,7 @@ type VarianteCmd struct {
 	FactorSku         *shared.Decimal
 	ControlaLotes     *bool
 	Componentes       *[]ComponenteCmd
+	Receta            *[]ComponenteCmd
 	PreciosSucursal   *[]domain.PrecioSucursal
 	InventarioInicial []InventarioInicial
 	EsPrincipal       *bool
@@ -384,7 +385,10 @@ type ImagenCmd struct {
 
 type ProductoCmd struct {
 	Tipo                             *domain.TipoProducto
+	Linea                            *domain.Linea
 	Nombre, NombreCorto, Descripcion *string
+	Preparacion                      *string
+	Rendimiento                      *shared.Decimal
 	CategoriaID, MarcaID             *shared.ID
 	UnidadMedida                     *string
 	Activo                           *bool
@@ -705,6 +709,9 @@ func aplicarCabecera(p *domain.Producto, c ProductoCmd) {
 	asignar(&p.Nombre, c.Nombre)
 	asignar(&p.NombreCorto, c.NombreCorto)
 	asignar(&p.Descripcion, c.Descripcion)
+	asignar(&p.Preparacion, c.Preparacion)
+	asignar(&p.Rendimiento, c.Rendimiento)
+	asignar(&p.Linea, c.Linea)
 	asignar(&p.UnidadMedida, c.UnidadMedida)
 	asignar(&p.Activo, c.Activo)
 	if c.CategoriaID != nil {
@@ -798,6 +805,27 @@ func (s *Servicio) construirVariante(ctx context.Context, p domain.Producto, v d
 				return v, shared.ReglaNegocio(shared.CodigoReglaNegocio, "Un combo no puede contener otro combo")
 			}
 			v.Componentes = append(v.Componentes, domain.ComponenteCombo{VarianteID: c.VarianteID, Descripcion: d.Descripcion, Cantidad: c.Cantidad})
+		}
+	}
+	if vc.Receta != nil {
+		ids := make([]shared.ID, len(*vc.Receta))
+		for i, c := range *vc.Receta {
+			ids[i] = c.VarianteID
+		}
+		descs, err := s.d.Productos.Descripciones(ctx, p.EmpresaID, ids)
+		if err != nil {
+			return v, err
+		}
+		v.Receta = nil
+		for _, c := range *vc.Receta {
+			d, ok := descs[c.VarianteID]
+			if !ok {
+				return v, shared.Validacion("Ingrediente inexistente", campo("receta", "variante "+c.VarianteID.String()))
+			}
+			if d.Tipo != domain.TipoBien {
+				return v, shared.ReglaNegocio(shared.CodigoReglaNegocio, "Un ingrediente debe ser un producto con stock: "+d.Descripcion)
+			}
+			v.Receta = append(v.Receta, domain.ComponenteCombo{VarianteID: c.VarianteID, Descripcion: d.Descripcion, Cantidad: c.Cantidad})
 		}
 	}
 	if vc.PreciosSucursal != nil {

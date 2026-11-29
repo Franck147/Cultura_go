@@ -422,7 +422,11 @@ func (s *Servicio) Obtener(ctx context.Context, id shared.ID) (domain.Venta, err
 	if err != nil {
 		return domain.Venta{}, err
 	}
-	return s.d.Ventas.PorID(ctx, a.EmpresaID, id)
+	v, err := s.d.Ventas.PorID(ctx, a.EmpresaID, id)
+	if err != nil {
+		return domain.Venta{}, err
+	}
+	return v, cajaapp.EnSucursal(a, v.SucursalID)
 }
 
 func (s *Servicio) Listar(ctx context.Context, f domain.FiltroVentas) (application.Pagina[domain.Venta], error) {

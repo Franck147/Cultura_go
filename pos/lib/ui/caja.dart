@@ -23,6 +23,136 @@ Future<bool> abrirDialogoMovimientoCaja(BuildContext context, {String tipoInicia
   return res == true;
 }
 
+/// Descuento a cliente: la venta queda a precio de lista y lo rebajado se
+/// registra en Gastos enlazado al ticket, en el método con el que se cobró.
+/// [detalle] es la venta (API o detalle local offline): id, numero_completo, total y pagos.
+Future<bool> abrirDialogoDescuentoGastos(BuildContext context, Map<String, dynamic> detalle) async {
+  final res = await showDialog<bool>(context: context, builder: (_) => _DialogoDescuento(detalle: detalle));
+  return res == true;
+}
+
+const _motivosDescuento = ['Cliente frecuente', 'Promoción', 'Producto dañado', 'Redondeo'];
+
+class _DialogoDescuento extends ConsumerStatefulWidget {
+  const _DialogoDescuento({required this.detalle});
+  final Map<String, dynamic> detalle;
+
+  @override
+  ConsumerState<_DialogoDescuento> createState() => _DialogoDescuentoState();
+}
+
+class _DialogoDescuentoState extends ConsumerState<_DialogoDescuento> {
+  final _monto = TextEditingController();
+  final _motivo = TextEditingController();
+  String? _conceptoId;
+  bool _cargado = false;
+  bool _enviando = false;
+
+  Map<String, dynamic>? get _pagoPrincipal {
+    final pagos = (widget.detalle['pagos'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+    if (pagos.isEmpty) return null;
+    return pagos.reduce((a, b) => (Dinero.leer('${b['monto']}') ?? 0) > (Dinero.leer('${a['monto']}') ?? 0) ? b : a);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      final id = await ref.read(baseLocalProvider).conceptoDescuentoId();
+      if (!mounted) return;
+      setState(() {
+        _conceptoId = id;
+        _cargado = true;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _monto.dispose();
+    _motivo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    final total = Dinero.leer('${widget.detalle['total']}') ?? 0;
+    final mon = Dinero.leer(_monto.text);
+    if (mon == null || mon <= 0 || mon > total) {
+      avisar(context, 'El descuento debe ser mayor que cero y no superar ${Dinero.mostrar(total)}', error: true);
+      return;
+    }
+    if (_motivo.text.trim().length < 3) {
+      avisar(context, 'Indica el motivo del descuento', error: true);
+      return;
+    }
+    setState(() => _enviando = true);
+    try {
+      final enCola = await ref.read(ventasProvider).registrarMovimientoCaja(
+            tipo: 'EGRESO',
+            conceptoId: _conceptoId!,
+            montoCentimos: mon,
+            metodoPagoId: _pagoPrincipal?['metodo_pago_id'] as String?,
+            descripcion: _motivo.text,
+            ventaId: widget.detalle['id'] as String,
+          );
+      if (!mounted) return;
+      avisar(context, enCola ? 'Descuento guardado offline; se enviará al reconectar' : 'Descuento registrado en Gastos');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.paleta;
+    final pago = _pagoPrincipal;
+    return AlertDialog(
+      title: Text('Descuento en ticket ${widget.detalle['numero_completo'] ?? ''}'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('El ticket queda con su precio de lista; el descuento se registra en Gastos enlazado a esta venta.',
+                  style: TextStyle(fontSize: 13, color: p.tenue)),
+              const SizedBox(height: 12),
+              if (_cargado && _conceptoId == null)
+                const BannerAviso(texto: 'Sincroniza para cargar el concepto «Descuento a cliente».')
+              else ...[
+                Text('Total ${Dinero.mostrar(Dinero.leer('${widget.detalle['total']}') ?? 0)} · sale de ${pago?['metodo'] ?? 'Efectivo'}',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: p.tinta)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _monto,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Monto del descuento', prefixText: 'S/ '),
+                ),
+                const SizedBox(height: 12),
+                TextField(controller: _motivo, decoration: const InputDecoration(labelText: 'Motivo')),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final m in _motivosDescuento)
+                    ActionChip(label: Text(m), onPressed: () => setState(() => _motivo.text = m)),
+                ]),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: _enviando || _conceptoId == null ? null : _guardar, child: const Text('Registrar descuento')),
+      ],
+    );
+  }
+}
+
 class PantallaCaja extends ConsumerWidget {
   const PantallaCaja({super.key});
 

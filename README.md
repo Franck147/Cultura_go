@@ -4,9 +4,9 @@ ERP + POS omnicanal multi-sucursal para la cadena de suplementos deportivos Cult
 
 | Carpeta | Contenido | Estado |
 |---|---|---|
-| [`database/`](database/README.md) | Esquema PostgreSQL 16/17: 16 migraciones, catálogos base, ubigeo nacional, Kardex ACID, RLS opcional y pruebas | Completa ✔ |
-| [`api/openapi.yaml`](api/openapi.yaml) | Contrato REST v1 (**154 operaciones**): auth/RBAC, recuperación/invitaciones, catálogo, inventario/Kardex, compras, cotizaciones, CxP, POS (tickets), caja, clientes, DNI Decolecta, configuración, suscripción, 11 reportes y sync | Completa ✔ |
-| [`backend/`](backend/README.md) | API en Go con Clean Architecture, rate limit en Postgres, SMTP, subida WebP (R2/local), consulta DNI y `Dockerfile` multietapa | Completa (154/154 operaciones) ✔ |
+| [`database/`](database/README.md) | Esquema PostgreSQL 16/17: 18 migraciones (incl. descuento como gasto y combos/batidos/postres), catálogos base, ubigeo nacional, Kardex ACID, RLS opcional y pruebas | Completa ✔ |
+| [`api/openapi.yaml`](api/openapi.yaml) | Contrato REST v1 (**156 operaciones**): auth/RBAC, recuperación/invitaciones, catálogo, inventario/Kardex, compras, cotizaciones, CxP, POS (tickets), caja, clientes, DNI Decolecta, configuración, suscripción, 11 reportes y sync | Completa ✔ |
+| [`backend/`](backend/README.md) | API en Go con Clean Architecture, rate limit en Postgres, SMTP, subida WebP (R2/local), consulta DNI y `Dockerfile` multietapa | Completa (156/156 operaciones) ✔ |
 | [`web/`](web/README.md) | Panel administrativo en Next.js 16 `standalone` con BFF cookies `httpOnly`, diseño unificado, modo claro/oscuro, animaciones, cotizaciones, CxP, invitaciones, reportes y configuración | Completa ✔ |
 | [`pos/`](pos/README.md) | App Flutter (Android / Windows / Web) con Riverpod + Drift offline-first, cámara escáner, ESC/POS TCP/Bluetooth + PDF 58/80 mm + WhatsApp, cotizaciones, CxP y script/firma release | Completa ✔ |
 | [`docs/despliegue.md`](docs/despliegue.md) | Guía de despliegue VPS/Docker/Dokploy, backups PostgreSQL (`scripts/`), RLS opcional y CI (`.github/workflows/ci.yml`) | Completa ✔ |

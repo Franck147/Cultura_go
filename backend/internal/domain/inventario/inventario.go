@@ -301,6 +301,22 @@ type FiltroDocumentos struct {
 	Cursor      string
 }
 
+// Produccion de postres por lote: consume la receta y suma unidades al stock.
+type Produccion struct {
+	ID            shared.ID
+	EmpresaID     shared.ID
+	SucursalID    shared.ID
+	VarianteID    shared.ID
+	Producto      string
+	Cantidad      shared.Decimal
+	CostoTotal    shared.Decimal
+	CostoUnitario shared.Decimal
+	ConCostos     bool // el actor puede ver costos
+	Observacion   string
+	Usuario       string
+	Fecha         time.Time
+}
+
 type Repositorio interface {
 	Stock(ctx context.Context, f FiltroStock) ([]StockVariante, string, error)
 	// ConfigurarStock: un campo nil conserva su valor actual.
@@ -327,4 +343,8 @@ type Repositorio interface {
 	AnularCompra(ctx context.Context, id, usuarioID shared.ID, motivo string) error
 	Compra(ctx context.Context, empresaID, id shared.ID) (Compra, error)
 	Compras(ctx context.Context, f FiltroDocumentos) ([]Compra, string, error)
+
+	RegistrarProduccion(ctx context.Context, p Produccion, usuarioID shared.ID) error
+	Produccion(ctx context.Context, empresaID, id shared.ID) (Produccion, error)
+	Producciones(ctx context.Context, f FiltroDocumentos) ([]Produccion, string, error)
 }

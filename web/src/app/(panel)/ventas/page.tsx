@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Banknote, MessageCircle, Printer, Search, ShoppingBag, Undo2, X } from "lucide-react";
+import { BadgePercent, Ban, Banknote, MessageCircle, Printer, Search, ShoppingBag, Undo2, X } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
@@ -14,6 +14,7 @@ import { TicketImpresion, enlaceWhatsAppTicket } from "@/components/ticket-impre
 import { Boton, Cargando, EsqueletoTabla, Encabezado, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { InsigniaVenta } from "./insignias";
 import { AnularVenta, DevolverVenta, RegistrarAbono } from "./acciones";
+import { DescuentoEnGastos } from "../caja/acciones";
 
 type Estado = components["schemas"]["EstadoVenta"];
 
@@ -119,7 +120,7 @@ export default function PaginaVentas() {
 
 function DetalleVenta({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
   const { sesion } = useSucursal();
-  const [accion, setAccion] = useState<"anular" | "devolver" | "abono" | null>(null);
+  const [accion, setAccion] = useState<"anular" | "devolver" | "abono" | "descuento" | null>(null);
   const empresa = useQuery({ queryKey: ["empresa"], enabled: !!id, queryFn: () => ok(api.GET("/empresa")) });
   const venta = useQuery({
     queryKey: ["venta", id],
@@ -174,6 +175,9 @@ function DetalleVenta({ id, onCerrar }: { id: string | null; onCerrar: () => voi
                 {v.estado === "COMPLETADA" && tienePermiso(sesion, "ventas.devolucion") && v.lineas.some((l) => Number(l.cantidad) > Number(l.cantidad_devuelta ?? 0)) && (
                   <Boton variante="secundario" onClick={() => setAccion("devolver")}><Undo2 className="size-4" /> Registrar devolución</Boton>
                 )}
+                {v.estado === "COMPLETADA" && tienePermiso(sesion, "caja.egreso") && (
+                  <Boton variante="secundario" onClick={() => setAccion("descuento")}><BadgePercent className="size-4" /> Descuento en gastos</Boton>
+                )}
                 {v.estado === "COMPLETADA" && tienePermiso(sesion, "ventas.anular") && (
                   <Boton variante="secundario" className="text-red-600 dark:text-red-400" disabled={v.devoluciones.length > 0}
                     title={v.devoluciones.length > 0 ? "Tiene devoluciones: registre una devolución por el saldo" : undefined}
@@ -184,6 +188,7 @@ function DetalleVenta({ id, onCerrar }: { id: string | null; onCerrar: () => voi
               {accion === "abono" && <RegistrarAbono venta={v} onCerrar={() => setAccion(null)} />}
               {accion === "anular" && <AnularVenta venta={v} onCerrar={() => setAccion(null)} />}
               {accion === "devolver" && <DevolverVenta venta={v} onCerrar={() => setAccion(null)} />}
+              {accion === "descuento" && <DescuentoEnGastos venta={v} onCerrar={() => setAccion(null)} />}
 
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
                 <Dato e="Emisión" v={fechaHora(v.fecha_emision)} />

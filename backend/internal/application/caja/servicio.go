@@ -273,7 +273,13 @@ func (s *Servicio) Turno(ctx context.Context, id shared.ID) (domain.Turno, error
 		return domain.Turno{}, err
 	}
 	t, err := s.d.Caja.Turno(ctx, a.EmpresaID, id)
-	return t.ParaVer(a.Tiene(PermisoSupervisar)), err
+	if err != nil {
+		return domain.Turno{}, err
+	}
+	if err := EnSucursal(a, t.SucursalID); err != nil {
+		return domain.Turno{}, err
+	}
+	return t.ParaVer(a.Tiene(PermisoSupervisar)), nil
 }
 
 type AbrirTurno struct {
@@ -362,6 +368,9 @@ func (s *Servicio) ResumenTurno(ctx context.Context, id shared.ID) ([]domain.Res
 	}
 	t, err := s.d.Caja.Turno(ctx, a.EmpresaID, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := EnSucursal(a, t.SucursalID); err != nil {
 		return nil, err
 	}
 	if t.Abierto() && !a.Tiene(PermisoSupervisar) {
@@ -506,6 +515,7 @@ type RegistrarMovimiento struct {
 	Descripcion  string
 	DocumentoRef string
 	TurnoID      *shared.ID
+	VentaID      *shared.ID // ticket del descuento a cliente
 	Fecha        *time.Time // solo offline
 }
 
@@ -525,7 +535,7 @@ func (s *Servicio) RegistrarMovimiento(ctx context.Context, cmd RegistrarMovimie
 	offline := cmd.Fecha != nil
 	ahora := s.d.Reloj.Ahora()
 	m := domain.Movimiento{ID: cmd.ID, EmpresaID: a.EmpresaID, SucursalID: a.SucursalID, Tipo: cmd.Tipo, ConceptoID: cmd.ConceptoID,
-		Monto: cmd.Monto, Descripcion: cmd.Descripcion, DocumentoRef: cmd.DocumentoRef, UsuarioID: a.UsuarioID, Fecha: ahora}
+		Monto: cmd.Monto, Descripcion: cmd.Descripcion, DocumentoRef: cmd.DocumentoRef, VentaID: cmd.VentaID, UsuarioID: a.UsuarioID, Fecha: ahora}
 	if offline {
 		m.Fecha = *cmd.Fecha
 	}
@@ -544,6 +554,20 @@ func (s *Servicio) RegistrarMovimiento(ctx context.Context, cmd RegistrarMovimie
 			return err
 		}
 		if err := m.Validar(c); err != nil {
+			return err
+		}
+		var venta *domain.VentaDescontable
+		if m.VentaID != nil {
+			v, err := s.d.Caja.VentaDescontable(ctx, a.EmpresaID, *m.VentaID)
+			if esNoEncontrado(err) {
+				return shared.Validacion("Ticket inexistente", campo("venta_id", "no pertenece a la empresa"))
+			}
+			if err != nil {
+				return err
+			}
+			venta = &v
+		}
+		if err := m.ValidarDescuento(c, venta); err != nil {
 			return err
 		}
 		if m.MetodoPagoID, err = s.metodo(ctx, a, cmd.MetodoPagoID); err != nil {

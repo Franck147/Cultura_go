@@ -236,7 +236,7 @@ class ServicioVentas {
           {'cantidad': l.cantidad, 'descripcion': l.descripcionLibre ?? l.item.nombre, 'total': Dinero.api(l.total)},
       ],
       'pagos': [
-        for (final p in pagosLocales) {'metodo': p['nombre'], 'monto': Dinero.api(p['monto'] as int)},
+        for (final p in pagosLocales) {'metodo_pago_id': p['metodo_pago_id'], 'metodo': p['nombre'], 'monto': Dinero.api(p['monto'] as int)},
       ],
       'total': Dinero.api(total),
       'vuelto': Dinero.api(vuelto),
@@ -253,6 +253,7 @@ class ServicioVentas {
     String? metodoPagoId,
     String? descripcion,
     String? documentoRef,
+    String? ventaId, // ticket del descuento a cliente (concepto DESCUENTO_CLIENTE)
   }) async {
     final turno = await ref.read(cajaProvider.future);
     final datos = <String, dynamic>{
@@ -264,6 +265,7 @@ class ServicioVentas {
       if (metodoPagoId != null && metodoPagoId.isNotEmpty) 'metodo_pago_id': metodoPagoId,
       if (descripcion != null && descripcion.trim().isNotEmpty) 'descripcion': descripcion.trim(),
       if (documentoRef != null && documentoRef.trim().isNotEmpty) 'documento_ref': documentoRef.trim(),
+      'venta_id': ?ventaId,
     };
     if ((await _db.porEnviar(limite: 1)).isEmpty && !(turno?.pendiente ?? false)) {
       try {

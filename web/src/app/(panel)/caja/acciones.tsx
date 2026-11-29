@@ -16,6 +16,7 @@ type Caja = components["schemas"]["Caja"];
 type Turno = components["schemas"]["Turno"];
 type Jornada = components["schemas"]["Jornada"];
 type Movimiento = components["schemas"]["MovimientoCaja"];
+type Venta = components["schemas"]["Venta"];
 
 const INVALIDAR = ["dashboard", "cajas", "turnos", "jornadas", "jornada-actual", "movimientos", "cajas-kpis"];
 
@@ -176,7 +177,10 @@ export function NuevoMovimiento({ turno, onCerrar, tipoInicial = "INGRESO" }: { 
 
   const conceptos = useQuery({ queryKey: ["conceptos-caja"], queryFn: () => ok(api.GET("/conceptos-caja")) });
   const metodos = useQuery({ queryKey: ["metodos-pago", sucursalId], queryFn: () => ok(api.GET("/metodos-pago", { params: { header: cabecera } })) });
-  const delTipo = (conceptos.data?.data ?? []).filter((c) => c.tipo === tipo && c.codigo !== "DEVOLUCION_CLIENTE");
+  // Los reembolsos van con su devolución y los descuentos con su ticket (DescuentoEnGastos)
+  const delTipo = (conceptos.data?.data ?? []).filter(
+    (c) => c.tipo === tipo && c.codigo !== "DEVOLUCION_CLIENTE" && c.codigo !== "DESCUENTO_CLIENTE",
+  );
 
   const accion = useAccion(
     () => ok(api.POST("/movimientos-caja", {
@@ -220,6 +224,84 @@ export function NuevoMovimiento({ turno, onCerrar, tipoInicial = "INGRESO" }: { 
         <Campo etiqueta="Descripción (opcional)"><input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={300} className={campo} /></Campo>
         <Campo etiqueta="N.º de comprobante (opcional)"><input value={documento} onChange={(e) => setDocumento(e.target.value)} maxLength={40} className={campo} /></Campo>
       </FormularioAccion>
+    </Modal>
+  );
+}
+
+const MOTIVOS_DESCUENTO = ["Cliente frecuente", "Promoción", "Producto dañado", "Redondeo"];
+
+/**
+ * Descuento a cliente: la venta queda a precio de lista (el ticket no muestra
+ * descuentos) y lo rebajado sale como egreso enlazado al ticket, en el mismo
+ * método con el que se cobró, para que la caja cuadre con lo recibido.
+ */
+export function DescuentoEnGastos({
+  venta,
+  onCerrar,
+}: {
+  venta: Pick<Venta, "id" | "numero_completo" | "total" | "pagos">;
+  onCerrar: () => void;
+}) {
+  const { cabecera } = useSucursal();
+  const [monto, setMonto] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const conceptos = useQuery({ queryKey: ["conceptos-caja"], queryFn: () => ok(api.GET("/conceptos-caja")) });
+  const previos = useQuery({
+    queryKey: ["movimientos", "venta", venta.id],
+    queryFn: () => ok(api.GET("/movimientos-caja", { params: { header: cabecera, query: { venta_id: venta.id } } })),
+  });
+  const concepto = conceptos.data?.data.find((c) => c.codigo === "DESCUENTO_CLIENTE");
+  // El método con el que más se cobró: ahí "falta" la plata del descuento
+  const metodo = [...venta.pagos].sort((a, b) => Number(b.monto) - Number(a.monto))[0];
+  const yaDescontado = (previos.data?.data ?? []).filter((m) => m.estado === "REGISTRADO").reduce((s, m) => s + Number(m.monto), 0);
+  const disponible = Math.max(0, Number(venta.total) - yaDescontado);
+
+  const accion = useAccion(
+    () => ok(api.POST("/movimientos-caja", {
+      params: { header: cabecera },
+      body: {
+        id: uuidv7(), tipo: "EGRESO", concepto_id: concepto!.id, monto: aDinero(monto), venta_id: venta.id,
+        metodo_pago_id: metodo?.metodo_pago_id, descripcion: motivo.trim() || undefined,
+      },
+    })),
+    { invalidar: [...INVALIDAR, "ventas"], exito: (m) => `Descuento de ${soles(m.monto)} registrado en Gastos`, alTerminar: onCerrar },
+  );
+
+  return (
+    <Modal
+      titulo={`Descuento en ticket ${venta.numero_completo}`}
+      descripcion="El ticket queda con su precio de lista; el descuento se registra en Gastos enlazado a esta venta."
+      onCerrar={onCerrar}
+    >
+      {conceptos.isPending || previos.isPending ? (
+        <Cargando />
+      ) : !concepto ? (
+        <p className="text-sm text-red-600">Falta el concepto de caja «Descuento a cliente». Aplica la migración 017.</p>
+      ) : (
+        <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Registrar descuento">
+          <div className="grid grid-cols-2 gap-3 rounded-lg bg-superficie-alt px-3 py-2.5 text-sm">
+            <div><p className="text-xs text-tenue">Total del ticket</p><p className="font-semibold tabular-nums">{soles(venta.total)}</p></div>
+            <div><p className="text-xs text-tenue">Sale de</p><p className="font-semibold">{metodo?.metodo ?? "Efectivo"}</p></div>
+            {yaDescontado > 0 && (
+              <div className="col-span-2 text-xs text-amber-700 dark:text-amber-300">Ya se descontó {soles(yaDescontado)}; quedan {soles(disponible)}.</div>
+            )}
+          </div>
+          <Campo etiqueta="Monto del descuento (S/)">
+            <input inputMode="decimal" required autoFocus value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} placeholder="0.00" />
+          </Campo>
+          <Campo etiqueta="Motivo">
+            <input required minLength={3} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} placeholder="Ej.: Cliente frecuente" />
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {MOTIVOS_DESCUENTO.map((m) => (
+                <button key={m} type="button" onClick={() => setMotivo(m)}
+                  className={`rounded-full px-2.5 py-1 text-xs transition-colors ${motivo === m ? "bg-marca text-white" : "bg-superficie-alt text-tenue hover:text-tinta"}`}>
+                  {m}
+                </button>
+              ))}
+            </div>
+          </Campo>
+        </FormularioAccion>
+      )}
     </Modal>
   );
 }

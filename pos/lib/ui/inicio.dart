@@ -21,6 +21,8 @@ import 'reportes.dart';
 import 'sincronizar.dart';
 import 'tema.dart';
 import 'vender.dart';
+import 'gastos.dart';
+import 'preparados.dart';
 import 'ventas.dart';
 
 class _NavItem {
@@ -30,37 +32,40 @@ class _NavItem {
   final bool Function(Sesion s)? permiso;
 }
 
-class _GrupoNav {
-  const _GrupoNav(this.id, this.etiqueta, this.items, {this.abiertoPorDefecto = false});
+class _SeccionNav {
+  const _SeccionNav(this.id, this.etiqueta, this.items);
   final String id, etiqueta;
   final List<_NavItem> items;
-  final bool abiertoPorDefecto;
 }
 
-// Misma estructura que el panel web (`web/src/lib/navegacion.ts`): accesos fijos + grupos en acordeón.
-final _fijosNav = <_NavItem>[
-  _NavItem('inicio', 'Inicio', 'Resumen operativo del día', Icons.dashboard_outlined, permiso: (s) => s.puede('dashboard.ver')),
-  _NavItem('vender', 'Vender', 'Punto de venta offline-first', Icons.shopping_cart_outlined, permiso: (s) => s.puede('ventas.crear')),
-  _NavItem('caja', 'Caja', 'Turnos, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
-];
-
-final _gruposNav = <_GrupoNav>[
-  _GrupoNav('comercial', 'Comercial', abiertoPorDefecto: true, [
-    _NavItem('ventas', 'Ventas', 'Historial, abonos y anulaciones', Icons.receipt_long_outlined, permiso: (s) => s.puede('ventas.ver')),
-    _NavItem('cotizaciones', 'Cotizaciones', 'Presupuestos y conversión a venta', Icons.request_quote_outlined, permiso: (s) => s.puede('cotizaciones.ver')),
-    _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
+// Misma estructura que el panel web (web/src/lib/navegacion.ts): secciones siempre visibles.
+final _seccionesNav = <_SeccionNav>[
+  _SeccionNav('general', 'General', [
+    _NavItem('inicio', 'Dashboard', 'Resumen operativo del día', Icons.dashboard_outlined, permiso: (s) => s.puede('dashboard.ver')),
   ]),
-  _GrupoNav('catalogo', 'Catálogo e inventario', abiertoPorDefecto: true, [
+  _SeccionNav('comercial', 'Comercial & clientes', [
+    _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
+    _NavItem('cotizaciones', 'Cotizaciones', 'Presupuestos y conversión a venta', Icons.request_quote_outlined, permiso: (s) => s.puede('cotizaciones.ver')),
+  ]),
+  _SeccionNav('caja', 'Caja & facturación', [
+    _NavItem('caja', 'Control de caja', 'Turnos, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
+    _NavItem('vender', 'Punto de venta', 'Punto de venta offline-first', Icons.shopping_cart_outlined, permiso: (s) => s.puede('ventas.crear')),
+    _NavItem('ventas', 'Historial de ventas', 'Historial, abonos y anulaciones', Icons.receipt_long_outlined, permiso: (s) => s.puede('ventas.ver')),
+    _NavItem('gastos', 'Gastos y salidas', 'Egresos y descuentos a clientes', Icons.outbox_outlined, permiso: (s) => s.puede('turnos.ver')),
+  ]),
+  _SeccionNav('productos', 'Productos & preparados', [
     _NavItem('productos', 'Productos', 'Catálogo maestro y variantes', Icons.category_outlined, permiso: (s) => s.puede('productos.ver')),
+    _NavItem('combos', 'Combos', 'Packs a precio especial', Icons.inventory_2_outlined, permiso: (s) => s.puede('productos.ver')),
+    _NavItem('batidos', 'Batidos', 'Recetas que se descuentan al vender', Icons.local_drink_outlined, permiso: (s) => s.puede('productos.ver')),
+    _NavItem('postres', 'Postres', 'Recetas por tanda y producción', Icons.cake_outlined, permiso: (s) => s.puede('productos.ver')),
+    _NavItem('insumos', 'Insumos', 'Ingredientes en g, ml o scoops', Icons.grass_outlined, permiso: (s) => s.puede('productos.ver') && s.puede('inventario.ver')),
     _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.inventory_2_outlined, permiso: (s) => s.puede('inventario.ver')),
   ]),
-  _GrupoNav('finanzas', 'Compras y finanzas', [
+  _SeccionNav('administracion', 'Administración', [
     _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar')),
     _NavItem('cuentas_por_pagar', 'Cuentas por pagar', 'Deudas con proveedores y pagos', Icons.account_balance_wallet_outlined, permiso: (s) => s.puede('cxp.ver')),
-    _NavItem('reportes', 'Reportes', '11 reportes JSON y CSV', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
-  ]),
-  _GrupoNav('ajustes', 'Ajustes', [
-    _NavItem('equipo', 'Equipo y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar')),
+    _NavItem('reportes', 'Reportes financieros', '11 reportes JSON y CSV', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
+    _NavItem('equipo', 'Usuarios y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar')),
     _NavItem(
       'configuracion',
       'Configuración',
@@ -80,65 +85,7 @@ final _gruposNav = <_GrupoNav>[
   ]),
 ];
 
-final _itemsNav = <_NavItem>[..._fijosNav, for (final g in _gruposNav) ...g.items];
-
-String? _grupoDe(String moduloId) => _gruposNav.where((g) => g.items.any((m) => m.id == moduloId)).firstOrNull?.id;
-
-/// Grupos del acordeón abiertos/cerrados por el usuario, persistidos en el ajuste local `menu_grupos`.
-class _MenuGruposNotifier extends Notifier<Map<String, bool>> {
-  static const _clave = 'menu_grupos';
-
-  @override
-  Map<String, bool> build() {
-    Future.microtask(_cargar);
-    return const {};
-  }
-
-  Future<void> _cargar() async {
-    try {
-      final j = await ref.read(baseLocalProvider).ajusteJson(_clave);
-      if (j == null) return;
-      final guardado = {for (final e in j.entries) if (e.value is bool) e.key: e.value as bool};
-      state = {...guardado, ...state};
-    } catch (_) {
-      // ajuste corrupto o ausente: se usan los valores por defecto
-    }
-  }
-
-  bool abierto(_GrupoNav g) => state[g.id] ?? g.abiertoPorDefecto;
-
-  /// Con [unico], abrir un grupo cierra los demás (drawer en móvil/tablet).
-  void fijar(String id, bool abierto, {bool unico = false}) {
-    final nuevo = {...state, id: abierto};
-    if (unico && abierto) {
-      for (final g in _gruposNav) {
-        if (g.id != id) nuevo[g.id] = false;
-      }
-    }
-    _guardar(nuevo);
-  }
-
-  /// Asegura que el grupo del módulo actual quede desplegado.
-  void abrir(String id) {
-    if (state[id] == true) return;
-    final g = _gruposNav.where((x) => x.id == id).firstOrNull;
-    if (state[id] == null && (g?.abiertoPorDefecto ?? false)) return;
-    _guardar({...state, id: true});
-  }
-
-  void _guardar(Map<String, bool> nuevo) {
-    state = nuevo;
-    unawaited(_persistir(nuevo));
-  }
-
-  Future<void> _persistir(Map<String, bool> v) async {
-    try {
-      await ref.read(baseLocalProvider).guardarAjusteJson(_clave, v);
-    } catch (_) {}
-  }
-}
-
-final _menuGruposProvider = NotifierProvider<_MenuGruposNotifier, Map<String, bool>>(_MenuGruposNotifier.new);
+final _itemsNav = <_NavItem>[for (final sec in _seccionesNav) ...sec.items];
 
 class PantallaInicio extends ConsumerStatefulWidget {
   const PantallaInicio({super.key});
@@ -162,8 +109,6 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
   }
 
   void _irA(String id) {
-    final grupo = _grupoDe(id);
-    if (grupo != null) ref.read(_menuGruposProvider.notifier).abrir(grupo);
     setState(() => _modulo = id);
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
@@ -221,6 +166,11 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
         'reportes' => const PantallaReportes(),
         'cuentas_por_pagar' => const PantallaCuentasPorPagar(),
         'proveedores' => const PantallaProveedores(),
+        'gastos' => const PantallaGastos(),
+        'combos' => const PantallaPreparados(linea: LineaPreparado.combo),
+        'batidos' => const PantallaPreparados(linea: LineaPreparado.batido),
+        'postres' => const PantallaPreparados(linea: LineaPreparado.postre),
+        'insumos' => const PantallaPreparados(linea: LineaPreparado.insumo),
         'equipo' => const PantallaEquipo(),
         'configuracion' => const PantallaConfiguracion(),
         'sincronizar' => const PantallaSincronizar(),
@@ -244,82 +194,108 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
     }
 
     final idsVisibles = {for (final m in visibles) m.id};
-    ref.watch(_menuGruposProvider);
-    final menuGrupos = ref.read(_menuGruposProvider.notifier);
-    final gruposVisibles = [
-      for (final g in _gruposNav)
-        if (g.items.any((m) => idsVisibles.contains(m.id)))
-          _GrupoNav(g.id, g.etiqueta, [for (final m in g.items) if (idsVisibles.contains(m.id)) m], abiertoPorDefecto: g.abiertoPorDefecto),
+    final secciones = [
+      for (final sec in _seccionesNav)
+        if (sec.items.any((m) => idsVisibles.contains(m.id)))
+          _SeccionNav(sec.id, sec.etiqueta, [for (final m in sec.items) if (idsVisibles.contains(m.id)) m]),
     ];
-    // Un grupo con un solo módulo visible no necesita acordeón: se muestra como acceso directo.
-    final fijos = [
-      for (final m in _fijosNav) if (idsVisibles.contains(m.id)) m,
-      for (final g in gruposVisibles) if (g.items.length == 1) g.items.first,
-    ];
-    final acordeon = gruposVisibles.where((g) => g.items.length > 1).toList();
+    final inicial = s.usuario.trim().isEmpty ? 'U' : s.usuario.trim()[0].toUpperCase();
 
     Widget sidebar = Container(
-      width: 240,
-      color: p.barra,
+      width: 256,
+      decoration: BoxDecoration(color: p.superficie, border: Border(right: BorderSide(color: p.borde))),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 16, 14),
-              child: Row(
-                children: [
-                  ImagenRed(api: api, url: s.logoUrl, tamano: 32),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(s.empresa, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        const Text('PEN · S/', style: TextStyle(fontSize: 11, color: Colors.white54)),
-                      ],
+              padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+              child: s.logoUrl != null && s.logoUrl!.isNotEmpty
+                  ? Center(child: ImagenRed(api: api, url: s.logoUrl, tamano: 48))
+                  : Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFF1C1C1E), Color(0xFF2C2C2E)]),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text('CULTURA FIT',
+                          style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 4)),
                     ),
+            ),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.borde))),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: p.marca,
+                        child: Text(inicial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.usuario, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.tinta)),
+                            const SizedBox(height: 2),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(color: p.marcaSuave, borderRadius: BorderRadius.circular(6)),
+                              child: Text(s.rol.toUpperCase(),
+                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: p.marca)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 10),
+                  Text('SUCURSAL ACTIVA', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: p.tenue)),
+                  const SizedBox(height: 2),
+                  Row(children: [
+                    Icon(Icons.storefront_outlined, size: 15, color: p.tenue),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(s.sucursal, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.tinta))),
+                  ]),
                 ],
               ),
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+                padding: const EdgeInsets.fromLTRB(10, 12, 10, 16),
                 children: [
-                  for (final m in fijos) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
-                  for (final (i, g) in acordeon.indexed)
-                    _GrupoSidebar(
-                      grupo: g,
-                      abierto: menuGrupos.abierto(g),
-                      moduloActivo: _modulo,
-                      separado: i == 0 && fijos.isNotEmpty,
-                      alAlternar: () => menuGrupos.fijar(g.id, !menuGrupos.abierto(g), unico: !escritorio),
-                      alElegir: _irA,
+                  for (final sec in secciones) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                      child: Text(sec.etiqueta.toUpperCase(),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: p.tenue)),
                     ),
+                    for (final m in sec.items) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
+                  ],
                 ],
               ),
             ),
             Container(
-              padding: const EdgeInsets.all(14),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: Colors.white12))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.usuario, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(s.rol, style: const TextStyle(color: Colors.white54, fontSize: 11)),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: _cerrarSesion,
-                    child: const Row(
-                      children: [
-                        Icon(Icons.logout, size: 15, color: Colors.white70),
-                        SizedBox(width: 6),
-                        Text('Cerrar sesión', style: TextStyle(fontSize: 12, color: Colors.white70)),
-                      ],
-                    ),
-                  ),
-                ],
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: p.borde))),
+              child: OutlinedButton.icon(
+                onPressed: _cerrarSesion,
+                icon: const Icon(Icons.logout, size: 16),
+                label: const Text('Cerrar sesión'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.rojoTexto,
+                  side: BorderSide(color: p.rojoTexto.withValues(alpha: 0.45)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
               ),
             ),
           ],
@@ -499,19 +475,20 @@ class _BotonSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.paleta;
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
-        color: activo ? Colors.white12 : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        color: activo ? p.marca : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                Icon(item.icono, size: 18, color: activo ? Colors.white : Colors.white70),
+                Icon(item.icono, size: 18, color: activo ? Colors.white : p.tenue),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -519,7 +496,7 @@ class _BotonSidebar extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: activo ? FontWeight.w600 : FontWeight.w400,
-                      color: activo ? Colors.white : Colors.white70,
+                      color: activo ? Colors.white : p.tinta.withValues(alpha: 0.8),
                     ),
                   ),
                 ),
@@ -527,97 +504,6 @@ class _BotonSidebar extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _GrupoSidebar extends StatelessWidget {
-  const _GrupoSidebar({
-    required this.grupo,
-    required this.abierto,
-    required this.moduloActivo,
-    required this.alAlternar,
-    required this.alElegir,
-    this.separado = false,
-  });
-  final _GrupoNav grupo;
-  final bool abierto, separado;
-  final String moduloActivo;
-  final VoidCallback alAlternar;
-  final ValueChanged<String> alElegir;
-
-  @override
-  Widget build(BuildContext context) {
-    final duracion = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200);
-    final contieneActivo = grupo.items.any((m) => m.id == moduloActivo);
-    return Container(
-      margin: EdgeInsets.only(top: separado ? 12 : 4),
-      padding: EdgeInsets.only(top: separado ? 10 : 0),
-      decoration: separado ? const BoxDecoration(border: Border(top: BorderSide(color: Colors.white12))) : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            button: true,
-            expanded: abierto,
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                hoverColor: Colors.white10,
-                onTap: alAlternar,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          grupo.etiqueta.toUpperCase(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white60, letterSpacing: 0.8),
-                        ),
-                      ),
-                      if (!abierto && contieneActivo)
-                        Container(
-                          width: 6,
-                          height: 6,
-                          margin: const EdgeInsets.only(right: 6),
-                          decoration: const BoxDecoration(color: Color(0xFF34D399), shape: BoxShape.circle),
-                        ),
-                      AnimatedRotation(
-                        turns: abierto ? 0 : -0.25,
-                        duration: duracion,
-                        curve: curvaCultura,
-                        child: const Icon(Icons.expand_more, size: 16, color: Colors.white60),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          ClipRect(
-            child: AnimatedSize(
-              duration: duracion,
-              curve: curvaCultura,
-              alignment: Alignment.topCenter,
-              child: abierto
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final m in grupo.items) _BotonSidebar(item: m, activo: moduloActivo == m.id, onTap: () => alElegir(m.id)),
-                        ],
-                      ),
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -196,7 +196,7 @@ func cerrarTurnoCmd(k *conv, id shared.ID, req openapi.TurnoCerrar) app.CerrarTu
 // ---------------------------------------------------------------- Movimientos
 
 func (h Caja) Movimientos(c *gin.Context) {
-	p, err := h.Svc.Movimientos(c.Request.Context(), domain.FiltroMovimientos{TurnoID: queryID(c, "turno_id"), Tipo: c.Query("tipo"),
+	p, err := h.Svc.Movimientos(c.Request.Context(), domain.FiltroMovimientos{TurnoID: queryID(c, "turno_id"), VentaID: queryID(c, "venta_id"), Tipo: c.Query("tipo"),
 		Desde: queryFecha(c, "desde"), Hasta: queryFecha(c, "hasta"), Limite: queryEntero(c, "limit", 50), Cursor: c.Query("cursor")})
 	if err != nil {
 		respuesta.Error(c, err)
@@ -222,7 +222,7 @@ func (h Caja) CrearMovimiento(c *gin.Context) {
 func movimientoCmd(k *conv, req openapi.MovimientoCajaCrear) app.RegistrarMovimiento {
 	return app.RegistrarMovimiento{ID: req.Id, Tipo: domain.TipoMovimiento(req.Tipo), ConceptoID: req.ConceptoId,
 		MetodoPagoID: req.MetodoPagoId, Monto: k.dec("monto", req.Monto), Descripcion: texto(req.Descripcion),
-		DocumentoRef: texto(req.DocumentoRef), TurnoID: req.TurnoCajaId, Fecha: req.Fecha}
+		DocumentoRef: texto(req.DocumentoRef), TurnoID: req.TurnoCajaId, VentaID: req.VentaId, Fecha: req.Fecha}
 }
 
 func (h Caja) AnularMovimiento(c *gin.Context) {
@@ -300,5 +300,6 @@ func aMovimiento(m domain.Movimiento) openapi.MovimientoCaja {
 		Concepto: openapi.Referencia{Id: m.ConceptoID, Nombre: m.Concepto}, MetodoPago: openapi.Referencia{Id: m.MetodoPagoID, Nombre: m.MetodoPago},
 		Monto: dinero(m.Monto), Descripcion: opcional(m.Descripcion), DocumentoRef: opcional(m.DocumentoRef),
 		Estado: openapi.MovimientoCajaEstado(m.Estado), MotivoAnulacion: opcional(m.MotivoAnulacion),
+		VentaId: m.VentaID, VentaNumero: opcional(m.VentaNumero),
 		Usuario: openapi.Referencia{Id: m.UsuarioID, Nombre: m.Usuario}, Fecha: m.Fecha}
 }

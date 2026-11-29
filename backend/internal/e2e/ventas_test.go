@@ -36,8 +36,8 @@ func idConcepto(t *testing.T, k cliente, codigo string) string {
 	esperar(t, r, http.StatusOK)
 	var cs struct{ Data []openapi.ConceptoCaja }
 	r.json(t, &cs)
-	if len(cs.Data) != 7 {
-		t.Errorf("la empresa nace con 7 conceptos de caja, hay %d", len(cs.Data))
+	if len(cs.Data) != 8 {
+		t.Errorf("la empresa nace con 8 conceptos de caja (incluye DESCUENTO_CLIENTE), hay %d", len(cs.Data))
 	}
 	for _, c := range cs.Data {
 		if c.Codigo != nil && *c.Codigo == codigo {
@@ -153,6 +153,9 @@ func TestCajaJornadaTurnoYCierreCiego(t *testing.T) {
 		t.Errorf("el supervisor ve el esperado en vivo: %v", dineroDe(tu.MontoEsperado))
 	}
 	esperarError(t, kc.llamar(t, http.MethodGet, "/turnos/"+t1+"/resumen", nil), http.StatusForbidden, "SIN_PERMISO")
+	// Un turno no se lee desde otra sucursal, aunque se conozca el id
+	esperarError(t, ka2.llamar(t, http.MethodGet, "/turnos/"+t1, nil), http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
+	esperarError(t, ka2.llamar(t, http.MethodGet, "/turnos/"+t1+"/resumen", nil), http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
 
 	// Movimientos
 	fondo, gasto := idConcepto(t, kc, "FONDO_CAJA"), idConcepto(t, kc, "GASTO_OPERATIVO")
@@ -583,6 +586,34 @@ func TestVentasPOS(t *testing.T) {
 	if x := ventaDe(t, r); dineroDe(x.Lineas[0].CantidadDevuelta) != "1" || len(x.Devoluciones) != 1 {
 		t.Errorf("venta con devolución: %+v", x)
 	}
+	// Una venta no se lee desde otra sucursal, aunque se conozca el id
+	esperarError(t, ka2.llamar(t, http.MethodGet, "/ventas/"+v3.Id.String(), nil), http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
+
+	// Descuento a cliente: la venta queda a precio de lista y el descuento sale como egreso enlazado al ticket
+	desc, gastoOp := idConcepto(t, kc, "DESCUENTO_CLIENTE"), idConcepto(t, kc, "GASTO_OPERATIVO")
+	esperarError(t, kc.llamar(t, http.MethodPost, "/movimientos-caja", map[string]any{"id": nuevoID(), "tipo": "EGRESO",
+		"concepto_id": desc, "monto": "10.00"}), http.StatusBadRequest, "VALIDACION")
+	esperarError(t, kc.llamar(t, http.MethodPost, "/movimientos-caja", map[string]any{"id": nuevoID(), "tipo": "EGRESO",
+		"concepto_id": desc, "monto": "300.01", "venta_id": v3.Id}), http.StatusUnprocessableEntity, "CF004")
+	esperarError(t, kc.llamar(t, http.MethodPost, "/movimientos-caja", map[string]any{"id": nuevoID(), "tipo": "EGRESO",
+		"concepto_id": gastoOp, "monto": "5.00", "venta_id": v3.Id}), http.StatusBadRequest, "VALIDACION")
+	esperarError(t, ka2.llamar(t, http.MethodPost, "/movimientos-caja", map[string]any{"id": nuevoID(), "tipo": "EGRESO",
+		"concepto_id": desc, "monto": "10.00", "venta_id": v3.Id}), http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
+	r = kc.llamar(t, http.MethodPost, "/movimientos-caja", map[string]any{"id": nuevoID(), "tipo": "EGRESO",
+		"concepto_id": desc, "monto": "10.00", "venta_id": v3.Id, "descripcion": "Cliente frecuente"})
+	esperar(t, r, http.StatusCreated)
+	var dmov openapi.MovimientoCaja
+	r.json(t, &dmov)
+	if dmov.VentaId == nil || *dmov.VentaId != v3.Id || dmov.VentaNumero == nil || *dmov.VentaNumero == "" || dmov.Concepto.Nombre != "Descuento a cliente" {
+		t.Errorf("descuento enlazado al ticket: %+v", dmov)
+	}
+	var porVenta openapi.PaginaMovimientosCaja
+	kc.llamar(t, http.MethodGet, "/movimientos-caja?venta_id="+v3.Id.String(), nil).json(t, &porVenta)
+	if len(porVenta.Data) != 1 || porVenta.Data[0].Id != dmov.Id {
+		t.Errorf("movimientos del ticket: %+v", porVenta.Data)
+	}
+	esperarError(t, kc.llamar(t, http.MethodPost, "/movimientos-caja", map[string]any{"id": nuevoID(), "tipo": "EGRESO",
+		"concepto_id": desc, "monto": "290.01", "venta_id": v3.Id}), http.StatusUnprocessableEntity, "CF004")
 
 	// KPIs del historial: completadas = ticket desc 105 + mixto 100 + crédito 100 + offline 100 + T001-000051 100 + 3 unidades 300
 	r = ka.llamar(t, http.MethodGet, "/ventas/resumen", nil)
@@ -607,12 +638,12 @@ func TestVentasPOS(t *testing.T) {
 	r = ka.llamar(t, http.MethodGet, "/turnos/"+tu+"/resumen", nil)
 	var res openapi.TurnoResumen
 	r.json(t, &res)
-	// 50 inicial + efectivo (202.20 + 105 + 40 + 40 + 60 + 100 + 100 + 300) − reembolsos (202.20 + 100) = 695.00
-	if res.EsperadoEfectivo != "695.00" {
+	// 50 inicial + efectivo (202.20 + 105 + 40 + 40 + 60 + 100 + 100 + 300) − reembolsos (202.20 + 100) − descuento 10 = 685.00
+	if res.EsperadoEfectivo != "685.00" {
 		t.Errorf("esperado en efectivo del turno: %+v", res)
 	}
 	r = kc.llamar(t, http.MethodPost, "/turnos/"+tu+"/cerrar", map[string]any{"tipo_cierre": "CIEGO",
-		"declarado": []map[string]any{{"metodo_pago_id": efectivo, "monto": "695.00"}}})
+		"declarado": []map[string]any{{"metodo_pago_id": efectivo, "monto": "685.00"}}})
 	esperar(t, r, http.StatusOK)
 	if x := turnoDe(t, r); dineroDe(x.Diferencia) != "0.00" || x.Arqueos == nil || len(*x.Arqueos) != 2 {
 		t.Errorf("cierre cuadrado (efectivo y Yape conciliado): %+v", x)

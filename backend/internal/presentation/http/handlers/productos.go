@@ -43,6 +43,13 @@ func (h Productos) Listar(c *gin.Context) {
 		tipo := domain.TipoProducto(*t)
 		f.Tipo = &tipo
 	}
+	if l := queryTexto(c, "linea"); l != nil {
+		linea := domain.Linea(*l)
+		f.Linea = &linea
+	}
+	if v := queryBool(c, "vendibles"); v != nil {
+		f.Vendibles = *v
+	}
 	v, ok := h.vista(c)
 	if !ok {
 		return
@@ -73,8 +80,9 @@ func (h Productos) Crear(c *gin.Context) {
 	}
 	k := &conv{}
 	cmd := app.ProductoCmd{
-		Tipo: (*domain.TipoProducto)(req.Tipo), Nombre: &req.Nombre, NombreCorto: req.NombreCorto,
-		Descripcion: req.Descripcion, CategoriaID: req.CategoriaId, MarcaID: req.MarcaId, UnidadMedida: req.UnidadMedida,
+		Tipo: (*domain.TipoProducto)(req.Tipo), Linea: (*domain.Linea)(req.Linea), Nombre: &req.Nombre, NombreCorto: req.NombreCorto,
+		Descripcion: req.Descripcion, Preparacion: req.Preparacion, Rendimiento: k.decP("rendimiento", req.Rendimiento),
+		CategoriaID: req.CategoriaId, MarcaID: req.MarcaId, UnidadMedida: req.UnidadMedida,
 		Variantes: mapear(req.Variantes, func(v openapi.VarianteInput) app.VarianteCmd { return aVarianteCmd(k, v) }),
 	}
 	if req.Imagenes != nil {
@@ -97,7 +105,8 @@ func (h Productos) Actualizar(c *gin.Context) {
 	k := &conv{}
 	cmd := app.ProductoCmd{
 		Nombre: req.Nombre, NombreCorto: req.NombreCorto, Descripcion: req.Descripcion, CategoriaID: req.CategoriaId,
-		MarcaID: req.MarcaId, Activo: req.Activo,
+		MarcaID: req.MarcaId, Activo: req.Activo, Linea: (*domain.Linea)(req.Linea), Preparacion: req.Preparacion,
+		Rendimiento: k.decP("rendimiento", req.Rendimiento),
 	}
 	if req.Variantes != nil {
 		cmd.Variantes = mapear(*req.Variantes, func(v openapi.VarianteInput) app.VarianteCmd { return aVarianteCmd(k, v) })
@@ -244,6 +253,13 @@ func aVarianteCmd(k *conv, v openapi.VarianteInput) app.VarianteCmd {
 		}
 		cmd.Componentes = &cs
 	}
+	if v.Receta != nil {
+		rs := make([]app.ComponenteCmd, len(*v.Receta))
+		for i, c := range *v.Receta {
+			rs[i] = app.ComponenteCmd{VarianteID: c.VarianteId, Cantidad: k.dec("receta.cantidad", c.Cantidad)}
+		}
+		cmd.Receta = &rs
+	}
 	if v.PreciosSucursal != nil {
 		ps := make([]domain.PrecioSucursal, len(*v.PreciosSucursal))
 		for i, p := range *v.PreciosSucursal {
@@ -269,8 +285,9 @@ func aProducto(p domain.Producto, v vistaPrecios) openapi.Producto {
 	creado, actualizado := p.CreatedAt, p.UpdatedAt
 	return openapi.Producto{
 		Id: p.ID, Tipo: openapi.TipoProducto(p.Tipo), Nombre: p.Nombre, NombreCorto: opcional(p.NombreCorto),
+		Linea: lineaP(p.Linea), Preparacion: opcional(p.Preparacion), Rendimiento: cantidadP(&p.Rendimiento),
 		Descripcion: opcional(p.Descripcion), Categoria: refP(p.CategoriaID, p.CategoriaNombre), Marca: refP(p.MarcaID, p.MarcaNombre),
-		UnidadMedida: p.UnidadMedida,
+		UnidadMedida:   p.UnidadMedida,
 		TieneVariantes: p.TieneVariantes, Activo: p.Activo, Imagenes: mapear(p.Imagenes, aImagen),
 		Variantes: mapear(p.Variantes, func(x domain.Variante) openapi.Variante { return aVariante(x, v) }),
 		CreatedAt: &creado, UpdatedAt: &actualizado,
@@ -296,6 +313,12 @@ func aVariante(x domain.Variante, v vistaPrecios) openapi.Variante {
 		})
 		r.Componentes = &cs
 	}
+	if len(x.Receta) > 0 {
+		rs := mapear(x.Receta, func(c domain.ComponenteCombo) openapi.ComponenteCombo {
+			return openapi.ComponenteCombo{VarianteId: c.VarianteID, Descripcion: c.Descripcion, Cantidad: cantidad(c.Cantidad)}
+		})
+		r.Receta = &rs
+	}
 	if x.Stock != nil {
 		r.Stock = &openapi.StockResumen{Disponible: cantidad(x.Stock.Disponible), Estado: openapi.EstadoStock(x.Stock.Estado)}
 	}
@@ -306,6 +329,14 @@ func aVariante(x domain.Variante, v vistaPrecios) openapi.Variante {
 		}
 	}
 	return r
+}
+
+func lineaP(l domain.Linea) *openapi.LineaProducto {
+	if l == "" {
+		l = domain.LineaGeneral
+	}
+	x := openapi.LineaProducto(l)
+	return &x
 }
 
 func aImagen(i domain.Imagen) openapi.Imagen {

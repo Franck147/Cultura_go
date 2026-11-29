@@ -394,18 +394,31 @@ func (r *CajaRepo) MetodoEfectivo(ctx context.Context, empresaID shared.ID) (sha
 const consultaMovimiento = `SELECT m.id, m.empresa_id, m.sucursal_id, m.turno_caja_id, m.jornada_id, m.tipo, m.concepto_id, co.nombre,
 	m.metodo_pago_id, mp.nombre, m.monto, coalesce(m.descripcion, ''), coalesce(m.documento_ref, ''), m.compra_id, m.devolucion_id,
 	m.usuario_id, trim(u.nombres || ' ' || coalesce(u.apellidos, '')), m.dispositivo_id, m.estado, m.fecha, m.fecha_negocio,
-	coalesce(m.motivo_anulacion, '')
+	coalesce(m.motivo_anulacion, ''), m.venta_id,
+	coalesce(ve.serie || '-' || lpad(ve.numero::text, 6, '0'), '')
 	FROM movimientos_caja m
 	JOIN conceptos_caja co ON co.id = m.concepto_id
 	JOIN metodos_pago mp ON mp.id = m.metodo_pago_id
-	JOIN usuarios u ON u.id = m.usuario_id`
+	JOIN usuarios u ON u.id = m.usuario_id
+	LEFT JOIN ventas ve ON ve.id = m.venta_id`
 
 func escanearMovimiento(f escaner) (caja.Movimiento, error) {
 	var m caja.Movimiento
 	err := f.Scan(&m.ID, &m.EmpresaID, &m.SucursalID, &m.TurnoCajaID, &m.JornadaID, &m.Tipo, &m.ConceptoID, &m.Concepto,
 		&m.MetodoPagoID, &m.MetodoPago, &m.Monto, &m.Descripcion, &m.DocumentoRef, &m.CompraID, &m.DevolucionID,
-		&m.UsuarioID, &m.Usuario, &m.DispositivoID, &m.Estado, &m.Fecha, &m.FechaNegocio, &m.MotivoAnulacion)
+		&m.UsuarioID, &m.Usuario, &m.DispositivoID, &m.Estado, &m.Fecha, &m.FechaNegocio, &m.MotivoAnulacion,
+		&m.VentaID, &m.VentaNumero)
 	return m, err
+}
+
+func (r *CajaRepo) VentaDescontable(ctx context.Context, empresaID, ventaID shared.ID) (caja.VentaDescontable, error) {
+	var v caja.VentaDescontable
+	err := Conexion(ctx, r.pool).QueryRow(ctx,
+		`SELECT v.sucursal_id, coalesce(v.serie || '-' || lpad(v.numero::text, 6, '0'), 'sin número'), v.estado, v.total,
+		        coalesce((SELECT sum(m.monto) FROM movimientos_caja m WHERE m.venta_id = v.id AND m.estado = 'REGISTRADO'), 0)
+		   FROM ventas v WHERE v.id = $1 AND v.empresa_id = $2
+		    FOR UPDATE OF v`, ventaID, empresaID).Scan(&v.SucursalID, &v.Numero, &v.Estado, &v.Total, &v.Descontado)
+	return v, Traducir(err)
 }
 
 func (r *CajaRepo) Movimiento(ctx context.Context, empresaID, id shared.ID) (caja.Movimiento, error) {
@@ -427,7 +440,8 @@ func (r *CajaRepo) Movimientos(ctx context.Context, f caja.FiltroMovimientos) ([
 		  AND ($5::date IS NULL OR m.fecha_negocio >= $5::date)
 		  AND ($6::date IS NULL OR m.fecha_negocio <= $6::date)
 		  AND ($7::uuid IS NULL OR m.id < $7::uuid)
-		ORDER BY m.id DESC LIMIT $8`, f.EmpresaID, f.SucursalID, f.TurnoID, f.Tipo, f.Desde, f.Hasta, desde, limite+1)
+		  AND ($9::uuid IS NULL OR m.venta_id = $9::uuid)
+		ORDER BY m.id DESC LIMIT $8`, f.EmpresaID, f.SucursalID, f.TurnoID, f.Tipo, f.Desde, f.Hasta, desde, limite+1, f.VentaID)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -442,10 +456,11 @@ func (r *CajaRepo) Movimientos(ctx context.Context, f caja.FiltroMovimientos) ([
 func (r *CajaRepo) RegistrarMovimiento(ctx context.Context, m caja.Movimiento) error {
 	_, err := Conexion(ctx, r.pool).Exec(ctx,
 		`INSERT INTO movimientos_caja (id, empresa_id, sucursal_id, turno_caja_id, jornada_id, tipo, concepto_id, metodo_pago_id,
-		                              monto, descripcion, documento_ref, usuario_id, dispositivo_id, fecha, fecha_negocio)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		                              monto, descripcion, documento_ref, usuario_id, dispositivo_id, fecha, fecha_negocio, venta_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
 		m.ID, m.EmpresaID, m.SucursalID, m.TurnoCajaID, m.JornadaID, string(m.Tipo), m.ConceptoID, m.MetodoPagoID,
-		m.Monto, nuloSiVacio(m.Descripcion), nuloSiVacio(m.DocumentoRef), m.UsuarioID, m.DispositivoID, m.Fecha, m.FechaNegocio)
+		m.Monto, nuloSiVacio(m.Descripcion), nuloSiVacio(m.DocumentoRef), m.UsuarioID, m.DispositivoID, m.Fecha, m.FechaNegocio,
+		m.VentaID)
 	return Traducir(err)
 }
 

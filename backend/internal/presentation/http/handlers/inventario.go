@@ -272,3 +272,39 @@ func estadoCreacion(existente bool) int {
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
+
+// ---------------------------------------------------------------- Producciones
+
+func (h Inventario) Producciones(c *gin.Context) {
+	p, err := h.Svc.Producciones(c.Request.Context(), domain.FiltroDocumentos{Desde: queryFecha(c, "desde"),
+		Hasta: queryFecha(c, "hasta"), Limite: queryEntero(c, "limit", 50), Cursor: c.Query("cursor")})
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.PaginaProducciones{Data: mapear(p.Items, aProduccion), NextCursor: siguiente(p.Siguiente)})
+}
+
+func (h Inventario) RegistrarProduccion(c *gin.Context) {
+	var req openapi.ProduccionCrear
+	if !leer(c, &req) {
+		return
+	}
+	k := &conv{}
+	cmd := app.ProduccionCmd{ID: req.Id, VarianteID: req.VarianteId, Cantidad: k.dec("cantidad", req.Cantidad),
+		Observacion: texto(req.Observacion)}
+	if k.fallo(c) {
+		return
+	}
+	p, existente, err := h.Svc.RegistrarProduccion(c.Request.Context(), cmd)
+	responder(c, estadoCreacion(existente), p, err, aProduccion)
+}
+
+func aProduccion(p domain.Produccion) openapi.Produccion {
+	r := openapi.Produccion{Id: p.ID, VarianteId: p.VarianteID, Producto: p.Producto, Cantidad: cantidad(p.Cantidad),
+		Observacion: opcional(p.Observacion), Usuario: p.Usuario, Fecha: p.Fecha}
+	if p.ConCostos {
+		r.CostoTotal, r.CostoUnitario = decimalP(&p.CostoTotal), decimalP(&p.CostoUnitario)
+	}
+	return r
+}

@@ -19,7 +19,8 @@ var _ catalogo.ProductoRepositorio = (*ProductoRepo)(nil)
 
 const consultaProducto = `SELECT p.id, p.empresa_id, p.tipo, p.nombre, coalesce(p.nombre_corto, ''), coalesce(p.descripcion, ''),
 	p.categoria_id, coalesce(c.nombre, ''), p.marca_id, coalesce(m.nombre, ''), p.unidad_medida,
-	p.tiene_variantes, p.activo, p.created_at, p.updated_at, f_normalizar(p.nombre)
+	p.tiene_variantes, p.activo, p.created_at, p.updated_at, f_normalizar(p.nombre),
+	p.linea, coalesce(p.preparacion, ''), p.rendimiento
 	FROM productos p
 	LEFT JOIN categorias c ON c.id = p.categoria_id
 	LEFT JOIN marcas m ON m.id = p.marca_id`
@@ -34,7 +35,7 @@ func escanearProducto(f escaner) (filaProducto, error) {
 	p := &x.p
 	err := f.Scan(&p.ID, &p.EmpresaID, &p.Tipo, &p.Nombre, &p.NombreCorto, &p.Descripcion, &p.CategoriaID, &p.CategoriaNombre,
 		&p.MarcaID, &p.MarcaNombre, &p.UnidadMedida, &p.TieneVariantes, &p.Activo,
-		&p.CreatedAt, &p.UpdatedAt, &x.clave)
+		&p.CreatedAt, &p.UpdatedAt, &x.clave, &p.Linea, &p.Preparacion, &p.Rendimiento)
 	return x, err
 }
 
@@ -44,10 +45,14 @@ func (r *ProductoRepo) Buscar(ctx context.Context, f catalogo.FiltroProductos) (
 		return nil, "", err
 	}
 	limite := limiteValido(f.Limite)
-	var tipo *string
+	var tipo, linea *string
 	if f.Tipo != nil {
 		t := string(*f.Tipo)
 		tipo = &t
+	}
+	if f.Linea != nil {
+		l := string(*f.Linea)
+		linea = &l
 	}
 	filas, err := Conexion(ctx, r.pool).Query(ctx, consultaProducto+`
 		WHERE p.empresa_id = $1 AND p.deleted_at IS NULL
@@ -61,9 +66,12 @@ func (r *ProductoRepo) Buscar(ctx context.Context, f catalogo.FiltroProductos) (
 		  AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM v_stock_variantes sv
 		                                    WHERE sv.producto_id = p.id AND sv.sucursal_id = $8 AND sv.estado_stock = $7))
 		  AND ($9::text IS NULL OR (f_normalizar(p.nombre), p.id) > ($9, $10::uuid))
+		  AND ($12::text IS NULL OR p.linea = $12)
+		  AND (NOT $13 OR p.linea <> 'INSUMO')
 		ORDER BY f_normalizar(p.nombre), p.id
 		LIMIT $11`,
-		f.EmpresaID, f.Texto, f.CategoriaID, f.MarcaID, tipo, f.Activo, f.EstadoStock, f.SucursalID, clave, id, limite+1)
+		f.EmpresaID, f.Texto, f.CategoriaID, f.MarcaID, tipo, f.Activo, f.EstadoStock, f.SucursalID, clave, id, limite+1,
+		linea, f.Vendibles)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -172,6 +180,22 @@ func (r *ProductoRepo) hidratar(ctx context.Context, ps []catalogo.Producto, suc
 		return err
 	}
 
+	if err := recorrer(ctx, db, `SELECT rc.variante_id, rc.insumo_variante_id,
+		       p.nombre || coalesce(' ' || nullif(c.nombre, ''), ''), rc.cantidad
+		FROM receta_componentes rc JOIN producto_variantes c ON c.id = rc.insumo_variante_id
+		JOIN productos p ON p.id = c.producto_id
+		WHERE rc.variante_id = ANY($1) ORDER BY rc.created_at`, []any{idsVar}, func(f pgx.Rows) error {
+		var vid shared.ID
+		var x catalogo.ComponenteCombo
+		if err := f.Scan(&vid, &x.VarianteID, &x.Descripcion, &x.Cantidad); err != nil {
+			return err
+		}
+		vpos[vid].Receta = append(vpos[vid].Receta, x)
+		return nil
+	}); err != nil {
+		return err
+	}
+
 	if err := recorrer(ctx, db, `SELECT variante_id, sucursal_id, precio_venta FROM variante_precios_sucursal
 		WHERE variante_id = ANY($1)`, []any{idsVar}, func(f pgx.Rows) error {
 		var vid shared.ID
@@ -250,16 +274,17 @@ func (r *ProductoRepo) IDPorCodigo(ctx context.Context, empresaID shared.ID, cod
 func (r *ProductoRepo) Guardar(ctx context.Context, p catalogo.Producto, nuevo bool, eliminar []shared.ID) error {
 	db := Conexion(ctx, r.pool)
 	cab := `UPDATE productos SET categoria_id = $3, marca_id = $4, tipo = $5, nombre = $6, nombre_corto = $7,
-	               descripcion = $8, unidad_medida = $9, tiene_variantes = $10, activo = $11
+	               descripcion = $8, unidad_medida = $9, tiene_variantes = $10, activo = $11,
+	               linea = $12, preparacion = $13, rendimiento = $14
 	         WHERE id = $1 AND empresa_id = $2`
 	if nuevo {
 		cab = `INSERT INTO productos (id, empresa_id, categoria_id, marca_id, tipo, nombre, nombre_corto, descripcion,
-		                             unidad_medida, tiene_variantes, activo)
-		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
+		                             unidad_medida, tiene_variantes, activo, linea, preparacion, rendimiento)
+		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
 	}
 	if _, err := db.Exec(ctx, cab, p.ID, p.EmpresaID, p.CategoriaID, p.MarcaID, string(p.Tipo), p.Nombre,
 		nuloSiVacio(p.NombreCorto), nuloSiVacio(p.Descripcion), p.UnidadMedida,
-		p.TieneVariantes, p.Activo); err != nil {
+		p.TieneVariantes, p.Activo, string(p.Linea), nuloSiVacio(p.Preparacion), p.Rendimiento); err != nil {
 		return Traducir(err)
 	}
 
@@ -311,6 +336,10 @@ func (r *ProductoRepo) guardarHijos(ctx context.Context, db DBTX, empresaID shar
 	for _, c := range v.Componentes {
 		componentes, cantidades = append(componentes, c.VarianteID), append(cantidades, c.Cantidad.String())
 	}
+	insumos, porTanda := []shared.ID{}, []string{}
+	for _, c := range v.Receta {
+		insumos, porTanda = append(insumos, c.VarianteID), append(porTanda, c.Cantidad.String())
+	}
 	sucursales, precios := []shared.ID{}, []string{}
 	for _, x := range v.PreciosSucursal {
 		sucursales, precios = append(sucursales, x.SucursalID), append(precios, x.Precio.String())
@@ -334,6 +363,11 @@ func (r *ProductoRepo) guardarHijos(ctx context.Context, db DBTX, empresaID shar
 		  SELECT $1, $2, c, q::numeric FROM unnest($3::uuid[], $4::text[]) AS t(c, q)
 		  ON CONFLICT (combo_variante_id, componente_variante_id) DO UPDATE SET cantidad = EXCLUDED.cantidad`,
 			[]any{empresaID, v.ID, componentes, cantidades}},
+		{`DELETE FROM receta_componentes WHERE variante_id = $1 AND NOT (insumo_variante_id = ANY($2))`, []any{v.ID, insumos}},
+		{`INSERT INTO receta_componentes (empresa_id, variante_id, insumo_variante_id, cantidad)
+		  SELECT $1, $2, c, q::numeric FROM unnest($3::uuid[], $4::text[]) AS t(c, q)
+		  ON CONFLICT (variante_id, insumo_variante_id) DO UPDATE SET cantidad = EXCLUDED.cantidad`,
+			[]any{empresaID, v.ID, insumos, porTanda}},
 		{`DELETE FROM variante_precios_sucursal WHERE variante_id = $1 AND NOT (sucursal_id = ANY($2))`, []any{v.ID, sucursales}},
 		{`INSERT INTO variante_precios_sucursal (empresa_id, variante_id, sucursal_id, precio_venta)
 		  SELECT $1, $2, s, q::numeric FROM unnest($3::uuid[], $4::text[]) AS t(s, q)

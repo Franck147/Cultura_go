@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  BadgePercent,
   Barcode,
   CheckCircle2,
   MessageCircle,
@@ -29,6 +30,7 @@ import { PaginaAnimada } from "@/components/animacion";
 import { Campo, FormularioAccion, Modal, campo } from "@/components/formulario";
 import { TicketImpresion, enlaceWhatsAppTicket } from "@/components/ticket-impresion";
 import { Boton, Cargando, Encabezado, ImagenSegura, Insignia, Tarjeta, Vacio, estiloCampo } from "@/components/ui";
+import { DescuentoEnGastos } from "../caja/acciones";
 import { CobroModal, type ItemCarrito } from "./cobro-modal";
 
 type Producto = components["schemas"]["Producto"];
@@ -46,7 +48,6 @@ export default function PaginaVender() {
   const [debounced, setDebounced] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
-  const [descuentoGlobal, setDescuentoGlobal] = useState("0");
   const [observaciones, setObservaciones] = useState("");
   const [cliente, setCliente] = useState<Cliente | null>(null);
 
@@ -55,6 +56,7 @@ export default function PaginaVender() {
   const [modalCliente, setModalCliente] = useState(false);
   const [modalCobro, setModalCobro] = useState(false);
   const [ventaCreada, setVentaCreada] = useState<Venta | null>(null);
+  const [descuentoDe, setDescuentoDe] = useState<Venta | null>(null);
   const [ultimoTelefonoCliente, setUltimoTelefonoCliente] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,7 +80,7 @@ export default function PaginaVender() {
         api.GET("/productos", {
           params: {
             header: cabecera,
-            query: { q: debounced || undefined, categoria_id: categoriaId || undefined, solo_activos: true, limit: 40 },
+            query: { q: debounced || undefined, categoria_id: categoriaId || undefined, solo_activos: true, vendibles: true, limit: 40 },
           },
         }),
       ),
@@ -99,9 +101,9 @@ export default function PaginaVender() {
   const bloqueoCaja = requiereCaja && cajas.data && !turnoActivo;
   const metodosActivos = (metodos.data?.data ?? []).filter((m) => m.habilitado && m.activo);
 
-  const subtotalBruto = carrito.reduce((s, l) => s + Math.max(0, l.cantidad * l.precioUnitario - l.descuento), 0);
-  const descG = puede("ventas.descuento") ? Math.max(0, Number(descuentoGlobal) || 0) : 0;
-  const total = Math.max(0, Math.round((subtotalBruto - descG) * 100) / 100);
+  // La venta se cobra a precio de lista: un descuento al cliente se registra
+  // después en Gastos, enlazado al ticket (DescuentoEnGastos).
+  const total = Math.round(carrito.reduce((s, l) => s + l.cantidad * l.precioUnitario, 0) * 100) / 100;
   const totalUnidades = carrito.reduce((s, l) => s + l.cantidad, 0);
 
   function agregarVariante(p: { nombre: string; nombre_corto?: string | null; unidad_medida: string }, v: Variante) {
@@ -157,7 +159,6 @@ export default function PaginaVender() {
 
   function limpiarVenta() {
     setCarrito([]);
-    setDescuentoGlobal("0");
     setObservaciones("");
     setCliente(null);
     setCarritoMovil(false);
@@ -203,7 +204,7 @@ export default function PaginaVender() {
         ) : (
           <ul className="space-y-3">
             {carrito.map((item) => {
-              const neto = Math.max(0, item.cantidad * item.precioUnitario - item.descuento);
+              const neto = item.cantidad * item.precioUnitario;
               return (
                 <li key={item.clave} className="rounded-xl border border-borde bg-superficie-alt/50 p-3 text-sm">
                   <div className="flex items-start justify-between gap-2">
@@ -229,30 +230,17 @@ export default function PaginaVender() {
                     <span className="font-semibold tabular-nums text-tinta">{soles(neto)}</span>
                   </div>
 
-                  {(puede("ventas.precio_libre") || puede("ventas.descuento")) && (
+                  {puede("ventas.precio_libre") && (
                     <div className="mt-2 grid grid-cols-2 gap-2 border-t border-borde pt-2 text-xs">
-                      {puede("ventas.precio_libre") && (
-                        <label className="text-tenue">
-                          P.U. (S/)
-                          <input
-                            inputMode="decimal"
-                            value={item.precioUnitario}
-                            onChange={(e) => actualizarLinea(item.clave, { precioUnitario: Math.max(0, Number(e.target.value) || 0) })}
-                            className={`${estiloCampo} mt-0.5 w-full py-1 text-xs tabular-nums`}
-                          />
-                        </label>
-                      )}
-                      {puede("ventas.descuento") && (
-                        <label className="text-tenue">
-                          Desc. (S/)
-                          <input
-                            inputMode="decimal"
-                            value={item.descuento}
-                            onChange={(e) => actualizarLinea(item.clave, { descuento: Math.max(0, Number(e.target.value) || 0) })}
-                            className={`${estiloCampo} mt-0.5 w-full py-1 text-xs tabular-nums`}
-                          />
-                        </label>
-                      )}
+                      <label className="text-tenue">
+                        P.U. (S/)
+                        <input
+                          inputMode="decimal"
+                          value={item.precioUnitario}
+                          onChange={(e) => actualizarLinea(item.clave, { precioUnitario: Math.max(0, Number(e.target.value) || 0) })}
+                          className={`${estiloCampo} mt-0.5 w-full py-1 text-xs tabular-nums`}
+                        />
+                      </label>
                     </div>
                   )}
                 </li>
@@ -263,17 +251,6 @@ export default function PaginaVender() {
       </div>
 
       <div className="space-y-3 border-t border-borde bg-superficie p-4">
-        {puede("ventas.descuento") && carrito.length > 0 && (
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-tenue">Descuento global (S/)</span>
-            <input
-              inputMode="decimal"
-              value={descuentoGlobal}
-              onChange={(e) => setDescuentoGlobal(e.target.value)}
-              className={`${estiloCampo} w-24 py-1 text-right text-xs tabular-nums`}
-            />
-          </div>
-        )}
         <input
           value={observaciones}
           onChange={(e) => setObservaciones(e.target.value)}
@@ -455,7 +432,7 @@ export default function PaginaVender() {
       {modalCobro && (
         <CobroModal
           lineas={carrito}
-          descuentoGlobal={descG}
+          descuentoGlobal={0}
           total={total}
           cliente={cliente}
           turnoId={turnoActivo?.id}
@@ -503,10 +480,24 @@ export default function PaginaVender() {
                 </a>
                 <Boton type="button" onClick={() => setVentaCreada(null)}>Nueva venta</Boton>
               </div>
+              {puede("caja.egreso") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDescuentoDe(ventaCreada);
+                    setVentaCreada(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-marca hover:underline"
+                >
+                  <BadgePercent className="size-4" /> ¿Le hiciste un descuento? Regístralo en Gastos
+                </button>
+              )}
             </div>
           </Modal>
         </>
       )}
+
+      {descuentoDe && <DescuentoEnGastos venta={descuentoDe} onCerrar={() => setDescuentoDe(null)} />}
     </PaginaAnimada>
   );
 }

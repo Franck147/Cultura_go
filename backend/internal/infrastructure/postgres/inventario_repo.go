@@ -528,3 +528,57 @@ func (r *InventarioRepo) detallesCompra(ctx context.Context, cs []inventario.Com
 			return nil
 		})
 }
+
+// ---------------------------------------------------------------- Producciones
+
+const consultaProduccion = `SELECT pr.id, pr.empresa_id, pr.sucursal_id, pr.variante_id,
+	CASE WHEN coalesce(v.nombre, '') IN ('', 'Principal') THEN p.nombre ELSE p.nombre || ' · ' || v.nombre END,
+	pr.cantidad, pr.costo_total, pr.costo_unitario, coalesce(pr.observacion, ''),
+	trim(u.nombres || ' ' || coalesce(u.apellidos, '')), pr.fecha
+	FROM producciones pr
+	JOIN producto_variantes v ON v.id = pr.variante_id
+	JOIN productos p ON p.id = v.producto_id
+	JOIN usuarios u ON u.id = pr.usuario_id`
+
+func escanearProduccion(f escaner) (inventario.Produccion, error) {
+	var x inventario.Produccion
+	err := f.Scan(&x.ID, &x.EmpresaID, &x.SucursalID, &x.VarianteID, &x.Producto, &x.Cantidad, &x.CostoTotal,
+		&x.CostoUnitario, &x.Observacion, &x.Usuario, &x.Fecha)
+	return x, err
+}
+
+// RegistrarProduccion delega en fn_registrar_produccion (receta FEFO + entrada al costo real, todo o nada).
+func (r *InventarioRepo) RegistrarProduccion(ctx context.Context, p inventario.Produccion, usuarioID shared.ID) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx, `SELECT fn_registrar_produccion($1, $2, $3, $4, $5, $6, $7)`,
+		p.ID, p.EmpresaID, p.SucursalID, p.VarianteID, p.Cantidad, usuarioID, nuloSiVacio(p.Observacion))
+	return Traducir(err)
+}
+
+func (r *InventarioRepo) Produccion(ctx context.Context, empresaID, id shared.ID) (inventario.Produccion, error) {
+	x, err := escanearProduccion(Conexion(ctx, r.pool).QueryRow(ctx,
+		consultaProduccion+` WHERE pr.id = $1 AND pr.empresa_id = $2`, id, empresaID))
+	return x, Traducir(err)
+}
+
+func (r *InventarioRepo) Producciones(ctx context.Context, f inventario.FiltroDocumentos) ([]inventario.Produccion, string, error) {
+	desde, err := cursorAID(f.Cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	limite := limiteValido(f.Limite)
+	filas, err := Conexion(ctx, r.pool).Query(ctx, consultaProduccion+`
+		WHERE pr.empresa_id = $1 AND pr.sucursal_id = $2
+		  AND ($3::date IS NULL OR pr.fecha_negocio >= $3)
+		  AND ($4::date IS NULL OR pr.fecha_negocio <= $4)
+		  AND ($5::uuid IS NULL OR pr.id < $5)
+		ORDER BY pr.id DESC LIMIT $6`, f.EmpresaID, f.SucursalID, f.Desde, f.Hasta, desde, limite+1)
+	if err != nil {
+		return nil, "", Traducir(err)
+	}
+	xs, err := pgx.CollectRows(filas, func(f pgx.CollectableRow) (inventario.Produccion, error) { return escanearProduccion(f) })
+	if err != nil {
+		return nil, "", Traducir(err)
+	}
+	xs, sig := paginar(xs, limite, func(x inventario.Produccion) string { return idACursor(x.ID) })
+	return xs, sig, nil
+}
