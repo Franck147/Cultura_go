@@ -8,7 +8,7 @@ import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, fecha, fechaHora, soles } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
-import { Boton, Cargando, Encabezado, Insignia, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla, type Tono } from "@/components/ui";
+import { Boton, EsqueletoTabla, Encabezado, Insignia, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla, type Tono } from "@/components/ui";
 import { PestanaStock } from "./stock";
 import { AnularCompra, NuevaCompra, NuevaTransferencia, NuevoAjuste, OperarTransferencia } from "./documentos";
 
@@ -71,7 +71,7 @@ function PestanaAjustes() {
   const lista = usePaginado(["ajustes", id], (cursor) => ok(api.GET("/inventario/ajustes", { params: { header: cabecera, query: { limit: 20, cursor } } })));
   return (
     <Tarjeta titulo="Ajustes de inventario">
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="Sin ajustes" /> : (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="Sin ajustes" /> : (
         <div className={estiloTabla.contenedor}>
           <table className={estiloTabla.tabla}>
             <thead><tr><th className={estiloTabla.th}>N.º</th><th className={estiloTabla.th}>Fecha</th><th className={estiloTabla.th}>Tipo</th><th className={estiloTabla.th}>Detalle</th><th className={estiloTabla.th}>Usuario</th><th className={estiloTabla.th}>Estado</th></tr></thead>
@@ -109,7 +109,7 @@ function PestanaTransferencias({ onOperar }: { onOperar: (t: Transferencia, op: 
         <option value="TODAS">Todas</option><option value="ENVIADAS">Enviadas</option><option value="RECIBIDAS">Por recibir / recibidas</option>
       </select>
     }>
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="Sin transferencias" /> : (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="Sin transferencias" /> : (
         <div className={estiloTabla.contenedor}>
           <table className={estiloTabla.tabla}>
             <thead><tr><th className={estiloTabla.th}>N.º</th><th className={estiloTabla.th}>Ruta</th><th className={estiloTabla.th}>Productos</th><th className={estiloTabla.th}>Fechas</th><th className={estiloTabla.th}>Estado</th><th className={estiloTabla.th}><span className="sr-only">Acciones</span></th></tr></thead>
@@ -141,7 +141,7 @@ function PestanaCompras({ onAnular }: { onAnular: (c: Compra) => void }) {
   const lista = usePaginado(["compras", id], (cursor) => ok(api.GET("/compras", { params: { header: cabecera, query: { limit: 20, cursor } } })));
   return (
     <Tarjeta titulo="Compras">
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="Sin compras registradas" /> : (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="Sin compras registradas" /> : (
         <div className={estiloTabla.contenedor}>
           <table className={estiloTabla.tabla}>
             <thead><tr><th className={estiloTabla.th}>Documento</th><th className={estiloTabla.th}>Proveedor</th><th className={estiloTabla.th}>Emisión</th><th className={estiloTabla.th}>Productos</th><th className={`${estiloTabla.th} text-right`}>Total</th><th className={estiloTabla.th}>Estado</th><th className={estiloTabla.th}><span className="sr-only">Acciones</span></th></tr></thead>

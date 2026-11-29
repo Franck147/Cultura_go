@@ -10,7 +10,7 @@ import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { duracion, fecha, fechaHora, soles } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
-import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, Esqueleto, EsqueletoTabla, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 
 const PESTANAS = [
   { id: "turnos", etiqueta: "Cajas y turnos" },
@@ -109,7 +109,7 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {cajas.isPending ? <Cargando /> : cajas.error ? <MensajeError error={cajas.error} /> : cajas.data.data.map((c) => (
+        {cajas.isPending ? [0, 1, 2].map((i) => <Esqueleto key={i} className="h-40 rounded-xl" />) : cajas.error ? <MensajeError error={cajas.error} /> : cajas.data.data.map((c) => (
           <div key={c.id} className="rounded-xl border border-borde bg-superficie p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <div>
@@ -145,7 +145,7 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
         </select>
       }>
         {!supervisa && <p className="mb-4 text-xs text-tenue">Cierre ciego: el esperado de los turnos abiertos solo lo ven los supervisores.</p>}
-        {turnos.isPending ? <Cargando /> : turnos.error ? <MensajeError error={turnos.error} /> : turnos.filas.length === 0 ? <Vacio texto="Sin turnos" /> : (
+        {turnos.isPending ? <EsqueletoTabla /> : turnos.error ? <MensajeError error={turnos.error} /> : turnos.filas.length === 0 ? <Vacio texto="Sin turnos" /> : (
           <div className={estiloTabla.contenedor}>
             <table className={estiloTabla.tabla}>
               <thead><tr>
@@ -182,7 +182,7 @@ function Jornadas() {
   );
   return (
     <Tarjeta titulo="Jornadas de la sucursal">
-      {jornadas.isPending ? <Cargando /> : jornadas.error ? <MensajeError error={jornadas.error} /> : jornadas.filas.length === 0 ? <Vacio texto="Sin jornadas" /> : (
+      {jornadas.isPending ? <EsqueletoTabla /> : jornadas.error ? <MensajeError error={jornadas.error} /> : jornadas.filas.length === 0 ? <Vacio texto="Sin jornadas" /> : (
         <div className={estiloTabla.contenedor}>
           <table className={estiloTabla.tabla}>
             <thead><tr>
@@ -224,7 +224,7 @@ function Movimientos({ onAnular }: { onAnular: (m: Movimiento) => void }) {
         <option value="">Todos</option><option value="INGRESO">Ingresos</option><option value="EGRESO">Egresos</option>
       </select>
     }>
-      {movs.isPending ? <Cargando /> : movs.error ? <MensajeError error={movs.error} /> : movs.filas.length === 0 ? <Vacio texto="Sin movimientos" /> : (
+      {movs.isPending ? <EsqueletoTabla /> : movs.error ? <MensajeError error={movs.error} /> : movs.filas.length === 0 ? <Vacio texto="Sin movimientos" /> : (
         <div className={estiloTabla.contenedor}>
           <table className={estiloTabla.tabla}>
             <thead><tr>

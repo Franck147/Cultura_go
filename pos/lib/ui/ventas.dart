@@ -211,7 +211,7 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                   ),
                   const SizedBox(height: 12),
                   if (_cargando)
-                    const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                    const EsqueletoLista()
                   else if (_ventas.isEmpty)
                     const EstadoVacio(texto: 'Sin ventas en ese rango')
                   else

@@ -377,9 +377,18 @@ class _PantallaProductosState extends ConsumerState<PantallaProductos> {
                       const SizedBox(height: 12),
                     ],
                     if (_cargando)
-                      const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                      const EsqueletoLista()
                     else if (_items.isEmpty)
-                      const EstadoVacio(texto: 'Sin registros')
+                      _tab == 'productos' && _q.isEmpty
+                          ? EstadoVacio(
+                              icono: Icons.category_outlined,
+                              titulo: 'Registra tu primer producto',
+                              texto: 'Crea tu catálogo con precios, variantes y stock por sucursal para empezar a vender.',
+                              accion: s.puede('productos.crear')
+                                  ? FilledButton.icon(onPressed: _crearProducto, icon: const Icon(Icons.add, size: 17), label: const Text('Nuevo producto'))
+                                  : null,
+                            )
+                          : EstadoVacio(texto: _tab == 'productos' && _q.isNotEmpty ? 'Sin productos para «$_q»' : 'Sin registros')
                     else if (_tab == 'productos')
                       for (final prod in _items) ...[
                         Builder(builder: (_) {

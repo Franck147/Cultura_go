@@ -124,9 +124,14 @@ class _PantallaProveedoresState extends ConsumerState<PantallaProveedores> {
             else
               TarjetaCultura(
                 child: _cargando
-                    ? const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                    ? const EsqueletoLista()
                     : _items.isEmpty
-                        ? const EstadoVacio(texto: 'Sin proveedores')
+                        ? EstadoVacio(
+                            icono: Icons.local_shipping_outlined,
+                            titulo: 'Agrega tu primer proveedor',
+                            texto: 'Registra a tus distribuidores para cargar compras al inventario y controlar lo que les debes.',
+                            accion: FilledButton.icon(onPressed: _abrirForm, icon: const Icon(Icons.add, size: 17), label: const Text('Nuevo proveedor')),
+                          )
                         : Column(children: [
                             for (final it in _items) ...[
                               ListTile(
@@ -373,7 +378,7 @@ class _PantallaEquipoState extends ConsumerState<PantallaEquipo> {
             if (_offline)
               const BannerAviso(texto: 'Equipo y roles requiere conexión.', tono: TonoInsignia.ambar)
             else if (_cargando)
-              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+              const EsqueletoLista()
             else if (_tab == 'empleados')
               TarjetaCultura(
                 child: Column(children: [
@@ -770,7 +775,7 @@ class _PantallaConfiguracionState extends ConsumerState<PantallaConfiguracion> {
             if (_offline)
               const BannerAviso(texto: 'Configuración requiere conexión con el servidor.', tono: TonoInsignia.ambar)
             else if (_cargando)
-              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+              const EsqueletoLista()
             else ...[
               if (_sec == 'empresa' && _emp != null) ...[
                 TarjetaCultura(

@@ -178,9 +178,25 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                   ),
                   const SizedBox(height: 12),
                   if (_cargando)
-                    const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                    const EsqueletoLista()
                   else if (_clientes.isEmpty)
-                    const EstadoVacio(texto: 'Sin clientes registrados')
+                    _q.isEmpty && !_soloDeuda
+                        ? EstadoVacio(
+                            icono: Icons.people_outline,
+                            titulo: 'Registra tu primer cliente',
+                            texto: 'Guarda sus datos para emitir comprobantes, vender a crédito y ver su historial de compras.',
+                            accion: s.puede('clientes.crear')
+                                ? FilledButton.icon(
+                                    onPressed: () async {
+                                      final guardado = await showDialog<bool>(context: context, builder: (_) => const _DialogoCliente());
+                                      if (guardado == true) _cargar();
+                                    },
+                                    icon: const Icon(Icons.person_add_alt, size: 17),
+                                    label: const Text('Nuevo cliente'),
+                                  )
+                                : null,
+                          )
+                        : const EstadoVacio(texto: 'Sin clientes con esos filtros')
                   else
                     for (final c in _clientes) ...[
                       Builder(builder: (_) {

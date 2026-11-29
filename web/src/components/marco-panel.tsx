@@ -5,88 +5,30 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  BarChart3,
-  Boxes,
   Building2,
   ChevronDown,
   CreditCard,
   Dumbbell,
-  FileSpreadsheet,
-  FileText,
-  LayoutDashboard,
   LogOut,
   Menu,
   Moon,
-  Package,
-  Receipt,
   Search,
   Settings,
-  ShieldCheck,
-  ShoppingBag,
   Store,
   Sun,
-  Truck,
   User,
-  Users,
-  Wallet,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cambiarContextoBff, logoutBff } from "@/lib/api/cliente";
 import { cambiarSucursal, cerrarSesionLocal, establecerSesion, tienePermiso, useSesion } from "@/lib/sesion";
 import { useAlternarTema } from "@/lib/hooks";
+import { TODOS_LOS_ITEMS, esRutaActiva, type ItemMenu } from "@/lib/navegacion";
 import { CURVA } from "@/components/animacion";
 import { BuscadorGlobal } from "@/components/buscador-global";
 import { Avisos } from "@/components/formulario";
+import { MenuLateral } from "@/components/menu-lateral";
 import { Cargando, ImagenSegura } from "@/components/ui";
-
-type ItemMenu = {
-  href: string;
-  etiqueta: string;
-  icono: React.ComponentType<{ className?: string }>;
-  visible: (puede: (p: string) => boolean) => boolean;
-};
-
-const MENU_PRINCIPAL: ItemMenu[] = [
-  { href: "/inicio", etiqueta: "Inicio", icono: LayoutDashboard, visible: (puede) => puede("dashboard.ver") },
-  { href: "/vender", etiqueta: "Vender", icono: ShoppingBag, visible: (puede) => puede("ventas.crear") },
-  { href: "/ventas", etiqueta: "Ventas", icono: Receipt, visible: (puede) => puede("ventas.ver") },
-  { href: "/cotizaciones", etiqueta: "Cotizaciones", icono: FileText, visible: (puede) => puede("cotizaciones.ver") },
-  { href: "/inventario", etiqueta: "Inventario", icono: Boxes, visible: (puede) => puede("inventario.ver") },
-  { href: "/productos", etiqueta: "Productos", icono: Package, visible: (puede) => puede("productos.ver") },
-  { href: "/caja", etiqueta: "Caja", icono: Wallet, visible: (puede) => puede("turnos.ver") || puede("jornadas.ver") },
-  { href: "/clientes", etiqueta: "Clientes", icono: Users, visible: (puede) => puede("clientes.ver") },
-  {
-    href: "/reportes",
-    etiqueta: "Reportes",
-    icono: BarChart3,
-    visible: (puede) => puede("reportes.financieros") || puede("reportes.operativos"),
-  },
-];
-
-const MENU_GESTION: ItemMenu[] = [
-  { href: "/cuentas-por-pagar", etiqueta: "Cuentas por pagar", icono: FileSpreadsheet, visible: (puede) => puede("cxp.ver") },
-  { href: "/proveedores", etiqueta: "Proveedores", icono: Truck, visible: (puede) => puede("proveedores.gestionar") },
-  {
-    href: "/equipo",
-    etiqueta: "Equipo y roles",
-    icono: ShieldCheck,
-    visible: (puede) => puede("empleados.gestionar") || puede("roles.gestionar"),
-  },
-  {
-    href: "/configuracion",
-    etiqueta: "Configuración",
-    icono: Settings,
-    visible: (puede) =>
-      puede("empresa.configurar") ||
-      puede("empresa.integraciones") ||
-      puede("sucursales.gestionar") ||
-      puede("metodos_pago.gestionar") ||
-      puede("series.gestionar") ||
-      puede("impresoras.configurar") ||
-      puede("suscripcion.gestionar"),
-  },
-];
 
 export function MarcoPanel({ children }: { children: React.ReactNode }) {
   const sesion = useSesion();
@@ -128,8 +70,6 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
   const nombre = [perfil.usuario.nombres, perfil.usuario.apellidos].filter(Boolean).join(" ");
   const iniciales = (perfil.usuario.nombres?.[0] ?? "U").toUpperCase();
   const empresas = sesion.empresas && sesion.empresas.length > 0 ? sesion.empresas : [perfil.empresa];
-  const principales = MENU_PRINCIPAL.filter((m) => m.visible(puede));
-  const gestion = MENU_GESTION.filter((m) => m.visible(puede));
 
   async function salir() {
     setAvatarAbierto(false);
@@ -154,26 +94,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const renderEnlace = (m: ItemMenu) => {
-    const activo = ruta === m.href || ruta.startsWith(m.href + "/");
-    return (
-      <li key={m.href}>
-        <Link
-          href={m.href}
-          onClick={() => setMenuAbierto(false)}
-          aria-current={activo ? "page" : undefined}
-          className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-            activo ? "bg-white/12 font-medium text-white" : "text-white/70 hover:bg-white/6 hover:text-white"
-          }`}
-        >
-          <m.icono className="size-4 shrink-0" aria-hidden />
-          <span className="truncate">{m.etiqueta}</span>
-        </Link>
-      </li>
-    );
-  };
-
-  const barra = (
+  const barra = (enDrawer: boolean) => (
     <nav className="flex h-full flex-col bg-barra text-white">
       <div className="flex items-center justify-between gap-2 px-5 py-5">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -200,13 +121,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 pb-4">
-        <ul className="space-y-1">{principales.map(renderEnlace)}</ul>
-        {gestion.length > 0 && (
-          <div className="mt-5 border-t border-white/10 pt-4">
-            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">Más</p>
-            <ul className="space-y-1">{gestion.map(renderEnlace)}</ul>
-          </div>
-        )}
+        <MenuLateral ruta={ruta} puede={puede} unico={enDrawer} onNavegar={() => setMenuAbierto(false)} />
       </div>
 
       <div className="border-t border-white/10 p-4 text-sm">
@@ -225,16 +140,13 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
     </nav>
   );
 
-  const navInferior = [
-    principales.find((m) => m.href === "/inicio"),
-    principales.find((m) => m.href === "/vender"),
-    principales.find((m) => m.href === "/ventas"),
-    principales.find((m) => m.href === "/inventario"),
-  ].filter((m): m is ItemMenu => Boolean(m));
+  const navInferior = ["/inicio", "/vender", "/ventas", "/inventario"]
+    .map((href) => TODOS_LOS_ITEMS.find((m) => m.href === href && m.visible(puede)))
+    .filter((m): m is ItemMenu => Boolean(m));
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="ocultar-impresion hidden lg:sticky lg:top-0 lg:block lg:h-screen">{barra}</aside>
+      <aside className="ocultar-impresion hidden lg:sticky lg:top-0 lg:block lg:h-screen">{barra(false)}</aside>
 
       <AnimatePresence>
         {menuAbierto && (
@@ -254,7 +166,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
               transition={{ duration: 0.22, ease: CURVA }}
               className="absolute inset-y-0 left-0 w-72 shadow-2xl"
             >
-              {barra}
+              {barra(true)}
             </motion.aside>
           </div>
         )}
@@ -408,7 +320,7 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
         className="ocultar-impresion fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-borde bg-superficie/95 px-2 py-1.5 backdrop-blur sm:hidden"
       >
         {navInferior.map((m) => {
-          const activo = ruta === m.href || ruta.startsWith(m.href + "/");
+          const activo = esRutaActiva(ruta, m.href);
           return (
             <Link
               key={m.href}

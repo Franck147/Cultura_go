@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, MessageCircle, Plus, Printer, Search, ShoppingBag, Trash2 } from "lucide-react";
+import { Eye, FileText, MessageCircle, Plus, Printer, Search, ShoppingBag, Trash2 } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useAccion } from "@/lib/acciones";
@@ -12,7 +12,7 @@ import { avisar } from "@/lib/avisos";
 import { fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
 import { BuscadorProducto, type StockVariante } from "@/components/buscador-producto";
 import { Campo, FormularioAccion, Modal, aCantidad, aDinero, campo } from "@/components/formulario";
-import { Boton, Cargando, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, Cargando, EsqueletoTabla, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { PaginaAnimada } from "@/components/animacion";
 
 type CotizacionResumen = components["schemas"]["CotizacionResumen"];
@@ -422,11 +422,23 @@ export default function PaginaCotizaciones() {
         </form>
 
         {lista.isPending ? (
-          <Cargando />
+          <EsqueletoTabla />
         ) : lista.error ? (
           <MensajeError error={lista.error} />
         ) : lista.filas.length === 0 ? (
-          <Vacio texto="Sin cotizaciones registradas en esta sucursal" />
+          q || estado ? (
+            <Vacio
+              texto="No hay cotizaciones con esos filtros"
+              accion={<Boton variante="secundario" onClick={() => { setTexto(""); setQ(""); setEstado(""); }}>Limpiar filtros</Boton>}
+            />
+          ) : (
+            <Vacio
+              icono={FileText}
+              titulo="Crea tu primera cotización"
+              texto="Arma un presupuesto, compártelo en PDF o por WhatsApp y conviértelo en venta cuando el cliente acepte."
+              accion={puedeCrear && <Boton onClick={() => setNueva(true)}><Plus className="size-4" /> Nueva cotización</Boton>}
+            />
+          )
         ) : (
           <div className={estiloTabla.contenedor}>
             <table className={estiloTabla.tabla}>

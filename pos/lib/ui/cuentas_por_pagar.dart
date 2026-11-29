@@ -296,7 +296,7 @@ class _PantallaCuentasPorPagarState extends ConsumerState<PantallaCuentasPorPaga
                     ),
                     const SizedBox(height: 12),
                     if (_cargando)
-                      const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                      const EsqueletoLista()
                     else if (_items.isEmpty)
                       const EstadoVacio(texto: 'Sin cuentas por pagar registradas', icono: Icons.account_balance_wallet_outlined)
                     else

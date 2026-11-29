@@ -237,7 +237,7 @@ class _PantallaReportesState extends ConsumerState<PantallaReportes> {
             if (_offline)
               const BannerAviso(texto: 'Los reportes analíticos requieren conexión al servidor.', tono: TonoInsignia.ambar)
             else if (_cargando)
-              const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+              const EsqueletoLista()
             else if (_datos != null)
               _VistaReporte(tipo: actual.id, datos: _datos!, paleta: p),
           ],

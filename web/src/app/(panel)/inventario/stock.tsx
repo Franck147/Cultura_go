@@ -8,7 +8,7 @@ import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, fecha, soles } from "@/lib/formato";
-import { Boton, Cargando, Insignia, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, EsqueletoTabla, Insignia, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { InsigniaStock } from "./insignias";
 
 type EstadoStock = components["schemas"]["EstadoStock"];
@@ -46,7 +46,7 @@ export function PestanaStock() {
             </label>
             <Boton type="submit">Buscar</Boton>
           </form>
-          {stock.isPending ? <Cargando /> : stock.error ? <MensajeError error={stock.error} /> : stock.filas.length === 0 ? <Vacio texto="Sin resultados" /> : (
+          {stock.isPending ? <EsqueletoTabla /> : stock.error ? <MensajeError error={stock.error} /> : stock.filas.length === 0 ? <Vacio texto="Sin resultados" /> : (
             <div className={estiloTabla.contenedor}>
               <table className={estiloTabla.tabla}>
                 <thead><tr>
@@ -74,7 +74,7 @@ export function PestanaStock() {
         </Tarjeta>
 
         <Tarjeta titulo="Lotes por vencer">
-          {lotes.isPending ? <Cargando /> : lotes.error ? <MensajeError error={lotes.error} /> : lotes.data.data.length === 0 ? <Vacio texto="Ningún lote por vencer" /> : (
+          {lotes.isPending ? <EsqueletoTabla /> : lotes.error ? <MensajeError error={lotes.error} /> : lotes.data.data.length === 0 ? <Vacio texto="Ningún lote por vencer" /> : (
             <ul className="space-y-3">
               {lotes.data.data.map((l) => (
                 <li key={`${l.lote_id}`} className="text-sm">

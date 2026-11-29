@@ -7,7 +7,7 @@ import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useAccion } from "@/lib/acciones";
 import { Campo, FormularioAccion, Modal, campo } from "@/components/formulario";
-import { Boton, Cargando, Insignia, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import { Boton, EsqueletoTabla, Insignia, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
 
 type Categoria = components["schemas"]["Categoria"];
 type Marca = components["schemas"]["Marca"];
@@ -26,7 +26,7 @@ export function PestanaCategorias() {
       titulo="Categorías"
       acciones={<Boton onClick={() => setModal({})}><Plus className="size-4" /> Nueva categoría</Boton>}
     >
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
         <Vacio texto="Sin categorías registradas" />
       ) : (
         <div className={estiloTabla.contenedor}>
@@ -124,7 +124,7 @@ export function PestanaMarcas() {
       titulo="Marcas"
       acciones={<Boton onClick={() => setModal({})}><Plus className="size-4" /> Nueva marca</Boton>}
     >
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
         <Vacio texto="Sin marcas registradas" />
       ) : (
         <div className={estiloTabla.contenedor}>
@@ -200,7 +200,7 @@ export function PestanaAtributos() {
       titulo="Atributos de variantes (Sabores, Tamaños, Formatos)"
       acciones={<Boton onClick={() => setModal({})}><Plus className="size-4" /> Nuevo atributo</Boton>}
     >
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
         <Vacio texto="Sin atributos registrados" />
       ) : (
         <div className={estiloTabla.contenedor}>
@@ -321,7 +321,7 @@ export function PestanaSkus() {
       titulo="SKUs de inventario (unidades físicas compartidas)"
       acciones={<Boton onClick={() => setModal({})}><Plus className="size-4" /> Nuevo SKU</Boton>}
     >
-      {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
+      {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : filas.length === 0 ? (
         <Vacio texto="Sin SKUs registrados" />
       ) : (
         <div className={estiloTabla.contenedor}>

@@ -3,14 +3,14 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search } from "lucide-react";
+import { Package, Plus, Search } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, soles } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
-import { Boton, Cargando, Encabezado, ImagenSegura, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, Cargando, EsqueletoTabla, Encabezado, ImagenSegura, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { InsigniaStock } from "../inventario/insignias";
 import { EditarProducto, NuevoProducto } from "./acciones";
 import { PestanaAtributos, PestanaCategorias, PestanaMarcas, PestanaSkus } from "./catalogos";
@@ -123,7 +123,25 @@ function ProductosContenido() {
             <Boton type="submit">Buscar</Boton>
           </form>
 
-          {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="No hay productos con esos filtros" /> : (
+          {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
+            busqueda || estado || categoriaId || marcaId ? (
+              <Vacio
+                texto="No hay productos con esos filtros"
+                accion={
+                  <Boton variante="secundario" onClick={() => { setTexto(""); setBusqueda(""); setEstado(""); setCategoriaId(""); setMarcaId(""); }}>
+                    Limpiar filtros
+                  </Boton>
+                }
+              />
+            ) : (
+              <Vacio
+                icono={Package}
+                titulo="Registra tu primer producto"
+                texto="Crea tu catálogo con precios, variantes y stock por sucursal para empezar a vender."
+                accion={tienePermiso(sesion, "productos.crear") && <Boton onClick={() => setNuevo(true)}><Plus className="size-4" /> Nuevo producto</Boton>}
+              />
+            )
+          ) : (
             <div className={estiloTabla.contenedor}>
               <table className={estiloTabla.tabla}>
                 <thead><tr>

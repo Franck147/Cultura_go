@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, SearchCheck } from "lucide-react";
+import { Plus, Search, SearchCheck, Users } from "lucide-react";
 import { api, ok, ErrorApi } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useAccion } from "@/lib/acciones";
@@ -12,7 +12,7 @@ import { uuidv7 } from "@/lib/uuid";
 import { fechaHora, soles } from "@/lib/formato";
 import { PaginaAnimada } from "@/components/animacion";
 import { Campo, FormularioAccion, Modal, aDinero, campo } from "@/components/formulario";
-import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, EsqueletoTabla, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 
 type Cliente = components["schemas"]["Cliente"];
 type TipoDoc = components["schemas"]["TipoDocumentoIdentidad"];
@@ -56,7 +56,21 @@ export default function PaginaClientes() {
           <Boton type="submit">Buscar</Boton>
         </form>
 
-        {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? <Vacio texto="No hay clientes con esos filtros" /> : (
+        {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
+          busqueda || conDeuda ? (
+            <Vacio
+              texto="No hay clientes con esos filtros"
+              accion={<Boton variante="secundario" onClick={() => { setTexto(""); setBusqueda(""); setConDeuda(false); }}>Limpiar filtros</Boton>}
+            />
+          ) : (
+            <Vacio
+              icono={Users}
+              titulo="Registra tu primer cliente"
+              texto="Guarda sus datos para emitir comprobantes, vender a crédito y ver su historial de compras."
+              accion={tienePermiso(sesion, "clientes.crear") && <Boton onClick={() => setDialogo({})}><Plus className="size-4" /> Nuevo cliente</Boton>}
+            />
+          )
+        ) : (
           <div className={estiloTabla.contenedor}>
             <table className={estiloTabla.tabla}>
               <thead><tr>

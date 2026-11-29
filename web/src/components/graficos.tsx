@@ -48,6 +48,47 @@ export function Columnas({ datos, titulo }: { datos: { etiqueta: string; detalle
   );
 }
 
+/** Línea pequeña de tendencia para tarjetas KPI. El último punto se resalta. */
+export function Minigrafico({ valores, etiqueta, ancho = 72, alto = 28 }: { valores: number[]; etiqueta: string; ancho?: number; alto?: number }) {
+  const max = Math.max(...valores);
+  const min = Math.min(...valores);
+  const rango = max - min || 1;
+  const margen = 3;
+  const puntos = valores.map((v, i) => {
+    const x = margen + (i / (valores.length - 1)) * (ancho - margen * 2);
+    const y = alto - margen - ((v - min) / rango) * (alto - margen * 2);
+    return [x, y] as const;
+  });
+  const d = puntos.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const [ux, uy] = puntos[puntos.length - 1];
+  return (
+    <svg width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} role="img" aria-label={etiqueta} className="shrink-0 overflow-visible">
+      <motion.path
+        d={d}
+        fill="none"
+        stroke="var(--marca)"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={{ pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: 0.6, ease: CURVA }}
+      />
+      <motion.circle
+        cx={ux}
+        cy={uy}
+        r={3}
+        fill="var(--marca)"
+        stroke="var(--superficie)"
+        strokeWidth={1.5}
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ delay: 0.5, duration: 0.2, ease: CURVA }}
+      />
+    </svg>
+  );
+}
+
 export function Barras({ datos }: { datos: { etiqueta: string; valor: number; nota?: string }[] }) {
   const max = Math.max(...datos.map((d) => d.valor), 1);
   return (

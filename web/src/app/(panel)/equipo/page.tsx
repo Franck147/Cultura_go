@@ -10,7 +10,7 @@ import { tienePermiso } from "@/lib/sesion";
 import { avisar } from "@/lib/avisos";
 import { fechaHora } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
-import { Boton, Cargando, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, Cargando, EsqueletoTabla, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { FormEmpleado, FormInvitarEmpleado, FormRol } from "./formularios";
 
 type Empleado = components["schemas"]["Empleado"];
@@ -115,7 +115,7 @@ export default function PaginaEquipo() {
             <Boton type="submit">Buscar</Boton>
           </form>
 
-          {listaEmp.isPending ? <Cargando /> : listaEmp.error ? <MensajeError error={listaEmp.error} /> : listaEmp.filas.length === 0 ? (
+          {listaEmp.isPending ? <EsqueletoTabla /> : listaEmp.error ? <MensajeError error={listaEmp.error} /> : listaEmp.filas.length === 0 ? (
             <Vacio texto="Sin empleados encontrados" />
           ) : (
             <div className={estiloTabla.contenedor}>
@@ -161,7 +161,7 @@ export default function PaginaEquipo() {
 
       {pestana === "invitaciones" && puedeEmp && (
         <Tarjeta>
-          {invitaciones.isPending ? <Cargando /> : invitaciones.error ? <MensajeError error={invitaciones.error} /> : (invitaciones.data?.data ?? []).length === 0 ? (
+          {invitaciones.isPending ? <EsqueletoTabla /> : invitaciones.error ? <MensajeError error={invitaciones.error} /> : (invitaciones.data?.data ?? []).length === 0 ? (
             <Vacio texto="No hay invitaciones registradas" />
           ) : (
             <div className={estiloTabla.contenedor}>

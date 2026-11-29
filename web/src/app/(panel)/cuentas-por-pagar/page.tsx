@@ -10,7 +10,7 @@ import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
 import { Campo, FormularioAccion, Modal, aDinero, campo } from "@/components/formulario";
-import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, Cargando, EsqueletoTabla, Encabezado, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { PaginaAnimada } from "@/components/animacion";
 
 type CuentaPorPagar = components["schemas"]["CuentaPorPagar"];
@@ -247,7 +247,7 @@ export default function PaginaCuentasPorPagar() {
           <Boton type="submit">Filtrar</Boton>
         </form>
 
-        {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
+        {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
           <Vacio texto="Sin cuentas por pagar registradas" />
         ) : (
           <div className={estiloTabla.contenedor}>

@@ -24,13 +24,42 @@ import { tienePermiso } from "@/lib/sesion";
 import { cantidad, duracion, fechaHora, soles } from "@/lib/formato";
 import { ContenedorLista, ItemLista, PaginaAnimada } from "@/components/animacion";
 import { Barras, Columnas } from "@/components/graficos";
-import { Boton, Cargando, Encabezado, ImagenSegura, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import {
+  Boton,
+  Encabezado,
+  EsqueletoDashboard,
+  EsqueletoTabla,
+  ImagenSegura,
+  IndicadorActualizado,
+  Insignia,
+  Kpi,
+  MensajeError,
+  Tarjeta,
+  Vacio,
+  estiloTabla,
+  type Variacion,
+} from "@/components/ui";
 import { AbrirJornada, CerrarJornada, NuevoMovimiento } from "../caja/acciones";
 import { InsigniaVenta } from "../ventas/insignias";
 
 type Turno = components["schemas"]["Turno"];
 
 const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+/** El resumen se refresca solo mientras la pestaña está visible. */
+const REFRESCO_MS = 60_000;
+
+/**
+ * Compara lo vendido hoy con ayer. Como el día de hoy aún no termina, si va por debajo
+ * se muestra en tono neutro («62% de lo vendido ayer») en vez de marcarlo como caída.
+ */
+function variacionVsAyer(hoy: number, ayer: number): Variacion | undefined {
+  if (ayer <= 0) return undefined;
+  if (hoy >= ayer) {
+    const pct = Math.round(((hoy - ayer) / ayer) * 100);
+    return pct === 0 ? { texto: "Igual que ayer", tono: "neutro" } : { texto: `${pct}% sobre ayer`, tono: "sube" };
+  }
+  return { texto: `${Math.round((hoy / ayer) * 100)}% de lo vendido ayer`, tono: "neutro" };
+}
 
 export default function PaginaInicio() {
   const { id, cabecera, sesion } = useSucursal();
@@ -48,6 +77,7 @@ export default function PaginaInicio() {
     queryKey: ["dashboard", id],
     enabled: puede("dashboard.ver"),
     queryFn: () => ok(api.GET("/dashboard", { params: { header: cabecera } })),
+    refetchInterval: REFRESCO_MS,
   });
   const cajas = useQuery({
     queryKey: ["cajas", id],
@@ -58,6 +88,7 @@ export default function PaginaInicio() {
     queryKey: ["ventas-ultimas", id],
     enabled: puede("ventas.ver"),
     queryFn: () => ok(api.GET("/ventas", { params: { header: cabecera, query: { limit: 6 } } })),
+    refetchInterval: REFRESCO_MS,
   });
 
   if (!puede("dashboard.ver")) {
@@ -68,7 +99,7 @@ export default function PaginaInicio() {
       </PaginaAnimada>
     );
   }
-  if (dash.isPending) return <PaginaAnimada><Encabezado titulo="Inicio" /><Cargando /></PaginaAnimada>;
+  if (dash.isPending) return <PaginaAnimada><Encabezado titulo="Inicio" /><EsqueletoDashboard /></PaginaAnimada>;
   if (dash.error) return <PaginaAnimada><Encabezado titulo="Inicio" /><MensajeError error={dash.error} /></PaginaAnimada>;
 
   const d = dash.data;
@@ -85,6 +116,8 @@ export default function PaginaInicio() {
     };
   });
   const semana = tendencia.reduce((s, p) => s + p.valor, 0);
+  // `tendencia` trae exactamente 7 días terminando hoy (el backend completa los días sin ventas con 0).
+  const vsAyer = variacionVsAyer(tendencia.at(-1)?.valor ?? 0, tendencia.at(-2)?.valor ?? 0);
   const logoUrl = emp?.logo_url ?? sesion?.perfil.empresa.logo_url;
   const nombreEmpresa = emp?.nombre_comercial ?? sesion?.perfil.empresa.nombre_comercial ?? "Cultura Fit";
 
@@ -95,6 +128,14 @@ export default function PaginaInicio() {
         descripcion={`Resumen operativo en ${sucursal?.nombre ?? "la sucursal"}`}
         acciones={
           <div className="flex flex-wrap items-center gap-2">
+            <IndicadorActualizado
+              actualizadoEn={dash.dataUpdatedAt}
+              actualizando={dash.isFetching}
+              onActualizar={() => {
+                void dash.refetch();
+                void ultimas.refetch();
+              }}
+            />
             {puede("caja.ingreso") && turnoActivo && (
               <Boton variante="secundario" onClick={() => setModalMovimiento("INGRESO")}>
                 <ArrowDownLeft className="size-4 text-emerald-600 dark:text-emerald-400" /> Ingreso
@@ -201,7 +242,14 @@ export default function PaginaInicio() {
 
       <ContenedorLista className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <ItemLista>
-          <Kpi etiqueta="Vendido hoy" icono={<TrendingUp className="size-4" />} valor={soles(d.total_vendido)} detalle={`${d.cantidad_ventas} ventas`} />
+          <Kpi
+            etiqueta="Vendido hoy"
+            icono={<TrendingUp className="size-4" />}
+            valor={soles(d.total_vendido)}
+            variacion={vsAyer}
+            serie={tendencia.map((p) => p.valor)}
+            detalle={`${d.cantidad_ventas} ${d.cantidad_ventas === 1 ? "venta" : "ventas"}`}
+          />
         </ItemLista>
         <ItemLista>
           <Kpi etiqueta="Ticket promedio" icono={<Receipt className="size-4" />} valor={soles(d.ticket_promedio)} detalle={`Semana: ${soles(semana)}`} />
@@ -285,11 +333,21 @@ export default function PaginaInicio() {
             }
           >
             {ultimas.isPending ? (
-              <Cargando />
+              <EsqueletoTabla filas={4} columnas={3} />
             ) : ultimas.error ? (
               <MensajeError error={ultimas.error} />
             ) : ultimas.data.data.length === 0 ? (
-              <Vacio texto="Aún no hay ventas" />
+              <Vacio
+                icono={ShoppingBag}
+                texto="Aún no hay ventas"
+                accion={
+                  puede("ventas.crear") && (
+                    <Link href="/vender" className="text-sm font-medium text-marca hover:underline">
+                      Registrar la primera venta
+                    </Link>
+                  )
+                }
+              />
             ) : (
               <div className={estiloTabla.contenedor}>
                 <table className="w-full text-left text-sm">

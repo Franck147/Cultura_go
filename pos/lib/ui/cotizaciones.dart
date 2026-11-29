@@ -178,9 +178,18 @@ class _PantallaCotizacionesState extends ConsumerState<PantallaCotizaciones> {
                     ),
                     const SizedBox(height: 12),
                     if (_cargando)
-                      const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                      const EsqueletoLista()
                     else if (_items.isEmpty)
-                      const EstadoVacio(texto: 'Sin cotizaciones registradas', icono: Icons.request_quote_outlined)
+                      _buscar.text.trim().isEmpty && _estado.isEmpty
+                          ? EstadoVacio(
+                              icono: Icons.request_quote_outlined,
+                              titulo: 'Crea tu primera cotización',
+                              texto: 'Arma un presupuesto, compártelo en PDF o por WhatsApp y conviértelo en venta cuando el cliente acepte.',
+                              accion: s.puede('cotizaciones.crear')
+                                  ? FilledButton.icon(onPressed: _nuevaCotizacion, icon: const Icon(Icons.add, size: 17), label: const Text('Nueva cotización'))
+                                  : null,
+                            )
+                          : const EstadoVacio(texto: 'Sin cotizaciones con esos filtros', icono: Icons.request_quote_outlined)
                     else
                       Column(
                         children: [

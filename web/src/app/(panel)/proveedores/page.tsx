@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus, Search } from "lucide-react";
+import { Pencil, Plus, Search, Truck } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useAccion } from "@/lib/acciones";
@@ -9,7 +9,7 @@ import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { PaginaAnimada } from "@/components/animacion";
 import { Campo, FormularioAccion, Modal, campo } from "@/components/formulario";
-import { Boton, Cargando, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, EsqueletoTabla, Encabezado, Insignia, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 
 type Proveedor = components["schemas"]["Proveedor"];
 type TipoDoc = components["schemas"]["TipoDocumentoIdentidad"];
@@ -49,8 +49,20 @@ export default function PaginaProveedores() {
           <Boton type="submit">Buscar</Boton>
         </form>
 
-        {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
-          <Vacio texto="No hay proveedores registrados" />
+        {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
+          busqueda ? (
+            <Vacio
+              texto="No hay proveedores con esa búsqueda"
+              accion={<Boton variante="secundario" onClick={() => { setTexto(""); setBusqueda(""); }}>Limpiar búsqueda</Boton>}
+            />
+          ) : (
+            <Vacio
+              icono={Truck}
+              titulo="Agrega tu primer proveedor"
+              texto="Registra a tus distribuidores para cargar compras al inventario y controlar lo que les debes."
+              accion={<Boton onClick={() => setDialogo({})}><Plus className="size-4" /> Nuevo proveedor</Boton>}
+            />
+          )
         ) : (
           <div className={estiloTabla.contenedor}>
             <table className={estiloTabla.tabla}>

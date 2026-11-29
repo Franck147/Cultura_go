@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,16 +30,49 @@ class PantallaDashboard extends ConsumerStatefulWidget {
   ConsumerState<PantallaDashboard> createState() => _PantallaDashboardState();
 }
 
+/// Compara lo vendido hoy con ayer. Como el día aún no termina, si va por debajo
+/// se muestra en tono neutro («62% de lo vendido ayer») en vez de marcarlo como caída.
+VariacionKpi? variacionVsAyer(double hoy, double ayer) {
+  if (ayer <= 0) return null;
+  if (hoy >= ayer) {
+    final pct = ((hoy - ayer) / ayer * 100).round();
+    return pct == 0 ? const VariacionKpi('Igual que ayer', TonoVariacion.neutro) : VariacionKpi('$pct% sobre ayer', TonoVariacion.sube);
+  }
+  return VariacionKpi('${(hoy / ayer * 100).round()}% de lo vendido ayer', TonoVariacion.neutro);
+}
+
+String _haceCuanto(Duration d) {
+  if (d.inSeconds < 30) return 'hace un momento';
+  if (d.inMinutes < 1) return 'hace menos de 1 min';
+  if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
+  return 'hace ${d.inHours} h';
+}
+
 class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
+  /// El resumen se refresca solo mientras la app está en primer plano.
+  static const _intervaloRefresco = Duration(seconds: 60);
+
   Map<String, dynamic>? _dash;
   bool _cargando = true;
   bool _offline = false;
   String? _sucursalCargada;
+  DateTime? _actualizadoEn;
+  Timer? _refresco;
 
   @override
   void initState() {
     super.initState();
     Future.microtask(_cargar);
+    _refresco = Timer.periodic(_intervaloRefresco, (_) {
+      final enPrimerPlano = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (mounted && enPrimerPlano && !_cargando) _cargar();
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresco?.cancel();
+    super.dispose();
   }
 
   Future<void> _cargar() async {
@@ -47,21 +82,21 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
       setState(() => _cargando = false);
       return;
     }
-    setState(() {
-      _cargando = true;
-      _offline = false;
-    });
+    // `_offline` se conserva hasta saber el resultado, para que el aviso no parpadee en cada refresco automático.
+    setState(() => _cargando = true);
     try {
       final r = await ref.read(apiProvider).get('/dashboard');
       if (!mounted) return;
       setState(() {
         _dash = r;
         _cargando = false;
+        _offline = false;
+        _actualizadoEn = DateTime.now();
       });
-    } on ErrorApi catch (e) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _offline = e.sinConexion;
+        _offline = e is ErrorApi && e.sinConexion;
         _cargando = false;
       });
     }
@@ -113,6 +148,10 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
     final reponer = (d?['reponer_pronto'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
 
     final totalLocal = ventasLocales.where((v) => v.estado != 'RECHAZADA').fold<int>(0, (acc, v) => acc + v.total);
+    // `tendencia` trae exactamente 7 días terminando hoy (el backend completa los días sin ventas con 0).
+    final serieVentas = [for (final t in tendencia) t.valor];
+    final vsAyer = serieVentas.length >= 2 ? variacionVsAyer(serieVentas.last, serieVentas[serieVentas.length - 2]) : null;
+    final actualizado = _actualizadoEn;
 
     return RefreshIndicator(
       onRefresh: _cargar,
@@ -124,6 +163,19 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
               titulo: 'Inicio',
               descripcion: 'Resumen operativo en ${s.sucursal}',
               acciones: [
+                TextButton.icon(
+                  onPressed: _cargando ? null : _cargar,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: Text(
+                    _cargando
+                        ? 'Actualizando…'
+                        : actualizado != null
+                            ? 'Actualizado ${_haceCuanto(DateTime.now().difference(actualizado))}'
+                            : 'Actualizar',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  style: TextButton.styleFrom(foregroundColor: p.tenue),
+                ),
                 if (s.puede('caja.ingreso') && turnoLocal != null)
                   OutlinedButton.icon(
                     onPressed: () => widget.abrirMovimiento('INGRESO'),
@@ -199,7 +251,56 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
             ),
             const SizedBox(height: 16),
             if (_cargando && d == null)
-              const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+              LayoutBuilder(builder: (_, box) {
+                final w = colsKpi == 1 ? box.maxWidth : (box.maxWidth - (colsKpi - 1) * 12) / colsKpi;
+                return PulsoEsqueleto(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (var i = 0; i < 4; i++)
+                            Container(
+                              width: w,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(color: p.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.borde)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  BloqueEsqueleto(ancho: w * 0.45, alto: 12),
+                                  const SizedBox(height: 12),
+                                  BloqueEsqueleto(ancho: w * 0.6, alto: 22),
+                                  const SizedBox(height: 10),
+                                  BloqueEsqueleto(ancho: w * 0.35, alto: 10),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        height: 200,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(color: p.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.borde)),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final h in const [0.45, 0.7, 0.55, 0.85, 0.6, 0.95, 0.4])
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                  child: FractionallySizedBox(heightFactor: h, alignment: Alignment.bottomCenter, child: const BloqueEsqueleto(alto: double.infinity, radio: 4)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              })
             else ...[
               LayoutBuilder(builder: (_, box) {
                 final w = colsKpi == 1 ? box.maxWidth : (box.maxWidth - (colsKpi - 1) * 12) / colsKpi;
@@ -213,6 +314,8 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
                         etiqueta: 'Vendido hoy',
                         icono: Icons.trending_up,
                         valor: d != null ? _solesTexto(d['total_vendido']) : Dinero.mostrar(totalLocal),
+                        variacion: d != null ? vsAyer : null,
+                        serie: d != null && serieVentas.length > 1 ? serieVentas : null,
                         detalle: d != null ? '${d['cantidad_ventas'] ?? 0} ventas' : '${ventasLocales.length} en este turno',
                       ),
                     ),

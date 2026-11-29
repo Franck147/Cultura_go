@@ -10,7 +10,7 @@ import { tienePermiso } from "@/lib/sesion";
 import { hoyLima } from "@/lib/formato";
 import { avisar } from "@/lib/avisos";
 import { PaginaAnimada } from "@/components/animacion";
-import { Boton, Cargando, Encabezado, MensajeError, Tarjeta, Vacio, estiloCampo } from "@/components/ui";
+import { Boton, EsqueletoTabla, Encabezado, MensajeError, Tarjeta, Vacio, estiloCampo } from "@/components/ui";
 import {
   VistaBajoStock,
   VistaCompras,
@@ -228,7 +228,7 @@ export default function PaginaReportes() {
       </Tarjeta>
 
       {query.isPending ? (
-        <Cargando />
+        <EsqueletoTabla />
       ) : query.error ? (
         <MensajeError error={query.error} />
       ) : query.data ? (

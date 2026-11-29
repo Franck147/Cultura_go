@@ -118,15 +118,34 @@ class TarjetaCultura extends StatelessWidget {
   }
 }
 
+enum TonoVariacion { sube, baja, neutro }
+
+/// Comparación de un KPI con un período anterior, p. ej. «12% sobre ayer».
+class VariacionKpi {
+  const VariacionKpi(this.texto, this.tono);
+  final String texto;
+  final TonoVariacion tono;
+}
+
 class KpiCultura extends StatelessWidget {
-  const KpiCultura({super.key, required this.etiqueta, required this.valor, this.detalle, this.icono});
+  const KpiCultura({super.key, required this.etiqueta, required this.valor, this.detalle, this.icono, this.variacion, this.serie});
   final String etiqueta, valor;
   final String? detalle;
   final IconData? icono;
+  final VariacionKpi? variacion;
+
+  /// Valores recientes (del más antiguo al más nuevo) para el minigráfico.
+  final List<double>? serie;
 
   @override
   Widget build(BuildContext context) {
     final p = context.paleta;
+    final v = variacion;
+    final (fondoV, tintaV, iconoV) = switch (v?.tono) {
+      TonoVariacion.sube => (p.verdeFondo, p.verdeTexto, Icons.north_east),
+      TonoVariacion.baja => (p.rojoFondo, p.rojoTexto, Icons.south_east),
+      _ => (p.superficieAlt, p.tenue, null),
+    };
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -146,15 +165,44 @@ class KpiCultura extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            valor,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: p.tinta,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Text(
+                  valor,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: p.tinta,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (serie != null && serie!.length > 1) ...[
+                const SizedBox(width: 8),
+                MiniGrafico(valores: serie!, etiqueta: 'Evolución de ${etiqueta.toLowerCase()}'),
+              ],
+            ],
           ),
+          if (v != null) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: fondoV, borderRadius: BorderRadius.circular(6)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (iconoV != null) ...[Icon(iconoV, size: 12, color: tintaV), const SizedBox(width: 3)],
+                  Flexible(
+                    child: Text(v.texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tintaV)),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (detalle != null) ...[
             const SizedBox(height: 4),
             Text(detalle!, style: TextStyle(fontSize: 12, color: p.tenue), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -197,27 +245,213 @@ class EncabezadoSeccion extends StatelessWidget {
 }
 
 class EstadoVacio extends StatelessWidget {
-  const EstadoVacio({super.key, required this.texto, this.icono = Icons.inbox_outlined});
+  const EstadoVacio({super.key, required this.texto, this.icono = Icons.inbox_outlined, this.titulo, this.accion});
   final String texto;
   final IconData icono;
+
+  /// Con título, el estado vacío invita a actuar: título + descripción + acción.
+  final String? titulo;
+  final Widget? accion;
 
   @override
   Widget build(BuildContext context) {
     final p = context.paleta;
+    if (titulo == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icono, size: 32, color: p.tenue),
+              const SizedBox(height: 8),
+              Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.tenue)),
+              if (accion != null) ...[const SizedBox(height: 10), accion!],
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icono, size: 32, color: p.tenue),
-            const SizedBox(height: 8),
-            Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.tenue)),
-          ],
+        padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(color: p.marcaSuave, shape: BoxShape.circle),
+                child: Icon(icono, size: 22, color: p.marca),
+              ),
+              const SizedBox(height: 12),
+              Text(titulo!, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.tinta)),
+              const SizedBox(height: 4),
+              Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.tenue, height: 1.4)),
+              if (accion != null) ...[const SizedBox(height: 16), accion!],
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Hace pulsar suavemente a su contenido mientras carga (se desactiva con «reducir movimiento»).
+class PulsoEsqueleto extends StatefulWidget {
+  const PulsoEsqueleto({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<PulsoEsqueleto> createState() => _PulsoEsqueletoState();
+}
+
+class _PulsoEsqueletoState extends State<PulsoEsqueleto> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final Animation<double> _opacidad = Tween<double>(begin: 1, end: 0.45).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final contenido = Semantics(label: 'Cargando', child: ExcludeSemantics(child: widget.child));
+    if (MediaQuery.disableAnimationsOf(context)) return contenido;
+    return FadeTransition(opacity: _opacidad, child: contenido);
+  }
+}
+
+/// Bloque gris de un esqueleto de carga. Úsalo dentro de [PulsoEsqueleto].
+class BloqueEsqueleto extends StatelessWidget {
+  const BloqueEsqueleto({super.key, this.ancho, this.alto = 12, this.radio = 6});
+  final double? ancho;
+  final double alto;
+  final double radio;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: ancho,
+      height: alto,
+      decoration: BoxDecoration(color: context.paleta.superficieAlt, borderRadius: BorderRadius.circular(radio)),
+    );
+  }
+}
+
+/// Esqueleto con forma de lista (título, subtítulo y monto) para la carga inicial de pantallas.
+class EsqueletoLista extends StatelessWidget {
+  const EsqueletoLista({super.key, this.filas = 6});
+  final int filas;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.paleta;
+    const anchos = [0.7, 0.5, 0.62, 0.4, 0.55, 0.66];
+    return PulsoEsqueleto(
+      child: Column(
+        children: [
+          for (var i = 0; i < filas; i++)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(border: i == filas - 1 ? null : Border(bottom: BorderSide(color: p.borde))),
+              child: LayoutBuilder(
+                builder: (_, box) => Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          BloqueEsqueleto(ancho: box.maxWidth * anchos[i % anchos.length], alto: 13),
+                          const SizedBox(height: 7),
+                          BloqueEsqueleto(ancho: box.maxWidth * 0.3, alto: 10),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    const BloqueEsqueleto(ancho: 64, alto: 13),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Línea pequeña de tendencia para tarjetas KPI. El último punto se resalta.
+class MiniGrafico extends StatelessWidget {
+  const MiniGrafico({super.key, required this.valores, required this.etiqueta, this.ancho = 72, this.alto = 28});
+  final List<double> valores;
+  final String etiqueta;
+  final double ancho, alto;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.paleta;
+    final sinAnimacion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: etiqueta,
+      image: true,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: sinAnimacion ? 1 : 0, end: 1),
+        duration: const Duration(milliseconds: 600),
+        curve: curvaCultura,
+        builder: (_, progreso, _) => CustomPaint(
+          size: Size(ancho, alto),
+          painter: _PintorMiniGrafico(valores, progreso, p.marca, p.superficie),
+        ),
+      ),
+    );
+  }
+}
+
+class _PintorMiniGrafico extends CustomPainter {
+  _PintorMiniGrafico(this.valores, this.progreso, this.color, this.fondo);
+  final List<double> valores;
+  final double progreso;
+  final Color color, fondo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const margen = 3.0;
+    final maximo = valores.reduce((a, b) => a > b ? a : b);
+    final minimo = valores.reduce((a, b) => a < b ? a : b);
+    final rango = (maximo - minimo) == 0 ? 1 : maximo - minimo;
+    final puntos = [
+      for (var i = 0; i < valores.length; i++)
+        Offset(
+          margen + i / (valores.length - 1) * (size.width - margen * 2),
+          size.height - margen - (valores[i] - minimo) / rango * (size.height - margen * 2),
+        ),
+    ];
+    final camino = Path()..moveTo(puntos.first.dx, puntos.first.dy);
+    for (final pt in puntos.skip(1)) {
+      camino.lineTo(pt.dx, pt.dy);
+    }
+    final trazo = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final m in camino.computeMetrics()) {
+      canvas.drawPath(m.extractPath(0, m.length * progreso), trazo);
+    }
+    if (progreso >= 0.95) {
+      canvas.drawCircle(puntos.last, 4, Paint()..color = fondo);
+      canvas.drawCircle(puntos.last, 3, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorMiniGrafico old) =>
+      old.progreso != progreso || old.color != color || old.fondo != fondo || !identical(old.valores, valores);
 }
 
 class BannerAviso extends StatelessWidget {

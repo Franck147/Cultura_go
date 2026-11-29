@@ -11,7 +11,7 @@ import { tienePermiso } from "@/lib/sesion";
 import { cantidad, fecha, fechaHora, hoyLima, soles } from "@/lib/formato";
 import { PaginaAnimada, PanelLateral } from "@/components/animacion";
 import { TicketImpresion, enlaceWhatsAppTicket } from "@/components/ticket-impresion";
-import { Boton, Cargando, Encabezado, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
+import { Boton, Cargando, EsqueletoTabla, Encabezado, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { InsigniaVenta } from "./insignias";
 import { AnularVenta, DevolverVenta, RegistrarAbono } from "./acciones";
 
@@ -78,7 +78,7 @@ export default function PaginaVentas() {
           <Boton type="submit">Buscar</Boton>
         </form>
 
-        {lista.isPending ? <Cargando /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
+        {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
           <Vacio texto="No hay ventas con esos filtros" />
         ) : (
           <div className={estiloTabla.contenedor}>

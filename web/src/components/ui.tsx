@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { AlertTriangle, ImageOff, Inbox, Loader2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, ImageOff, Inbox, Loader2, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import { ErrorApi, urlAsset } from "@/lib/api/cliente";
 import { CURVA } from "./animacion";
+import { Minigrafico } from "./graficos";
 
 export function Encabezado({ titulo, descripcion, acciones }: { titulo: string; descripcion?: string; acciones?: ReactNode }) {
   return (
@@ -32,18 +33,52 @@ export function Tarjeta({ titulo, children, className = "", acciones }: { titulo
   );
 }
 
-export function Kpi({ etiqueta, valor, detalle, icono }: { etiqueta: string; valor: ReactNode; detalle?: ReactNode; icono?: ReactNode }) {
+export type Variacion = { texto: string; tono: "sube" | "baja" | "neutro" };
+
+const TONOS_VARIACION: Record<Variacion["tono"], string> = {
+  sube: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+  baja: "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300",
+  neutro: "bg-superficie-alt text-tenue",
+};
+
+export function Kpi({
+  etiqueta,
+  valor,
+  detalle,
+  icono,
+  variacion,
+  serie,
+}: {
+  etiqueta: string;
+  valor: ReactNode;
+  detalle?: ReactNode;
+  icono?: ReactNode;
+  /** Comparación con un período anterior, p. ej. «12% sobre ayer». */
+  variacion?: Variacion;
+  /** Valores recientes (del más antiguo al más nuevo) para el minigráfico. */
+  serie?: number[];
+}) {
+  const Flecha = variacion?.tono === "sube" ? ArrowUpRight : variacion?.tono === "baja" ? ArrowDownRight : null;
   return (
     <motion.div
       whileHover={{ y: -1 }}
       transition={{ duration: 0.15, ease: CURVA }}
-      className="rounded-xl border border-borde bg-superficie p-5 shadow-sm transition-colors"
+      className="h-full rounded-xl border border-borde bg-superficie p-5 shadow-sm transition-colors"
     >
       <div className="flex items-center justify-between text-sm text-tenue">
         <span>{etiqueta}</span>
         {icono && <span className="text-marca">{icono}</span>}
       </div>
-      <div className="mt-2 text-2xl font-semibold tabular-nums text-tinta">{valor}</div>
+      <div className="mt-2 flex items-end justify-between gap-3">
+        <div className="text-2xl font-semibold tabular-nums text-tinta">{valor}</div>
+        {serie && serie.length > 1 && <Minigrafico valores={serie} etiqueta={`Evolución de ${etiqueta.toLowerCase()}`} />}
+      </div>
+      {variacion && (
+        <span className={`mt-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium ${TONOS_VARIACION[variacion.tono]}`}>
+          {Flecha && <Flecha className="size-3.5" aria-hidden />}
+          {variacion.texto}
+        </span>
+      )}
       {detalle && <div className="mt-1 text-xs text-tenue">{detalle}</div>}
     </motion.div>
   );
@@ -109,11 +144,142 @@ export function MensajeError({ error }: { error: unknown }) {
   );
 }
 
-export function Vacio({ texto }: { texto: string }) {
+export function Vacio({
+  texto,
+  titulo,
+  accion,
+  icono: Icono = Inbox,
+}: {
+  texto: string;
+  /** Con título, el estado vacío invita a actuar: título + descripción + acción. */
+  titulo?: string;
+  accion?: ReactNode;
+  icono?: React.ComponentType<{ className?: string }>;
+}) {
+  if (!titulo) {
+    return (
+      <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-tenue">
+        <Icono className="size-6" aria-hidden />
+        {texto}
+        {accion && <div className="mt-2 flex flex-wrap justify-center gap-2">{accion}</div>}
+      </div>
+    );
+  }
   return (
-    <div className="flex flex-col items-center gap-2 py-10 text-sm text-tenue">
-      <Inbox className="size-6" aria-hidden />
-      {texto}
+    <div className="flex flex-col items-center px-4 py-12 text-center">
+      <span className="grid size-12 place-items-center rounded-full bg-marca-suave text-marca">
+        <Icono className="size-5" aria-hidden />
+      </span>
+      <p className="mt-3 text-sm font-semibold text-tinta">{titulo}</p>
+      <p className="mt-1 max-w-sm text-sm text-tenue">{texto}</p>
+      {accion && <div className="mt-4 flex flex-wrap justify-center gap-2">{accion}</div>}
+    </div>
+  );
+}
+
+function haceCuanto(ms: number) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 30) return "hace un momento";
+  const m = Math.floor(s / 60);
+  if (m < 1) return "hace menos de 1 min";
+  if (m < 60) return `hace ${m} min`;
+  return `hace ${Math.round(m / 60)} h`;
+}
+
+/** «Actualizado hace 2 min» + botón para refrescar a mano. */
+export function IndicadorActualizado({
+  actualizadoEn,
+  actualizando,
+  onActualizar,
+}: {
+  actualizadoEn: number;
+  actualizando: boolean;
+  onActualizar: () => void;
+}) {
+  // Parte de `actualizadoEn` (no de Date.now()) para no leer la hora durante el render;
+  // el intervalo la avanza después.
+  const [ahora, setAhora] = useState(actualizadoEn);
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const texto = actualizadoEn ? `Actualizado ${haceCuanto(Math.max(ahora, actualizadoEn) - actualizadoEn)}` : "Actualizando…";
+  return (
+    <button
+      type="button"
+      onClick={onActualizar}
+      disabled={actualizando}
+      title="Actualizar ahora"
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-tenue transition-colors hover:bg-superficie-alt hover:text-tinta disabled:cursor-default"
+    >
+      <RefreshCw className={`size-3.5 ${actualizando ? "motion-safe:animate-spin" : ""}`} aria-hidden />
+      <span aria-live="polite">{actualizando ? "Actualizando…" : texto}</span>
+    </button>
+  );
+}
+
+/** Bloque gris que pulsa mientras carga el contenido (respeta «reducir movimiento»). */
+export function Esqueleto({ className = "", style }: { className?: string; style?: React.CSSProperties }) {
+  return <div aria-hidden style={style} className={`rounded-md bg-superficie-alt motion-safe:animate-pulse ${className}`} />;
+}
+
+const ANCHOS = ["w-3/4", "w-1/2", "w-2/3", "w-1/3", "w-5/6"];
+
+export function EsqueletoTabla({ filas = 6, columnas = 4 }: { filas?: number; columnas?: number }) {
+  return (
+    <div role="status" aria-label="Cargando" className="overflow-hidden rounded-lg border border-borde">
+      <div className="flex gap-4 border-b border-borde bg-superficie-alt/60 px-4 py-3">
+        {Array.from({ length: columnas }, (_, c) => (
+          <Esqueleto key={c} className="h-3 flex-1 bg-borde" />
+        ))}
+      </div>
+      {Array.from({ length: filas }, (_, f) => (
+        <div key={f} className="flex items-center gap-4 border-b border-borde px-4 py-3.5 last:border-b-0">
+          {Array.from({ length: columnas }, (_, c) => (
+            <div key={c} className="flex-1">
+              <Esqueleto className={`h-3.5 ${ANCHOS[(f + c) % ANCHOS.length]}`} />
+            </div>
+          ))}
+        </div>
+      ))}
+      <span className="sr-only">Cargando…</span>
+    </div>
+  );
+}
+
+export function EsqueletoDashboard() {
+  return (
+    <div role="status" aria-label="Cargando resumen" className="space-y-6">
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Esqueleto className="h-20 rounded-xl lg:col-span-5" />
+        <Esqueleto className="h-20 rounded-xl lg:col-span-7" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="rounded-xl border border-borde bg-superficie p-5 shadow-sm">
+            <Esqueleto className="h-3.5 w-1/2" />
+            <Esqueleto className="mt-3 h-7 w-2/3" />
+            <Esqueleto className="mt-3 h-3 w-1/3" />
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-6 xl:grid-cols-3">
+        <div className="rounded-xl border border-borde bg-superficie p-5 shadow-sm xl:col-span-2">
+          <Esqueleto className="h-3.5 w-1/3" />
+          <div className="mt-6 flex h-40 items-end gap-3">
+            {[45, 70, 55, 85, 60, 95, 40].map((h, i) => (
+              <Esqueleto key={i} className="flex-1 rounded-b-none" style={{ height: `${h}%` }} />
+            ))}
+          </div>
+        </div>
+        <div className="space-y-4 rounded-xl border border-borde bg-superficie p-5 shadow-sm">
+          <Esqueleto className="h-3.5 w-1/2" />
+          {Array.from({ length: 4 }, (_, i) => (
+            <Esqueleto key={i} className="h-2.5" />
+          ))}
+        </div>
+      </div>
+      <span className="sr-only">Cargando…</span>
     </div>
   );
 }

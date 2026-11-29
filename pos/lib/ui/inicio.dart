@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,44 +24,121 @@ import 'vender.dart';
 import 'ventas.dart';
 
 class _NavItem {
-  const _NavItem(this.id, this.etiqueta, this.subtitulo, this.icono, {this.permiso, this.secundario = false});
+  const _NavItem(this.id, this.etiqueta, this.subtitulo, this.icono, {this.permiso});
   final String id, etiqueta, subtitulo;
   final IconData icono;
   final bool Function(Sesion s)? permiso;
-  final bool secundario;
 }
 
-final _itemsNav = <_NavItem>[
+class _GrupoNav {
+  const _GrupoNav(this.id, this.etiqueta, this.items, {this.abiertoPorDefecto = false});
+  final String id, etiqueta;
+  final List<_NavItem> items;
+  final bool abiertoPorDefecto;
+}
+
+// Misma estructura que el panel web (`web/src/lib/navegacion.ts`): accesos fijos + grupos en acordeón.
+final _fijosNav = <_NavItem>[
   _NavItem('inicio', 'Inicio', 'Resumen operativo del día', Icons.dashboard_outlined, permiso: (s) => s.puede('dashboard.ver')),
   _NavItem('vender', 'Vender', 'Punto de venta offline-first', Icons.shopping_cart_outlined, permiso: (s) => s.puede('ventas.crear')),
-  _NavItem('ventas', 'Ventas', 'Historial, abonos y anulaciones', Icons.receipt_long_outlined, permiso: (s) => s.puede('ventas.ver')),
-  _NavItem('cotizaciones', 'Cotizaciones', 'Presupuestos y conversión a venta', Icons.request_quote_outlined, permiso: (s) => s.puede('cotizaciones.ver')),
-  _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.inventory_2_outlined, permiso: (s) => s.puede('inventario.ver')),
-  _NavItem('productos', 'Productos', 'Catálogo maestro y variantes', Icons.category_outlined, permiso: (s) => s.puede('productos.ver')),
   _NavItem('caja', 'Caja', 'Turnos, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
-  _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
-  _NavItem('reportes', 'Reportes', '11 reportes JSON y CSV', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
-  _NavItem('cuentas_por_pagar', 'Cuentas por pagar', 'Deudas con proveedores y pagos', Icons.account_balance_wallet_outlined, permiso: (s) => s.puede('cxp.ver'), secundario: true),
-  _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar'), secundario: true),
-  _NavItem('equipo', 'Equipo y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar'), secundario: true),
-  _NavItem(
-    'configuracion',
-    'Configuración',
-    'Empresa, sucursales y pagos',
-    Icons.settings_outlined,
-    permiso: (s) =>
-        s.puede('empresa.configurar') ||
-        s.puede('empresa.integraciones') ||
-        s.puede('sucursales.gestionar') ||
-        s.puede('metodos_pago.gestionar') ||
-        s.puede('series.gestionar') ||
-        s.puede('impresoras.configurar') ||
-        s.puede('suscripcion.gestionar'),
-    secundario: true,
-  ),
-  const _NavItem('sincronizar', 'Sincronizar', 'Estado offline y cola local', Icons.cloud_sync_outlined, secundario: true),
-  const _NavItem('perfil', 'Mi perfil', 'Tema, contraseña y PIN', Icons.person_outline, secundario: true),
 ];
+
+final _gruposNav = <_GrupoNav>[
+  _GrupoNav('comercial', 'Comercial', abiertoPorDefecto: true, [
+    _NavItem('ventas', 'Ventas', 'Historial, abonos y anulaciones', Icons.receipt_long_outlined, permiso: (s) => s.puede('ventas.ver')),
+    _NavItem('cotizaciones', 'Cotizaciones', 'Presupuestos y conversión a venta', Icons.request_quote_outlined, permiso: (s) => s.puede('cotizaciones.ver')),
+    _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
+  ]),
+  _GrupoNav('catalogo', 'Catálogo e inventario', abiertoPorDefecto: true, [
+    _NavItem('productos', 'Productos', 'Catálogo maestro y variantes', Icons.category_outlined, permiso: (s) => s.puede('productos.ver')),
+    _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.inventory_2_outlined, permiso: (s) => s.puede('inventario.ver')),
+  ]),
+  _GrupoNav('finanzas', 'Compras y finanzas', [
+    _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar')),
+    _NavItem('cuentas_por_pagar', 'Cuentas por pagar', 'Deudas con proveedores y pagos', Icons.account_balance_wallet_outlined, permiso: (s) => s.puede('cxp.ver')),
+    _NavItem('reportes', 'Reportes', '11 reportes JSON y CSV', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
+  ]),
+  _GrupoNav('ajustes', 'Ajustes', [
+    _NavItem('equipo', 'Equipo y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar')),
+    _NavItem(
+      'configuracion',
+      'Configuración',
+      'Empresa, sucursales y pagos',
+      Icons.settings_outlined,
+      permiso: (s) =>
+          s.puede('empresa.configurar') ||
+          s.puede('empresa.integraciones') ||
+          s.puede('sucursales.gestionar') ||
+          s.puede('metodos_pago.gestionar') ||
+          s.puede('series.gestionar') ||
+          s.puede('impresoras.configurar') ||
+          s.puede('suscripcion.gestionar'),
+    ),
+    const _NavItem('sincronizar', 'Sincronizar', 'Estado offline y cola local', Icons.cloud_sync_outlined),
+    const _NavItem('perfil', 'Mi perfil', 'Tema, contraseña y PIN', Icons.person_outline),
+  ]),
+];
+
+final _itemsNav = <_NavItem>[..._fijosNav, for (final g in _gruposNav) ...g.items];
+
+String? _grupoDe(String moduloId) => _gruposNav.where((g) => g.items.any((m) => m.id == moduloId)).firstOrNull?.id;
+
+/// Grupos del acordeón abiertos/cerrados por el usuario, persistidos en el ajuste local `menu_grupos`.
+class _MenuGruposNotifier extends Notifier<Map<String, bool>> {
+  static const _clave = 'menu_grupos';
+
+  @override
+  Map<String, bool> build() {
+    Future.microtask(_cargar);
+    return const {};
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final j = await ref.read(baseLocalProvider).ajusteJson(_clave);
+      if (j == null) return;
+      final guardado = {for (final e in j.entries) if (e.value is bool) e.key: e.value as bool};
+      state = {...guardado, ...state};
+    } catch (_) {
+      // ajuste corrupto o ausente: se usan los valores por defecto
+    }
+  }
+
+  bool abierto(_GrupoNav g) => state[g.id] ?? g.abiertoPorDefecto;
+
+  /// Con [unico], abrir un grupo cierra los demás (drawer en móvil/tablet).
+  void fijar(String id, bool abierto, {bool unico = false}) {
+    final nuevo = {...state, id: abierto};
+    if (unico && abierto) {
+      for (final g in _gruposNav) {
+        if (g.id != id) nuevo[g.id] = false;
+      }
+    }
+    _guardar(nuevo);
+  }
+
+  /// Asegura que el grupo del módulo actual quede desplegado.
+  void abrir(String id) {
+    if (state[id] == true) return;
+    final g = _gruposNav.where((x) => x.id == id).firstOrNull;
+    if (state[id] == null && (g?.abiertoPorDefecto ?? false)) return;
+    _guardar({...state, id: true});
+  }
+
+  void _guardar(Map<String, bool> nuevo) {
+    state = nuevo;
+    unawaited(_persistir(nuevo));
+  }
+
+  Future<void> _persistir(Map<String, bool> v) async {
+    try {
+      await ref.read(baseLocalProvider).guardarAjusteJson(_clave, v);
+    } catch (_) {}
+  }
+}
+
+final _menuGruposProvider = NotifierProvider<_MenuGruposNotifier, Map<String, bool>>(_MenuGruposNotifier.new);
 
 class PantallaInicio extends ConsumerStatefulWidget {
   const PantallaInicio({super.key});
@@ -83,6 +162,8 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
   }
 
   void _irA(String id) {
+    final grupo = _grupoDe(id);
+    if (grupo != null) ref.read(_menuGruposProvider.notifier).abrir(grupo);
     setState(() => _modulo = id);
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
@@ -162,8 +243,20 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
       _modulo = visibles.first.id;
     }
 
-    final principales = visibles.where((m) => !m.secundario).toList();
-    final secundarios = visibles.where((m) => m.secundario).toList();
+    final idsVisibles = {for (final m in visibles) m.id};
+    ref.watch(_menuGruposProvider);
+    final menuGrupos = ref.read(_menuGruposProvider.notifier);
+    final gruposVisibles = [
+      for (final g in _gruposNav)
+        if (g.items.any((m) => idsVisibles.contains(m.id)))
+          _GrupoNav(g.id, g.etiqueta, [for (final m in g.items) if (idsVisibles.contains(m.id)) m], abiertoPorDefecto: g.abiertoPorDefecto),
+    ];
+    // Un grupo con un solo módulo visible no necesita acordeón: se muestra como acceso directo.
+    final fijos = [
+      for (final m in _fijosNav) if (idsVisibles.contains(m.id)) m,
+      for (final g in gruposVisibles) if (g.items.length == 1) g.items.first,
+    ];
+    final acordeon = gruposVisibles.where((g) => g.items.length > 1).toList();
 
     Widget sidebar = Container(
       width: 240,
@@ -194,14 +287,16 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
                 children: [
-                  for (final m in principales) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
-                  if (secundarios.isNotEmpty) ...[
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(12, 16, 12, 6),
-                      child: Text('MÁS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white38, letterSpacing: 0.8)),
+                  for (final m in fijos) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
+                  for (final (i, g) in acordeon.indexed)
+                    _GrupoSidebar(
+                      grupo: g,
+                      abierto: menuGrupos.abierto(g),
+                      moduloActivo: _modulo,
+                      separado: i == 0 && fijos.isNotEmpty,
+                      alAlternar: () => menuGrupos.fijar(g.id, !menuGrupos.abierto(g), unico: !escritorio),
+                      alElegir: _irA,
                     ),
-                    for (final m in secundarios) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
-                  ],
                 ],
               ),
             ),
@@ -432,6 +527,97 @@ class _BotonSidebar extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _GrupoSidebar extends StatelessWidget {
+  const _GrupoSidebar({
+    required this.grupo,
+    required this.abierto,
+    required this.moduloActivo,
+    required this.alAlternar,
+    required this.alElegir,
+    this.separado = false,
+  });
+  final _GrupoNav grupo;
+  final bool abierto, separado;
+  final String moduloActivo;
+  final VoidCallback alAlternar;
+  final ValueChanged<String> alElegir;
+
+  @override
+  Widget build(BuildContext context) {
+    final duracion = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200);
+    final contieneActivo = grupo.items.any((m) => m.id == moduloActivo);
+    return Container(
+      margin: EdgeInsets.only(top: separado ? 12 : 4),
+      padding: EdgeInsets.only(top: separado ? 10 : 0),
+      decoration: separado ? const BoxDecoration(border: Border(top: BorderSide(color: Colors.white12))) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: abierto,
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                hoverColor: Colors.white10,
+                onTap: alAlternar,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          grupo.etiqueta.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white60, letterSpacing: 0.8),
+                        ),
+                      ),
+                      if (!abierto && contieneActivo)
+                        Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: const BoxDecoration(color: Color(0xFF34D399), shape: BoxShape.circle),
+                        ),
+                      AnimatedRotation(
+                        turns: abierto ? 0 : -0.25,
+                        duration: duracion,
+                        curve: curvaCultura,
+                        child: const Icon(Icons.expand_more, size: 16, color: Colors.white60),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ClipRect(
+            child: AnimatedSize(
+              duration: duracion,
+              curve: curvaCultura,
+              alignment: Alignment.topCenter,
+              child: abierto
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final m in grupo.items) _BotonSidebar(item: m, activo: moduloActivo == m.id, onTap: () => alElegir(m.id)),
+                        ],
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ),
+        ],
       ),
     );
   }

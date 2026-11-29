@@ -205,7 +205,7 @@ class _PantallaInventarioState extends ConsumerState<PantallaInventario> {
                       const SizedBox(height: 12),
                     ],
                     if (_cargando)
-                      const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                      const EsqueletoLista()
                     else if (_items.isEmpty)
                       const EstadoVacio(texto: 'Sin movimientos o registros en esta vista')
                     else
