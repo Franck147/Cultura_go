@@ -53,6 +53,70 @@ type StockVariante struct {
 	Estado        EstadoStock
 }
 
+type StockSucursal struct {
+	SucursalID    shared.ID
+	Sucursal      string
+	Disponible    shared.Decimal
+	StockMinimo   shared.Decimal
+	Estado        EstadoStock
+	Ubicacion     string
+	CostoPromedio *shared.Decimal
+	// PrecioVenta vigente en la sucursal (especial o general); nil si no se consultó
+	PrecioVenta *shared.Decimal
+}
+
+type StockGlobalItem struct {
+	VarianteID       shared.ID
+	ProductoID       shared.ID
+	SkuID            *shared.ID
+	Sku              string
+	Producto         string
+	Variante         string
+	Categoria        string
+	Marca            string
+	Codigo           string
+	CodigosBarra     []string
+	Linea            string
+	Tipo             string
+	PrecioVenta      shared.Decimal
+	ImagenURL        string
+	UnidadMedida     string
+	TotalDisponible  shared.Decimal
+	StockMinimoTotal shared.Decimal
+	EstadoGlobal     EstadoStock
+	ValorTotal       *shared.Decimal
+	PorSucursal      []StockSucursal
+}
+
+type StockVarianteSucursales struct {
+	VarianteID      shared.ID
+	Variante        string
+	SkuID           *shared.ID
+	Sku             string
+	TotalDisponible shared.Decimal
+	EstadoGlobal    EstadoStock
+	PorSucursal     []StockSucursal
+}
+
+type StockProductoSucursales struct {
+	ProductoID shared.ID
+	Producto   string
+	ImagenURL  string
+	Variantes  []StockVarianteSucursales
+}
+
+type FiltroStockGlobal struct {
+	EmpresaID    shared.ID
+	Sucursales   []shared.ID
+	Texto        string
+	CategoriaID  *shared.ID
+	MarcaID      *shared.ID
+	Estado       *EstadoStock
+	SoloConStock bool
+	Limite       int
+	Cursor       string
+}
+
 type StockConfig struct {
 	StockMinimo shared.Decimal
 	StockMaximo *shared.Decimal
@@ -319,6 +383,8 @@ type Produccion struct {
 
 type Repositorio interface {
 	Stock(ctx context.Context, f FiltroStock) ([]StockVariante, string, error)
+	StockGlobal(ctx context.Context, f FiltroStockGlobal) ([]StockGlobalItem, string, error)
+	StockProductoSucursales(ctx context.Context, empresaID, productoID shared.ID, sucursales []shared.ID) (StockProductoSucursales, error)
 	// ConfigurarStock: un campo nil conserva su valor actual.
 	ConfigurarStock(ctx context.Context, empresaID, sucursalID, skuID shared.ID, minimo, maximo *shared.Decimal, ubicacion *string) (StockConfig, error)
 	Kardex(ctx context.Context, f FiltroKardex) ([]MovimientoKardex, string, error)

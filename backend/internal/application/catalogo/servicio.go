@@ -12,6 +12,7 @@ import (
 
 	"culturafit/backend/internal/application"
 	"culturafit/backend/internal/application/contexto"
+	"culturafit/backend/internal/domain/auth"
 	domain "culturafit/backend/internal/domain/catalogo"
 	"culturafit/backend/internal/domain/inventario"
 	"culturafit/backend/internal/domain/shared"
@@ -26,6 +27,9 @@ type Dependencias struct {
 	Inventario inventario.Repositorio
 	Contexto   contexto.Consultas
 	Almacen    application.AlmacenImagenes
+	// Empleados limita el inventario inicial a las sucursales asignadas al
+	// usuario (opcional: sin él solo se exige que sean de la empresa).
+	Empleados auth.EmpleadoRepositorio
 }
 
 type Servicio struct{ d Dependencias }
@@ -372,6 +376,8 @@ type VarianteCmd struct {
 	Componentes       *[]ComponenteCmd
 	Receta            *[]ComponenteCmd
 	PreciosSucursal   *[]domain.PrecioSucursal
+	// QuitarPreciosSucursal: sucursales que vuelven al precio general.
+	QuitarPreciosSucursal []shared.ID
 	InventarioInicial []InventarioInicial
 	EsPrincipal       *bool
 	Activo            *bool
@@ -390,6 +396,7 @@ type ProductoCmd struct {
 	Preparacion                      *string
 	Rendimiento                      *shared.Decimal
 	CategoriaID, MarcaID             *shared.ID
+	QuitarCategoria, QuitarMarca     bool
 	UnidadMedida                     *string
 	Activo                           *bool
 	Variantes                        []VarianteCmd
@@ -452,13 +459,17 @@ func (s *Servicio) CrearProducto(ctx context.Context, cmd ProductoCmd) (domain.P
 		if err := s.validarReferencias(ctx, p); err != nil {
 			return err
 		}
+		permitidas, err := s.sucursalesPermitidas(ctx, a)
+		if err != nil {
+			return err
+		}
 		lotes := map[shared.ID]bool{}
 		for _, vc := range cmd.Variantes {
 			v := domain.Variante{ID: shared.NuevoID(), Activo: true, FactorSku: decimal.NewFromInt(1)}
 			if vc.ID != nil {
 				v.ID = *vc.ID
 			}
-			v, err := s.construirVariante(ctx, p, v, vc, true)
+			v, err := s.construirVariante(ctx, p, v, vc, true, permitidas)
 			if err != nil {
 				return err
 			}
@@ -509,6 +520,10 @@ func (s *Servicio) ActualizarProducto(ctx context.Context, id shared.ID, cmd Pro
 		if err := s.validarReferencias(ctx, p); err != nil {
 			return err
 		}
+		permitidas, err := s.sucursalesPermitidas(ctx, a)
+		if err != nil {
+			return err
+		}
 
 		vigentes := p.Variantes[:0]
 		for _, v := range p.Variantes {
@@ -531,7 +546,7 @@ func (s *Servicio) ActualizarProducto(ctx context.Context, id shared.ID, cmd Pro
 						return shared.ReglaNegocio(shared.CodigoReglaNegocio,
 							"El inventario de una variante existente se modifica con ajustes de inventario")
 					}
-					v, err := s.construirVariante(ctx, p, p.Variantes[i], vc, false)
+					v, err := s.construirVariante(ctx, p, p.Variantes[i], vc, false, permitidas)
 					if err != nil {
 						return err
 					}
@@ -543,7 +558,7 @@ func (s *Servicio) ActualizarProducto(ctx context.Context, id shared.ID, cmd Pro
 			if vc.ID != nil {
 				v.ID = *vc.ID
 			}
-			v, err := s.construirVariante(ctx, p, v, vc, true)
+			v, err := s.construirVariante(ctx, p, v, vc, true, permitidas)
 			if err != nil {
 				return err
 			}
@@ -720,6 +735,12 @@ func aplicarCabecera(p *domain.Producto, c ProductoCmd) {
 	if c.MarcaID != nil {
 		p.MarcaID = c.MarcaID
 	}
+	if c.QuitarCategoria {
+		p.CategoriaID = nil
+	}
+	if c.QuitarMarca {
+		p.MarcaID = nil
+	}
 }
 
 func (s *Servicio) validarReferencias(ctx context.Context, p domain.Producto) error {
@@ -738,7 +759,7 @@ func (s *Servicio) validarReferencias(ctx context.Context, p domain.Producto) er
 
 // construirVariante aplica el comando sobre la variante base y resuelve
 // referencias (SKU, valores de atributo, componentes, sucursales).
-func (s *Servicio) construirVariante(ctx context.Context, p domain.Producto, v domain.Variante, vc VarianteCmd, nueva bool) (domain.Variante, error) {
+func (s *Servicio) construirVariante(ctx context.Context, p domain.Producto, v domain.Variante, vc VarianteCmd, nueva bool, permitidas map[shared.ID]bool) (domain.Variante, error) {
 	v.ProductoID = p.ID
 	v.PrecioVenta = vc.PrecioVenta
 	asignar(&v.Codigo, vc.Codigo)
@@ -828,19 +849,48 @@ func (s *Servicio) construirVariante(ctx context.Context, p domain.Producto, v d
 			v.Receta = append(v.Receta, domain.ComponenteCombo{VarianteID: c.VarianteID, Descripcion: d.Descripcion, Cantidad: c.Cantidad})
 		}
 	}
-	if vc.PreciosSucursal != nil {
-		ids := make([]shared.ID, len(*vc.PreciosSucursal))
-		for i, x := range *vc.PreciosSucursal {
+	if vc.PreciosSucursal != nil || len(vc.QuitarPreciosSucursal) > 0 {
+		var nuevos []domain.PrecioSucursal
+		if vc.PreciosSucursal != nil {
+			nuevos = *vc.PreciosSucursal
+		}
+		ids := make([]shared.ID, len(nuevos))
+		for i, x := range nuevos {
 			ids[i] = x.SucursalID
 		}
-		ss, err := s.d.Contexto.Sucursales(ctx, p.EmpresaID, ids)
-		if err != nil {
-			return v, err
+		if len(ids) > 0 {
+			ss, err := s.d.Contexto.Sucursales(ctx, p.EmpresaID, ids)
+			if err != nil {
+				return v, err
+			}
+			if len(ss) != len(ids) {
+				return v, shared.Validacion("Sucursal inexistente en precios", campo("precios_sucursal", "sucursal no encontrada"))
+			}
 		}
-		if len(ss) != len(ids) {
-			return v, shared.Validacion("Sucursal inexistente en precios", campo("precios_sucursal", "sucursal no encontrada"))
+		// Se combinan con los precios ya guardados: editar el precio de una
+		// sucursal no borra los de las demás.
+		fuera := map[shared.ID]bool{}
+		for _, id := range ids {
+			if permitidas != nil && !permitidas[id] {
+				return v, shared.SinPermiso(shared.CodigoSucursalNoPermitida,
+					"No tienes acceso a esa sucursal para configurar precios por sede")
+			}
+			fuera[id] = true
 		}
-		v.PreciosSucursal = *vc.PreciosSucursal
+		for _, id := range vc.QuitarPreciosSucursal {
+			if permitidas != nil && !permitidas[id] {
+				return v, shared.SinPermiso(shared.CodigoSucursalNoPermitida,
+					"No tienes acceso a esa sucursal para quitar precios por sede")
+			}
+			fuera[id] = true
+		}
+		combinados := make([]domain.PrecioSucursal, 0, len(v.PreciosSucursal)+len(nuevos))
+		for _, x := range v.PreciosSucursal {
+			if !fuera[x.SucursalID] {
+				combinados = append(combinados, x)
+			}
+		}
+		v.PreciosSucursal = append(combinados, nuevos...)
 	}
 	return v, nil
 }
@@ -886,6 +936,10 @@ func (s *Servicio) cargarInventarioInicial(ctx context.Context, a shared.Actor, 
 	}
 	var minimos []minimo
 
+	permitidas, err := s.sucursalesPermitidas(ctx, a)
+	if err != nil {
+		return err
+	}
 	for i, vc := range cmds {
 		if len(vc.InventarioInicial) == 0 {
 			continue
@@ -909,6 +963,10 @@ func (s *Servicio) cargarInventarioInicial(ctx context.Context, a shared.Actor, 
 			}
 			if len(ss) == 0 {
 				return shared.Validacion("Sucursal inexistente", campo("inventario_inicial.sucursal_id", "no pertenece a la empresa"))
+			}
+			if permitidas != nil && !permitidas[ini.SucursalID] {
+				return shared.SinPermiso(shared.CodigoSucursalNoPermitida,
+					fmt.Sprintf("No tienes acceso a la sucursal «%s» para cargar su stock inicial", ss[0].Nombre))
 			}
 			if ini.StockMinimo != nil {
 				minimos = append(minimos, minimo{ini.SucursalID, sku.ID, ini.StockMinimo.Mul(v.FactorSku)})
@@ -962,6 +1020,23 @@ func (s *Servicio) cargarInventarioInicial(ctx context.Context, a shared.Actor, 
 		}
 	}
 	return nil
+}
+
+// sucursalesPermitidas devuelve las sucursales asignadas al usuario, o nil
+// cuando no hay repositorio de empleados configurado.
+func (s *Servicio) sucursalesPermitidas(ctx context.Context, a shared.Actor) (map[shared.ID]bool, error) {
+	if s.d.Empleados == nil {
+		return nil, nil
+	}
+	emp, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+	if err != nil {
+		return nil, err
+	}
+	res := make(map[shared.ID]bool, len(emp.Sucursales))
+	for _, id := range emp.Sucursales {
+		res[id] = true
+	}
+	return res, nil
 }
 
 // ---------------------------------------------------------------- Utilidades

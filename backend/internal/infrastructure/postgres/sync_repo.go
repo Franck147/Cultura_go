@@ -26,13 +26,22 @@ func NuevoSyncRepo(p *pgxpool.Pool) *SyncRepo {
 	ramas := make([]string, 0, len(sincronizacion.TablasPull)+1)
 	for _, t := range sincronizacion.TablasPull {
 		filtro := ""
-		if t == "stock" {
+		switch t {
+		case "stock", "cajas", "series", "sucursal_metodos_pago", "impresoras", "variante_precios_sucursal", "empleado_sucursales":
 			filtro = " AND t.sucursal_id = $2"
+		case "sucursales":
+			filtro = " AND ($5::boolean OR t.id = $2)"
+		case "empleados":
+			filtro = " AND ($5::boolean OR t.todas_sucursales OR EXISTS (SELECT 1 FROM empleado_sucursales es WHERE es.empleado_id = t.id AND es.sucursal_id = $2))"
+		}
+		expr := "to_jsonb(t)"
+		if t == "empleados" {
+			expr = "(to_jsonb(t) - 'pin_hash')"
 		}
 		ramas = append(ramas, fmt.Sprintf(
 			`SELECT '%[1]s'::text AS tabla, t.id, t.version_sync, t.updated_at,
-			        to_jsonb(t) || jsonb_build_object('version_sync', t.version_sync::text) AS datos
-			   FROM %[1]s t WHERE t.empresa_id = $1 AND t.version_sync > $3%[2]s`, t, filtro))
+			        %[3]s || jsonb_build_object('version_sync', t.version_sync::text) AS datos
+			   FROM %[1]s t WHERE t.empresa_id = $1 AND t.version_sync > $3%[2]s`, t, filtro, expr))
 	}
 	ramas = append(ramas, `SELECT e.tabla, e.registro_id, e.version_sync, e.eliminado_en, NULL::jsonb
 	   FROM sync_eliminaciones e WHERE e.empresa_id = $1 AND e.version_sync > $3`)
@@ -41,8 +50,8 @@ func NuevoSyncRepo(p *pgxpool.Pool) *SyncRepo {
 
 var _ sincronizacion.Repositorio = (*SyncRepo)(nil)
 
-func (r *SyncRepo) Pull(ctx context.Context, empresaID, sucursalID shared.ID, cursor int64, limite int) ([]sincronizacion.Fila, error) {
-	filas, err := Conexion(ctx, r.pool).Query(ctx, r.consultaPull, empresaID, sucursalID, cursor, limite)
+func (r *SyncRepo) Pull(ctx context.Context, empresaID, sucursalID shared.ID, todasSucursales bool, cursor int64, limite int) ([]sincronizacion.Fila, error) {
+	filas, err := Conexion(ctx, r.pool).Query(ctx, r.consultaPull, empresaID, sucursalID, cursor, limite, todasSucursales)
 	if err != nil {
 		return nil, Traducir(err)
 	}
@@ -71,10 +80,11 @@ func (r *SyncRepo) MarcarPull(ctx context.Context, dispositivoID shared.ID, curs
 	return Traducir(err)
 }
 
-func (r *SyncRepo) DispositivoDeEmpresa(ctx context.Context, empresaID, dispositivoID shared.ID) (bool, error) {
+func (r *SyncRepo) DispositivoDeEmpresa(ctx context.Context, empresaID, sucursalID, dispositivoID shared.ID) (bool, error) {
 	var ok bool
 	err := Conexion(ctx, r.pool).QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM dispositivos WHERE id = $2 AND empresa_id = $1 AND activo)`, empresaID, dispositivoID).Scan(&ok)
+		`SELECT EXISTS (SELECT 1 FROM dispositivos WHERE id = $3 AND empresa_id = $1 AND sucursal_id = $2 AND activo)`,
+		empresaID, sucursalID, dispositivoID).Scan(&ok)
 	return ok, Traducir(err)
 }
 

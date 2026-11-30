@@ -293,9 +293,10 @@ function ImagenCargada({ src, alt, className }: { src: string; alt: string; clas
       </div>
     );
   }
+  const objectClass = /\bobject-(contain|cover|fill|none|scale-down)\b/.test(className) ? "" : "object-cover";
   // Las imágenes provienen de /uploads o URLs externas dinámicas.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} onError={() => setRota(true)} className={`shrink-0 rounded-md border border-borde object-cover ${className}`} />;
+  return <img src={src} alt={alt} onError={() => setRota(true)} className={`shrink-0 rounded-md border border-borde ${objectClass} ${className}`} />;
 }
 
 export function ImagenSegura({ url, alt = "", className = "size-10" }: { url?: string | null; alt?: string; className?: string }) {
@@ -377,4 +378,4 @@ export const estiloTabla = {
 };
 
 export const estiloCampo =
-  "min-w-0 whitespace-nowrap rounded-lg border border-borde bg-superficie px-3 py-2 text-sm text-tinta placeholder:text-tenue focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20";
+  "min-w-0 rounded-lg border border-borde bg-superficie px-3 py-2 text-sm text-tinta placeholder:text-tenue focus:border-marca focus:outline-none focus:ring-2 focus:ring-marca/20";

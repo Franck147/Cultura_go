@@ -44,11 +44,11 @@ func TestDecolectaConsultar(t *testing.T) {
 
 		empID := shared.NuevoID()
 		ctx := application.ConActor(context.Background(), shared.Actor{EmpresaID: empID, UsuarioID: shared.NuevoID()})
-		d := NuevoDecolecta("", "", func(_ context.Context, id shared.ID) (string, string, bool, error) {
+		d := NuevoDecolecta("", "", func(_ context.Context, id shared.ID) (string, string, string, bool, error) {
 			if id == empID {
-				return "tok-emp", srv.URL, true, nil
+				return "tok-emp", srv.URL, "", true, nil
 			}
-			return "", "", false, nil
+			return "", "", "", false, nil
 		})
 		res, _, err := d.Consultar(ctx, "DNI", "12345678")
 		if err != nil {

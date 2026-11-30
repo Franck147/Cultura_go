@@ -85,6 +85,8 @@ abstract final class EstadoOperacion {
   static const rechazada = 'RECHAZADA';
   static const conflicto = 'CONFLICTO';
   static const omitida = 'OMITIDA';
+  /// Descartada a mano en Sincronizar (no se enviará): estado final solo local.
+  static const descartada = 'DESCARTADA';
 
   static bool exitosa(String e) => e == aplicada || e == duplicada;
   static bool porEnviar(String e) => e == pendiente || e == omitida;
@@ -283,16 +285,31 @@ class BaseLocal extends _$BaseLocal {
     ].where((m) => m['activo'] != false).toList();
   }
 
-  Future<Map<String, dynamic>?> impresoraPredeterminada() async {
+  Future<Map<String, dynamic>?> impresoraPredeterminada({String? dispositivoId, String? sucursalId}) async {
     final rows = await (select(filas)..where((f) => f.tabla.equals('impresoras'))).get();
-    Map<String, dynamic>? primera;
+    final activas = <Map<String, dynamic>>[];
     for (final r in rows) {
       final m = jsonDecode(r.datos) as Map<String, dynamic>;
       if (m['activo'] == false) continue;
-      primera ??= m;
+      activas.add(m);
+    }
+    if (activas.isEmpty) return null;
+    if (dispositivoId != null && dispositivoId.isNotEmpty) {
+      final predDisp = activas.where((m) => m['dispositivo_id'] == dispositivoId && m['es_predeterminada'] == true);
+      if (predDisp.isNotEmpty) return predDisp.first;
+      final deDisp = activas.where((m) => m['dispositivo_id'] == dispositivoId);
+      if (deDisp.isNotEmpty) return deDisp.first;
+    }
+    if (sucursalId != null && sucursalId.isNotEmpty) {
+      final predSuc = activas.where((m) => m['sucursal_id'] == sucursalId && m['es_predeterminada'] == true);
+      if (predSuc.isNotEmpty) return predSuc.first;
+      final deSuc = activas.where((m) => m['sucursal_id'] == sucursalId);
+      if (deSuc.isNotEmpty) return deSuc.first;
+    }
+    for (final m in activas) {
       if (m['es_predeterminada'] == true) return m;
     }
-    return primera;
+    return activas.first;
   }
 
   Future<List<MetodoPago>> metodosPago(String sucursalId) async {
@@ -325,13 +342,18 @@ class BaseLocal extends _$BaseLocal {
     ];
   }
 
-  Future<SerieLocal?> serie(String cajaId) async {
+  /// Serie de tickets de la caja; si la caja no tiene una propia, la serie
+  /// general de la sucursal (sin caja), igual que elige el servidor.
+  Future<SerieLocal?> serie(String cajaId, {String? sucursalId}) async {
     final r = await customSelect(
       '''SELECT id, json_extract(datos, '\$.serie') AS serie, json_extract(datos, '\$.correlativo_actual') AS correlativo
-           FROM filas WHERE tabla = 'series' AND json_extract(datos, '\$.caja_id') = ?
-            AND json_extract(datos, '\$.activo') = 1
+           FROM filas
+          WHERE tabla = 'series' AND json_extract(datos, '\$.activo') = 1
+            AND (json_extract(datos, '\$.caja_id') = ?1
+                 OR (json_extract(datos, '\$.caja_id') IS NULL AND json_extract(datos, '\$.sucursal_id') = ?2))
+          ORDER BY CASE WHEN json_extract(datos, '\$.caja_id') = ?1 THEN 0 ELSE 1 END, json_extract(datos, '\$.serie')
           LIMIT 1''',
-      variables: [Variable.withString(cajaId)],
+      variables: [Variable.withString(cajaId), Variable.withString(sucursalId ?? '')],
     ).getSingleOrNull();
     return r == null ? null : SerieLocal(r.read<String>('id'), r.read<String>('serie'), r.read<int>('correlativo'));
   }
@@ -471,6 +493,89 @@ class BaseLocal extends _$BaseLocal {
         ));
         return id;
       });
+
+  /// Operaciones que aún no llegaron al servidor (pendientes, omitidas,
+  /// rechazadas o en conflicto): no se pueden perder al cambiar de cuenta.
+  Future<int> operacionesSinResolver() async {
+    final n = cola.id.count();
+    final q = selectOnly(cola)
+      ..addColumns([n])
+      ..where(cola.estado.isIn([EstadoOperacion.pendiente, EstadoOperacion.omitida, EstadoOperacion.rechazada, EstadoOperacion.conflicto]));
+    return (await q.getSingle()).read(n) ?? 0;
+  }
+
+  static const _prefijoDependencia = 'DEPENDENCIA: ';
+
+  /// Operaciones por enviar cuya dependencia fue rechazada, quedó en conflicto
+  /// o se descartó: el servidor las dejaría OMITIDA para siempre y frenarían la
+  /// cola. Pasan a CONFLICTO local para que el cajero las reintente o descarte.
+  Future<int> bloquearDependientes() => transaction(() async {
+        var total = 0;
+        for (var vuelta = 0; vuelta < 20; vuelta++) {
+          final fallidas = {
+            for (final o in await (select(cola)
+                  ..where((o) => o.estado.isIn([EstadoOperacion.rechazada, EstadoOperacion.conflicto, EstadoOperacion.descartada])))
+                .get())
+              o.id: o,
+          };
+          var cambios = 0;
+          for (final o in await porEnviar(limite: 100000)) {
+            final deps = (jsonDecode(o.dependeDe) as List<dynamic>).cast<String>();
+            final rota = deps.where(fallidas.containsKey).firstOrNull;
+            if (rota == null) continue;
+            await marcarResultado(o.id, EstadoOperacion.conflicto,
+                error: '$_prefijoDependencia${fallidas[rota]!.tipo} ${rota.length > 8 ? rota.substring(rota.length - 8) : rota} no se envió (${fallidas[rota]!.estado})');
+            cambios++;
+          }
+          total += cambios;
+          if (cambios == 0) break;
+        }
+        return total;
+      });
+
+  /// Alta de cliente aún en cola (para que la venta offline dependa de ella).
+  Future<String?> operacionPendienteCliente(String clienteId) async {
+    final r = await customSelect(
+      '''SELECT id FROM cola
+          WHERE tipo = 'cliente.guardar' AND json_extract(datos, '\$.id') = ?
+            AND estado IN ('${EstadoOperacion.pendiente}', '${EstadoOperacion.omitida}')
+          LIMIT 1''',
+      variables: [Variable.withString(clienteId)],
+    ).getSingleOrNull();
+    return r?.read<String>('id');
+  }
+
+  /// El servidor guardó el cliente con otro id (ya existía su documento):
+  /// las operaciones aún no aplicadas que lo usan pasan a apuntar al real.
+  Future<int> reasignarCliente(String idLocal, String idReal) => customUpdate(
+        '''UPDATE cola SET datos = json_set(datos, '\$.cliente_id', ?2)
+            WHERE json_extract(datos, '\$.cliente_id') = ?1
+              AND estado IN ('${EstadoOperacion.pendiente}', '${EstadoOperacion.omitida}', '${EstadoOperacion.rechazada}', '${EstadoOperacion.conflicto}')''',
+        variables: [Variable.withString(idLocal), Variable.withString(idReal)],
+        updates: {cola},
+        updateKind: UpdateKind.update,
+      );
+
+  /// Vuelve a enviar una operación rechazada o en conflicto (y las que esperaban por ella).
+  Future<void> reintentarOperacion(String id) => transaction(() async {
+        await (update(cola)..where((o) => o.id.equals(id)))
+            .write(const ColaCompanion(estado: Value(EstadoOperacion.pendiente), error: Value(null)));
+        for (final o in await (select(cola)..where((o) => o.estado.equals(EstadoOperacion.conflicto))).get()) {
+          final deps = (jsonDecode(o.dependeDe) as List<dynamic>).cast<String>();
+          if ((o.error ?? '').startsWith(_prefijoDependencia) && deps.contains(id)) await reintentarOperacion(o.id);
+        }
+      });
+
+  /// Descarta una operación que no se enviará (queda en el historial como DESCARTADA).
+  Future<void> descartarOperacion(String id) async {
+    final op = await operacion(id);
+    if (op == null) return;
+    await marcarResultado(id, EstadoOperacion.descartada, error: op.error);
+    if (op.tipo == 'venta.crear') {
+      final datos = jsonDecode(op.datos) as Map<String, dynamic>;
+      await marcarVenta('${datos['id']}', 'DESCARTADA');
+    }
+  }
 
   Future<List<OperacionLocal>> porEnviar({int limite = 500}) => (select(cola)
         ..where((o) => o.estado.isIn([EstadoOperacion.pendiente, EstadoOperacion.omitida]))

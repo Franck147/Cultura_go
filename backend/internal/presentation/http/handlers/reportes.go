@@ -19,15 +19,64 @@ type Reportes struct {
 	Svc *app.Servicio
 }
 
+func celdaCSVSegura(v string) string {
+	if v == "" {
+		return v
+	}
+	first := v[0]
+	if first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r' || first == '\n' {
+		return "'" + v
+	}
+	if first == '-' {
+		// Mantener números negativos legítimos (-12.50), neutralizar fórmulas (=/-SUM...)
+		esNum := len(v) > 1
+		punto := false
+		for i := 1; i < len(v); i++ {
+			c := v[i]
+			if c >= '0' && c <= '9' {
+				continue
+			}
+			if c == '.' && !punto && i < len(v)-1 {
+				punto = true
+				continue
+			}
+			esNum = false
+			break
+		}
+		if !esNum {
+			return "'" + v
+		}
+	}
+	return v
+}
+
 func responderCSV(c *gin.Context, archivo string, cabeceras []string, filas [][]string) {
 	var buf bytes.Buffer
 	buf.Write([]byte{0xEF, 0xBB, 0xBF})
 	w := csv.NewWriter(&buf)
-	_ = w.Write(cabeceras)
+	safeHead := make([]string, len(cabeceras))
+	for i, h := range cabeceras {
+		safeHead[i] = celdaCSVSegura(h)
+	}
+	if err := w.Write(safeHead); err != nil {
+		respuesta.Error(c, err)
+		return
+	}
 	for _, f := range filas {
-		_ = w.Write(f)
+		safeRow := make([]string, len(f))
+		for i, cell := range f {
+			safeRow[i] = celdaCSVSegura(cell)
+		}
+		if err := w.Write(safeRow); err != nil {
+			respuesta.Error(c, err)
+			return
+		}
 	}
 	w.Flush()
+	if err := w.Error(); err != nil {
+		respuesta.Error(c, err)
+		return
+	}
 	c.Header("Content-Disposition", `attachment; filename="`+archivo+`"`)
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
 }
@@ -185,7 +234,7 @@ func (h Reportes) VentasPorCliente(c *gin.Context) {
 		filas := make([][]string, len(r.Items))
 		for i, x := range r.Items {
 			filas[i] = []string{x.Cliente, x.TipoDocumento, x.NumeroDocumento, enteroaStr(x.Compras),
-				dinero(x.TotalComprado), dinero(x.SaldoPendiente), x.UltimaCompra.Format("2006-01-02 15:04")}
+				dinero(x.TotalComprado), dinero(x.SaldoPendiente), x.UltimaCompra.In(shared.ZonaNegocio).Format("2006-01-02 15:04")}
 		}
 		responderCSV(c, "ventas-por-cliente.csv", []string{"Cliente", "Tipo Doc", "Numero", "Compras", "Total", "Saldo", "Ultima Compra"}, filas)
 		return
@@ -258,7 +307,7 @@ func (h Reportes) TurnosArqueos(c *gin.Context) {
 	if esCSV(c) {
 		filas := make([][]string, len(r.Items))
 		for i, x := range r.Items {
-			filas[i] = []string{x.Sucursal, x.Caja, x.AbiertoPor, x.Estado, x.AbiertoEn.Format("2006-01-02 15:04"),
+			filas[i] = []string{x.Sucursal, x.Caja, x.AbiertoPor, x.Estado, x.AbiertoEn.In(shared.ZonaNegocio).Format("2006-01-02 15:04"),
 				dinero(x.MontoInicial), dineroOpt(x.MontoEsperado), dineroOpt(x.MontoFinal), dineroOpt(x.Diferencia),
 				dinero(x.Ingresos), dinero(x.Egresos)}
 		}
@@ -440,6 +489,110 @@ func (h Reportes) Compras(c *gin.Context) {
 	})
 }
 
+func (h Reportes) ResumenFinanciero(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.ResumenFinanciero(c.Request.Context(), desde, hasta, queryID(c, "usuario_id"), queryID(c, "metodo_pago_id"), esCSV(c))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Tickets))
+		for i, x := range r.Tickets {
+			fLocal := x.FechaEmision.In(shared.ZonaNegocio)
+			doc := x.DocumentoCliente
+			if doc == "" {
+				doc = "-"
+			}
+			filas[i] = []string{
+				x.NumeroCompleto,
+				fLocal.Format("02/01/2006"),
+				fLocal.Format("15:04:05"),
+				x.Sucursal,
+				x.Cajero,
+				x.RolCajero,
+				x.Cliente,
+				doc,
+				x.MetodoPago,
+				dinero(x.Subtotal),
+				dinero(x.Descuento),
+				dinero(x.Total),
+				cantidad(x.CantidadArticulos),
+				x.DetalleProductos,
+			}
+		}
+		responderCSV(c, "resumen-financiero.csv", []string{
+			"NRO TICKET", "FECHA", "HORA", "SUCURSAL", "CAJERO", "ROL CAJERO",
+			"CLIENTE", "DNI CLIENTE", "METODO DE PAGO", "SUBTOTAL", "DESCUENTO",
+			"TOTAL NETO", "CANT. ARTICULOS", "DETALLE DE PRODUCTOS",
+		}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteResumenFinanciero{
+		Desde:              fechaOut(r.Desde),
+		Hasta:              fechaOut(r.Hasta),
+		VentasBrutas:       dinero(r.VentasBrutas),
+		TotalDescuentos:    dinero(r.TotalDescuentos),
+		VentasNetas:        dinero(r.VentasNetas),
+		CantidadVentas:     r.CantidadVentas,
+		TicketPromedio:     dinero(r.TicketPromedio),
+		GastosOperativos:   dinero(r.GastosOperativos),
+		GastosDescuentos:   dinero(r.GastosDescuentos),
+		TotalGastos:        dinero(r.TotalGastos),
+		UtilidadNeta:       dinero(r.UtilidadNeta),
+		MargenRentabilidad: float32(r.MargenRentabilidad),
+		ClientesActivos:    r.ClientesActivos,
+		TicketsTruncados:   &r.TicketsTruncados,
+		TendenciaDiaria: mapear(r.TendenciaDiaria, func(x domain.TendenciaDiaItem) openapi.ReporteFinancieroTendenciaItem {
+			return openapi.ReporteFinancieroTendenciaItem{Fecha: fechaOut(x.Fecha), Total: dinero(x.Total)}
+		}),
+		PorMetodo: mapear(r.PorMetodo, func(x domain.VentaMetodoItem) openapi.ReporteVentaMetodoItem {
+			return openapi.ReporteVentaMetodoItem{
+				MetodoPagoId: x.MetodoPagoID,
+				Metodo:       x.Metodo,
+				Tipo:         openapi.TipoMetodoPago(x.Tipo),
+				Operaciones:  x.Operaciones,
+				Total:        dinero(x.Total),
+			}
+		}),
+		PorCajero: mapear(r.PorCajero, func(x domain.CajeroRendimientoItem) openapi.ReporteFinancieroCajeroItem {
+			return openapi.ReporteFinancieroCajeroItem{
+				UsuarioId:         x.UsuarioID,
+				Nombre:            x.Nombre,
+				Email:             x.Email,
+				Rol:               x.Rol,
+				CantidadVentas:    x.CantidadVentas,
+				TotalRecaudado:    dinero(x.TotalRecaudado),
+				TicketPromedio:    dinero(x.TicketPromedio),
+				Efectivo:          dinero(x.Efectivo),
+				Tarjeta:           dinero(x.Tarjeta),
+				YapePlin:          dinero(x.YapePlin),
+				Transferencia:     dinero(x.Transferencia),
+				Otros:             dinero(x.Otros),
+				ParticipacionPorc: float32(x.ParticipacionPorc),
+			}
+		}),
+		Tickets: mapear(r.Tickets, func(x domain.TicketReporteItem) openapi.ReporteFinancieroTicketItem {
+			return openapi.ReporteFinancieroTicketItem{
+				Id:                x.ID,
+				NumeroCompleto:    x.NumeroCompleto,
+				FechaEmision:      x.FechaEmision,
+				Sucursal:          x.Sucursal,
+				Cajero:            x.Cajero,
+				RolCajero:         x.RolCajero,
+				Cliente:           x.Cliente,
+				DocumentoCliente:  x.DocumentoCliente,
+				MetodoPago:        x.MetodoPago,
+				Subtotal:          dinero(x.Subtotal),
+				Descuento:         dinero(x.Descuento),
+				Total:             dinero(x.Total),
+				CantidadArticulos: cantidad(x.CantidadArticulos),
+				DetalleProductos:  x.DetalleProductos,
+			}
+		}),
+	})
+}
+
 func dineroOpt(d *shared.Decimal) string {
 	if d == nil {
 		return ""
@@ -447,6 +600,292 @@ func dineroOpt(d *shared.Decimal) string {
 	return dinero(*d)
 }
 
+func cantidadOpt(d *shared.Decimal) string {
+	if d == nil {
+		return ""
+	}
+	return cantidad(*d)
+}
+
+func decimalOpt(d *shared.Decimal) string {
+	if d == nil {
+		return ""
+	}
+	return decimalTxt(*d)
+}
+
 func enteroaStr(n int) string {
 	return shared.DecimalEntero(n).String()
+}
+
+func (h Reportes) BitacoraMovimientos(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.BitacoraMovimientos(c.Request.Context(), desde, hasta, c.Query("categoria"),
+		queryID(c, "usuario_id"), c.Query("q"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			filas[i] = []string{
+				x.Fecha.In(shared.ZonaNegocio).Format("2006-01-02 15:04:05"),
+				x.Sucursal, x.Categoria, x.Subtipo, x.Referencia, x.Descripcion,
+				x.Usuario, dineroOpt(x.Monto), cantidadOpt(x.Cantidad), x.Estado,
+			}
+		}
+		responderCSV(c, "bitacora-movimientos.csv",
+			[]string{"Fecha", "Sucursal", "Categoría", "Subtipo", "Referencia", "Descripción", "Usuario", "Monto", "Cantidad", "Estado"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteBitacoraMovimientos{
+		Desde:          fechaOut(r.Desde),
+		Hasta:          fechaOut(r.Hasta),
+		TotalRegistros: r.TotalRegistros,
+		ResumenCategorias: mapear(r.ResumenCategorias, func(x domain.BitacoraResumenItem) openapi.ReporteBitacoraResumenItem {
+			return openapi.ReporteBitacoraResumenItem{Categoria: x.Categoria, Cantidad: x.Cantidad, MontoTotal: dinero(x.MontoTotal)}
+		}),
+		Items: mapear(r.Items, func(x domain.BitacoraItem) openapi.ReporteBitacoraItem {
+			return openapi.ReporteBitacoraItem{
+				Id: x.ID, Fecha: x.Fecha, Sucursal: x.Sucursal, Categoria: x.Categoria, Subtipo: x.Subtipo,
+				Referencia: x.Referencia, Descripcion: x.Descripcion, Usuario: x.Usuario,
+				Monto: dineroP(x.Monto), Cantidad: decimalP(x.Cantidad), Estado: x.Estado,
+			}
+		}),
+	})
+}
+
+func (h Reportes) MovimientosInventario(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.MovimientosInventario(c.Request.Context(), desde, hasta, c.Query("tipo"),
+		queryID(c, "sku_id"), queryID(c, "usuario_id"), c.Query("q"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			filas[i] = []string{
+				x.Fecha.In(shared.ZonaNegocio).Format("2006-01-02 15:04:05"),
+				x.Sucursal, x.Sku, x.Producto, x.Lote, x.Tipo,
+				cantidadOpt(x.Entrada), cantidadOpt(x.Salida), cantidad(x.SaldoCantidad),
+				decimalOpt(x.CostoUnitario), dineroOpt(x.CostoTotal),
+				x.DocumentoTipo, x.Documento, x.Usuario, x.Observacion,
+			}
+		}
+		responderCSV(c, "movimientos-inventario.csv",
+			[]string{"Fecha", "Sucursal", "SKU", "Producto", "Lote", "Tipo", "Entrada", "Salida", "Saldo", "Costo Unit.", "Costo Total", "Doc. Tipo", "Documento", "Usuario", "Observación"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteMovimientosInventario{
+		Desde:           fechaOut(r.Desde),
+		Hasta:           fechaOut(r.Hasta),
+		TotalEntradas:   decimalTxt(r.TotalEntradas),
+		TotalSalidas:    decimalTxt(r.TotalSalidas),
+		TotalValorizado: dineroP(r.TotalValorizado),
+		Items: mapear(r.Items, func(x domain.MovimientoInventarioItem) openapi.ReporteMovimientoInventarioItem {
+			return openapi.ReporteMovimientoInventarioItem{
+				Id: x.ID, Fecha: x.Fecha, Sucursal: x.Sucursal, Sku: x.Sku, Producto: x.Producto,
+				Lote: opcional(x.Lote), Tipo: x.Tipo, Entrada: cantidadP(x.Entrada), Salida: cantidadP(x.Salida),
+				SaldoCantidad: decimalTxt(x.SaldoCantidad), CostoUnitario: decimalP(x.CostoUnitario), CostoTotal: decimalP(x.CostoTotal),
+				DocumentoTipo: opcional(x.DocumentoTipo), Documento: opcional(x.Documento),
+				Usuario: opcional(x.Usuario), Observacion: opcional(x.Observacion),
+			}
+		}),
+	})
+}
+
+func (h Reportes) MovimientosCaja(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.MovimientosCaja(c.Request.Context(), desde, hasta, c.Query("tipo"),
+		queryID(c, "concepto_id"), queryID(c, "metodo_pago_id"), queryID(c, "usuario_id"),
+		c.Query("estado"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			filas[i] = []string{
+				x.Fecha.In(shared.ZonaNegocio).Format("2006-01-02 15:04:05"),
+				x.Sucursal, x.Tipo, x.Concepto, x.MetodoPago, dinero(x.Monto),
+				x.Estado, x.Descripcion, x.DocumentoRef, x.Usuario,
+			}
+		}
+		responderCSV(c, "movimientos-caja.csv",
+			[]string{"Fecha", "Sucursal", "Tipo", "Concepto", "Método Pago", "Monto", "Estado", "Descripción", "Doc. Ref.", "Usuario"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteMovimientosCaja{
+		Desde:         fechaOut(r.Desde),
+		Hasta:         fechaOut(r.Hasta),
+		TotalIngresos: dinero(r.TotalIngresos),
+		TotalEgresos:  dinero(r.TotalEgresos),
+		Neto:          dinero(r.Neto),
+		PorConcepto: mapear(r.PorConcepto, func(x domain.ConceptoCajaResumenItem) openapi.ReporteConceptoCajaItem {
+			return openapi.ReporteConceptoCajaItem{
+				Concepto: x.Concepto, Tipo: openapi.TipoMovimientoCaja(x.Tipo), Operaciones: x.Operaciones, Total: dinero(x.Total),
+			}
+		}),
+		Items: mapear(r.Items, func(x domain.MovimientoCajaReporteItem) openapi.ReporteMovimientoCajaItem {
+			return openapi.ReporteMovimientoCajaItem{
+				Id: x.ID, Fecha: x.Fecha, Sucursal: x.Sucursal, Tipo: openapi.TipoMovimientoCaja(x.Tipo),
+				Concepto: x.Concepto, MetodoPago: x.MetodoPago, Monto: dinero(x.Monto), Estado: x.Estado,
+				Descripcion: opcional(x.Descripcion), DocumentoRef: opcional(x.DocumentoRef), Usuario: x.Usuario,
+			}
+		}),
+	})
+}
+
+func (h Reportes) Devoluciones(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.Devoluciones(c.Request.Context(), desde, hasta, c.Query("tipo"),
+		queryID(c, "usuario_id"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			reint := "NO"
+			if x.ReintegraStock {
+				reint = "SI"
+			}
+			filas[i] = []string{
+				x.Fecha.In(shared.ZonaNegocio).Format("2006-01-02 15:04:05"),
+				x.Sucursal, x.Tipo, x.NumeroVenta, x.Cliente, x.Motivo, reint,
+				dinero(x.Total), dinero(x.MontoReembolsado), x.Usuario,
+			}
+		}
+		responderCSV(c, "devoluciones.csv",
+			[]string{"Fecha", "Sucursal", "Tipo", "Ticket", "Cliente", "Motivo", "Reintegra Stock", "Total", "Reembolsado", "Usuario"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteDevoluciones{
+		Desde:            fechaOut(r.Desde),
+		Hasta:            fechaOut(r.Hasta),
+		TotalDevuelto:    dinero(r.TotalDevuelto),
+		TotalReembolsado: dinero(r.TotalReembolsado),
+		Cantidad:         r.Cantidad,
+		Items: mapear(r.Items, func(x domain.DevolucionReporteItem) openapi.ReporteDevolucionItem {
+			return openapi.ReporteDevolucionItem{
+				Id: x.ID, Fecha: x.Fecha, Sucursal: x.Sucursal, Tipo: x.Tipo, NumeroVenta: x.NumeroVenta,
+				Cliente: x.Cliente, Motivo: x.Motivo, ReintegraStock: x.ReintegraStock,
+				Total: dinero(x.Total), MontoReembolsado: dinero(x.MontoReembolsado), Usuario: x.Usuario,
+			}
+		}),
+	})
+}
+
+func (h Reportes) AjustesTransferencias(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.AjustesTransferencias(c.Request.Context(), desde, hasta, c.Query("clase"),
+		c.Query("subtipo"), c.Query("estado"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			filas[i] = []string{
+				x.Fecha.In(shared.ZonaNegocio).Format("2006-01-02 15:04:05"),
+				x.Clase, enteroaStr(x.Numero), x.Subtipo, x.SucursalOrigen, x.SucursalDestino,
+				x.Estado, enteroaStr(x.CantidadLineas), x.Usuario, x.Motivo,
+			}
+		}
+		responderCSV(c, "ajustes-transferencias.csv",
+			[]string{"Fecha", "Clase", "Número", "Subtipo", "Origen", "Destino", "Estado", "Líneas", "Usuario", "Motivo"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteAjustesTransferencias{
+		Desde:               fechaOut(r.Desde),
+		Hasta:               fechaOut(r.Hasta),
+		TotalAjustes:        r.TotalAjustes,
+		TotalTransferencias: r.TotalTransferencias,
+		Items: mapear(r.Items, func(x domain.AjusteTransferenciaItem) openapi.ReporteAjusteTransferenciaItem {
+			return openapi.ReporteAjusteTransferenciaItem{
+				Id: x.ID, Clase: x.Clase, Fecha: x.Fecha, SucursalOrigen: x.SucursalOrigen,
+				SucursalDestino: opcional(x.SucursalDestino), Numero: x.Numero, Subtipo: x.Subtipo,
+				Estado: x.Estado, Usuario: x.Usuario, Motivo: opcional(x.Motivo), CantidadLineas: x.CantidadLineas,
+			}
+		}),
+	})
+}
+
+func (h Reportes) Producciones(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.Producciones(c.Request.Context(), desde, hasta, queryID(c, "usuario_id"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			filas[i] = []string{
+				x.Fecha.In(shared.ZonaNegocio).Format("2006-01-02 15:04:05"),
+				x.Sucursal, x.Producto, cantidad(x.Cantidad),
+				decimalOpt(x.CostoUnitario), dineroOpt(x.CostoTotal), x.Usuario, x.Observacion,
+			}
+		}
+		responderCSV(c, "producciones.csv",
+			[]string{"Fecha", "Sucursal", "Producto", "Cantidad", "Costo Unit.", "Costo Total", "Usuario", "Observación"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteProducciones{
+		Desde:         fechaOut(r.Desde),
+		Hasta:         fechaOut(r.Hasta),
+		TotalTandas:   r.TotalTandas,
+		TotalUnidades: decimalTxt(r.TotalUnidades),
+		CostoTotal:    dineroP(r.CostoTotal),
+		Items: mapear(r.Items, func(x domain.ProduccionReporteItem) openapi.ReporteProduccionItem {
+			return openapi.ReporteProduccionItem{
+				Id: x.ID, Fecha: x.Fecha, Sucursal: x.Sucursal, Producto: x.Producto,
+				Cantidad: decimalTxt(x.Cantidad), CostoUnitario: decimalP(x.CostoUnitario), CostoTotal: dineroP(x.CostoTotal),
+				Usuario: x.Usuario, Observacion: opcional(x.Observacion),
+			}
+		}),
+	})
+}
+
+func (h Reportes) CuentasPorPagar(c *gin.Context) {
+	desde, hasta := queryFecha(c, "desde"), queryFecha(c, "hasta")
+	r, err := h.Svc.CuentasPorPagar(c.Request.Context(), desde, hasta, c.Query("estado"),
+		queryID(c, "proveedor_id"), queryEntero(c, "limit", 200))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	if esCSV(c) {
+		filas := make([][]string, len(r.Items))
+		for i, x := range r.Items {
+			filas[i] = []string{
+				x.Sucursal, x.Proveedor, x.Documento,
+				x.FechaEmision.Format("2006-01-02"), x.FechaVencimiento.Format("2006-01-02"),
+				x.Estado, dinero(x.MontoTotal), dinero(x.MontoPagado), dinero(x.Saldo),
+			}
+		}
+		responderCSV(c, "cuentas-por-pagar.csv",
+			[]string{"Sucursal", "Proveedor", "Documento", "Emisión", "Vencimiento", "Estado", "Monto Total", "Pagado", "Saldo"}, filas)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.ReporteCuentasPorPagar{
+		Desde:          fechaOut(r.Desde),
+		Hasta:          fechaOut(r.Hasta),
+		TotalFacturado: dinero(r.TotalFacturado),
+		TotalPagado:    dinero(r.TotalPagado),
+		SaldoPendiente: dinero(r.SaldoPendiente),
+		Items: mapear(r.Items, func(x domain.CuentaPorPagarReporteItem) openapi.ReporteCuentaPorPagarItem {
+			return openapi.ReporteCuentaPorPagarItem{
+				Id: x.ID, Sucursal: x.Sucursal, Proveedor: x.Proveedor, Documento: opcional(x.Documento),
+				FechaEmision: fechaOut(x.FechaEmision), FechaVencimiento: fechaOut(x.FechaVencimiento),
+				Estado: x.Estado, MontoTotal: dinero(x.MontoTotal), MontoPagado: dinero(x.MontoPagado), Saldo: dinero(x.Saldo),
+			}
+		}),
+	})
 }

@@ -106,10 +106,17 @@ func (r *CotizacionesRepo) Actualizar(ctx context.Context, c domain.Cotizacion) 
 }
 
 func (r *CotizacionesRepo) ActualizarEstado(ctx context.Context, empresaID, id shared.ID, estado domain.Estado, ventaID *shared.ID) error {
+	extra := ""
+	if estado == domain.EstadoConvertida {
+		extra = " AND estado NOT IN ('CONVERTIDA', 'ANULADA', 'RECHAZADA')"
+	}
 	tag, err := Conexion(ctx, r.pool).Exec(ctx,
-		`UPDATE cotizaciones SET estado = $3, venta_id = coalesce($4, venta_id) WHERE id = $1 AND empresa_id = $2`,
+		`UPDATE cotizaciones SET estado = $3, venta_id = coalesce($4, venta_id) WHERE id = $1 AND empresa_id = $2`+extra,
 		id, empresaID, string(estado), ventaID)
 	if err == nil && tag.RowsAffected() == 0 {
+		if estado == domain.EstadoConvertida {
+			return shared.Conflicto(shared.CodigoYaAplicado, "La cotización ya fue convertida o anulada")
+		}
 		return shared.NoEncontrado("Cotización no encontrada")
 	}
 	return Traducir(err)

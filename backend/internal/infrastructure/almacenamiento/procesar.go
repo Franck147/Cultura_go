@@ -17,6 +17,8 @@ import (
 const (
 	MaxTamanoBytes = 5 << 20
 	MaxLadoPx      = 500
+	MaxOrigenLado  = 10000
+	MaxOrigenPix   = 40_000_000
 )
 
 type ResultadoWebp struct {
@@ -31,6 +33,16 @@ func ProcesarAWebp(datos []byte) (ResultadoWebp, error) {
 	}
 	if len(datos) > MaxTamanoBytes {
 		return ResultadoWebp{}, shared.ArchivoMuyGrande("La imagen supera el límite de 5 MB")
+	}
+
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(datos))
+	if err != nil {
+		return ResultadoWebp{}, shared.Validacion("Formato de imagen no válido (use JPG, PNG, GIF o WebP)",
+			shared.ErrorCampo{Campo: "archivo", Mensaje: "formato no soportado"})
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxOrigenLado || cfg.Height > MaxOrigenLado || int64(cfg.Width)*int64(cfg.Height) > MaxOrigenPix {
+		return ResultadoWebp{}, shared.Validacion("Dimensiones de imagen inválidas o demasiado grandes",
+			shared.ErrorCampo{Campo: "archivo", Mensaje: "dimensiones inválidas"})
 	}
 
 	img, _, err := image.Decode(bytes.NewReader(datos))

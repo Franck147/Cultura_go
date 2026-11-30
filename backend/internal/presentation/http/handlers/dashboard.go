@@ -17,9 +17,15 @@ type Dashboard struct {
 func (h Dashboard) Obtener(c *gin.Context) {
 	r, err := h.Svc.Obtener(c.Request.Context(), queryFecha(c, "fecha"))
 	responder(c, http.StatusOK, r, err, func(x app.Resultado) openapi.Dashboard {
-		d := openapi.Dashboard{Fecha: fechaOut(x.Fecha), SucursalId: x.SucursalID, TotalVendido: dinero(x.Ventas.TotalVendido),
-			CantidadVentas: x.Ventas.CantidadVentas, TicketPromedio: dinero(x.Ventas.TicketPromedio), SinStock: x.SinStock,
+		d := openapi.Dashboard{Fecha: fechaOut(x.Fecha), SucursalId: x.SucursalID, Consolidado: x.Consolidado,
+			TotalVendido: dinero(x.Ventas.TotalVendido), CantidadVentas: x.Ventas.CantidadVentas,
+			TicketPromedio: dinero(x.Ventas.TicketPromedio), SinStock: x.SinStock,
 			ClientesNuevos: x.ClientesNuevos, ReponerPronto: lista(mapear(x.ReponerPronto, aReposicion))}
+		d.ResumenMes.Ingresos = dinero(x.ResumenMes.Ingresos)
+		d.ResumenMes.GastosOperativos = dinero(x.ResumenMes.GastosOperativos)
+		d.ResumenMes.Descuentos = dinero(x.ResumenMes.Descuentos)
+		d.ResumenMes.Utilidad = dinero(x.ResumenMes.Utilidad)
+		d.ResumenMes.ClientesActivos = x.ResumenMes.ClientesActivos
 		if x.Jornada != nil {
 			j := aJornada(*x.Jornada)
 			d.Jornada = &j
@@ -33,6 +39,11 @@ func (h Dashboard) Obtener(c *gin.Context) {
 		for _, p := range x.Tendencia {
 			v := agregar(&d.Tendencia)
 			v.Fecha, v.Total = fechaOut(p.Fecha), dinero(p.Total)
+		}
+		d.TendenciaMensual = lista(d.TendenciaMensual)
+		for _, p := range x.TendenciaMensual {
+			v := agregar(&d.TendenciaMensual)
+			v.Mes, v.Etiqueta, v.Total = p.Mes, p.Etiqueta, dinero(p.Total)
 		}
 		d.TopProductos = lista(d.TopProductos)
 		for _, t := range x.TopProductos {

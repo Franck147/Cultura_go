@@ -111,6 +111,21 @@ func (r *ClientesRepo) Crear(ctx context.Context, c clientes.Cliente) error {
 	return Traducir(err)
 }
 
+// Eliminar hace un borrado lógico: el cliente deja de listarse y su documento
+// queda libre para registrarse de nuevo; las ventas conservan su referencia.
+func (r *ClientesRepo) Eliminar(ctx context.Context, empresaID, id shared.ID) error {
+	t, err := Conexion(ctx, r.pool).Exec(ctx,
+		`UPDATE clientes SET deleted_at = now(), activo = false
+		  WHERE id = $1 AND empresa_id = $2 AND deleted_at IS NULL`, id, empresaID)
+	if err != nil {
+		return Traducir(err)
+	}
+	if t.RowsAffected() == 0 {
+		return shared.NoEncontrado("Cliente no encontrado")
+	}
+	return nil
+}
+
 func (r *ClientesRepo) Actualizar(ctx context.Context, c clientes.Cliente) error {
 	_, err := Conexion(ctx, r.pool).Exec(ctx,
 		`UPDATE clientes SET tipo_documento = $3, numero_documento = $4, nombre_razon_social = $5, nombre_comercial = $6,

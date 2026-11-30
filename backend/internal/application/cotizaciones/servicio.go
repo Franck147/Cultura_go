@@ -179,63 +179,64 @@ func (s *Servicio) ConvertirAVenta(ctx context.Context, id shared.ID, cmd Conver
 	if err != nil {
 		return domainVentas.Venta{}, err
 	}
-	cot, err := s.d.Cotizaciones.PorID(ctx, a.EmpresaID, id)
-	if err != nil {
-		return domainVentas.Venta{}, err
-	}
-	if err := cajaapp.EnSucursal(a, cot.SucursalID); err != nil {
-		return domainVentas.Venta{}, err
-	}
-	if cot.Estado == domain.EstadoConvertida {
-		return domainVentas.Venta{}, shared.Conflicto(shared.CodigoYaAplicado, "La cotización ya fue convertida en venta")
-	}
-	if cot.Estado == domain.EstadoAnulada || cot.Estado == domain.EstadoRechazada {
-		return domainVentas.Venta{}, shared.ReglaNegocio(shared.CodigoReglaNegocio, "No se puede convertir una cotización "+string(cot.Estado))
-	}
+	var venta domainVentas.Venta
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		cot, err := s.d.Cotizaciones.PorID(ctx, a.EmpresaID, id)
+		if err != nil {
+			return err
+		}
+		if err := cajaapp.EnSucursal(a, cot.SucursalID); err != nil {
+			return err
+		}
+		if cot.Estado == domain.EstadoConvertida {
+			return shared.Conflicto(shared.CodigoYaAplicado, "La cotización ya fue convertida en venta")
+		}
+		if cot.Estado == domain.EstadoAnulada || cot.Estado == domain.EstadoRechazada {
+			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "No se puede convertir una cotización "+string(cot.Estado))
+		}
 
-	reg := ventasapp.RegistrarVenta{
-		ID:              shared.NuevoID(),
-		SerieID:         cmd.SerieID,
-		TurnoID:         cmd.TurnoCajaID,
-		VendedorID:      cot.VendedorID,
-		Origen:          "POS",
-		DescuentoGlobal: cot.DescuentoGlobal,
-		TotalEsperado:   cot.Total,
-		Observaciones:   fmt.Sprintf("Cotización %s. %s", cot.Numero, cmd.Observaciones),
-		Pagos:           cmd.Pagos,
-	}
-	if cot.Cliente != nil {
-		if cot.Cliente.ID != nil {
-			reg.ClienteID = cot.Cliente.ID
-		} else if cot.Cliente.Nombre != "" {
-			tipoDoc := cot.Cliente.TipoDocumento
-			if tipoDoc == "" {
-				tipoDoc = "0"
-			}
-			reg.Cliente = &ventasapp.ClienteCmd{
-				TipoDocumento:   tipoDoc,
-				NumeroDocumento: cot.Cliente.NumeroDocumento,
-				Nombre:          cot.Cliente.Nombre,
-				Guardar:         cot.Cliente.NumeroDocumento != "" && tipoDoc != "0",
+		reg := ventasapp.RegistrarVenta{
+			ID:              shared.NuevoID(),
+			SerieID:         cmd.SerieID,
+			TurnoID:         cmd.TurnoCajaID,
+			VendedorID:      cot.VendedorID,
+			Origen:          "POS",
+			DescuentoGlobal: cot.DescuentoGlobal,
+			TotalEsperado:   cot.Total,
+			Observaciones:   fmt.Sprintf("Cotización %s. %s", cot.Numero, cmd.Observaciones),
+			Pagos:           cmd.Pagos,
+		}
+		if cot.Cliente != nil {
+			if cot.Cliente.ID != nil {
+				reg.ClienteID = cot.Cliente.ID
+			} else if cot.Cliente.Nombre != "" {
+				tipoDoc := cot.Cliente.TipoDocumento
+				if tipoDoc == "" {
+					tipoDoc = "0"
+				}
+				reg.Cliente = &ventasapp.ClienteCmd{
+					TipoDocumento:   tipoDoc,
+					NumeroDocumento: cot.Cliente.NumeroDocumento,
+					Nombre:          cot.Cliente.Nombre,
+					Guardar:         cot.Cliente.NumeroDocumento != "" && tipoDoc != "0",
+				}
 			}
 		}
-	}
-	for _, l := range cot.Lineas {
-		reg.Lineas = append(reg.Lineas, ventasapp.LineaCmd{
-			VarianteID:     l.VarianteID,
-			Descripcion:    l.Descripcion,
-			UnidadMedida:   l.UnidadMedida,
-			Cantidad:       l.Cantidad,
-			PrecioUnitario: l.PrecioUnitario,
-			Descuento:      l.Descuento,
-		})
-	}
+		for _, l := range cot.Lineas {
+			reg.Lineas = append(reg.Lineas, ventasapp.LineaCmd{
+				VarianteID:     l.VarianteID,
+				Descripcion:    l.Descripcion,
+				UnidadMedida:   l.UnidadMedida,
+				Cantidad:       l.Cantidad,
+				PrecioUnitario: l.PrecioUnitario,
+				Descuento:      l.Descuento,
+			})
+		}
 
-	venta, _, err := s.d.VentasSvc.Registrar(ctx, reg)
-	if err != nil {
-		return domainVentas.Venta{}, err
-	}
-	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		venta, _, err = s.d.VentasSvc.Registrar(ctx, reg)
+		if err != nil {
+			return err
+		}
 		return s.d.Cotizaciones.ActualizarEstado(ctx, a.EmpresaID, cot.ID, domain.EstadoConvertida, &venta.ID)
 	})
 	if err != nil {

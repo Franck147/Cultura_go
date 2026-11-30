@@ -11,6 +11,7 @@ import (
 	"culturafit/backend/internal/application"
 	cajaapp "culturafit/backend/internal/application/caja"
 	"culturafit/backend/internal/application/contexto"
+	"culturafit/backend/internal/domain/auth"
 	"culturafit/backend/internal/domain/caja"
 	"culturafit/backend/internal/domain/shared"
 	domain "culturafit/backend/internal/domain/ventas"
@@ -29,6 +30,8 @@ type Dependencias struct {
 	CajaRepo caja.Repositorio
 	Contexto contexto.Consultas
 	Reloj    application.Reloj
+	// Empleados acota el historial de un cliente a las sucursales del usuario.
+	Empleados auth.EmpleadoRepositorio
 }
 
 type Servicio struct{ d Dependencias }
@@ -107,6 +110,7 @@ type RegistrarVenta struct {
 	VendedorID      *shared.ID
 	Origen          string
 	EsOffline       bool
+	DesdeSync       bool
 	FechaEmision    *time.Time
 	DescuentoGlobal shared.Decimal
 	Observaciones   string
@@ -140,6 +144,14 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 			return v, false, shared.Validacion("Una venta offline trae serie_id, numero y fecha_emision del POS",
 				campo("serie_id", "obligatorio offline"), campo("numero", "obligatorio offline"), campo("fecha_emision", "obligatorio offline"))
 		}
+		if *cmd.Numero <= 0 {
+			return v, false, shared.Validacion("El número de comprobante offline debe ser mayor a cero",
+				campo("numero", "debe ser mayor a cero"))
+		}
+		if cmd.FechaEmision.After(s.d.Reloj.Ahora().Add(5 * time.Minute)) {
+			return v, false, shared.Validacion("La fecha de emisión offline no puede estar en el futuro",
+				campo("fecha_emision", "fecha futura"))
+		}
 		v.FechaEmision = *cmd.FechaEmision
 	} else if cmd.Numero != nil {
 		return v, false, shared.Validacion("El número lo asigna el servidor en ventas online", campo("numero", "solo ventas offline"))
@@ -161,7 +173,7 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 			return err
 		}
 		cfg := empresa.Configuracion
-		if err := s.armarLineas(ctx, a, &v, cmd.Lineas); err != nil {
+		if err := s.armarLineas(ctx, a, &v, cmd.Lineas, v.EsOffline && (cmd.DesdeSync || a.DispositivoID != (shared.ID{}))); err != nil {
 			return err
 		}
 		if err := domain.Calcular(&v); err != nil {
@@ -205,10 +217,13 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 		if err := s.d.Ventas.Insertar(ctx, v); err != nil {
 			return err
 		}
-		return s.d.Ventas.Confirmar(ctx, v.ID, cfg.PermitirStockNegativo)
+		permitirNeg := cfg.PermitirStockNegativo || (v.EsOffline && (cmd.DesdeSync || a.DispositivoID != (shared.ID{})))
+		return s.d.Ventas.Confirmar(ctx, v.ID, permitirNeg)
 	})
 	if esDuplicado(err) { // reenvío concurrente con el mismo id
-		if previa, ok, _ := s.ventaExistente(ctx, a, cmd.ID); ok {
+		if previa, ok, errEx := s.ventaExistente(ctx, a, cmd.ID); errEx != nil {
+			return domain.Venta{}, false, errEx
+		} else if ok {
 			return previa, true, nil
 		}
 	}
@@ -233,7 +248,7 @@ func (s *Servicio) ventaExistente(ctx context.Context, a shared.Actor, id shared
 // armarLineas toma descripción y código del catálogo. Un
 // precio distinto al de lista (o un producto libre) exige ventas.precio_libre;
 // un descuento, ventas.descuento.
-func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Venta, lineas []LineaCmd) error {
+func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Venta, lineas []LineaCmd, offlineConfiable bool) error {
 	var ids []shared.ID
 	for _, l := range lineas {
 		if l.VarianteID != nil {
@@ -268,13 +283,18 @@ func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Ve
 			if !ok {
 				return shared.Validacion("Variante inexistente", campo(c+".variante_id", lc.VarianteID.String()))
 			}
-			if !vv.Activa {
-				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El producto "+vv.Descripcion+" está inactivo")
+			if vv.Linea == "INSUMO" {
+				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "Los insumos ("+vv.Descripcion+") no se venden directamente")
 			}
-			if !l.PrecioUnitario.Equal(vv.PrecioLista) {
-				if err := exigir(a, permisoPrecioLibre, fmt.Sprintf("Vender %s a un precio distinto al de lista (%s)",
-					vv.Descripcion, vv.PrecioLista.StringFixed(2))); err != nil {
-					return err
+			if !offlineConfiable {
+				if !vv.Activa {
+					return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El producto "+vv.Descripcion+" está inactivo")
+				}
+				if !l.PrecioUnitario.Equal(vv.PrecioLista) {
+					if err := exigir(a, permisoPrecioLibre, fmt.Sprintf("Vender %s a un precio distinto al de lista (%s)",
+						vv.Descripcion, vv.PrecioLista.StringFixed(2))); err != nil {
+						return err
+					}
 				}
 			}
 			pid := vv.ProductoID
@@ -435,6 +455,28 @@ func (s *Servicio) Listar(ctx context.Context, f domain.FiltroVentas) (applicati
 		return application.Pagina[domain.Venta]{}, err
 	}
 	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	items, sig, err := s.d.Ventas.Listar(ctx, f)
+	return application.Pagina[domain.Venta]{Items: items, Siguiente: sig}, err
+}
+
+// ComprasCliente lista las ventas de un cliente en todas las sucursales
+// asignadas al usuario (los clientes se comparten entre sucursales).
+func (s *Servicio) ComprasCliente(ctx context.Context, clienteID shared.ID, limite int, cursor string) (application.Pagina[domain.Venta], error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.Venta]{}, err
+	}
+	f := domain.FiltroVentas{EmpresaID: a.EmpresaID, ClienteID: &clienteID, Limite: limite, Cursor: cursor, Sucursales: []shared.ID{}}
+	switch {
+	case s.d.Empleados != nil:
+		emp, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+		if err != nil {
+			return application.Pagina[domain.Venta]{}, err
+		}
+		f.Sucursales = emp.Sucursales
+	case a.SucursalID != (shared.ID{}):
+		f.Sucursales = []shared.ID{a.SucursalID}
+	}
 	items, sig, err := s.d.Ventas.Listar(ctx, f)
 	return application.Pagina[domain.Venta]{Items: items, Siguiente: sig}, err
 }
@@ -633,7 +675,9 @@ func (s *Servicio) Devolver(ctx context.Context, ventaID shared.ID, cmd Devoluci
 		return nil
 	})
 	if esDuplicado(err) {
-		if previa, ok, _ := s.devolucionExistente(ctx, a, ventaID, cmd.ID); ok {
+		if previa, ok, errEx := s.devolucionExistente(ctx, a, ventaID, cmd.ID); errEx != nil {
+			return domain.Devolucion{}, false, errEx
+		} else if ok {
 			return previa, true, nil
 		}
 	}

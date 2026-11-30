@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"culturafit/backend/internal/application"
 	"culturafit/backend/internal/domain/shared"
@@ -28,7 +29,7 @@ func NuevoAlmacen(uploadsDir, uploadsBaseURL string, defectoR2 CredencialesR2, e
 	}
 	return &Almacen{
 		Local:               local,
-		R2:                  &ClienteR2{HTTP: &http.Client{}},
+		R2:                  &ClienteR2{HTTP: &http.Client{Timeout: 15 * time.Second}},
 		DefectoR2:           defectoR2,
 		CredencialesEmpresa: emp,
 	}

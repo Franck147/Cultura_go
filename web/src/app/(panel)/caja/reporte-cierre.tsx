@@ -12,42 +12,82 @@ import { Boton, Cargando, MensajeError } from "@/components/ui";
 
 type Turno = components["schemas"]["Turno"];
 
+type Movimiento = components["schemas"]["MovimientoCaja"];
+
+function escaparHtml(s: string) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 /**
  * Reporte de cierre de un turno: por método de pago el fondo inicial, cobros,
  * ingresos, egresos, esperado, contado y diferencia; y el detalle de salidas
  * (gastos y descuentos a clientes enlazados a su ticket). Imprimible.
  */
 export function ReporteCierre({ turno, onCerrar }: { turno: Turno; onCerrar: () => void }) {
-  const { cabecera, sesion } = useSucursal();
+  const { id: sucursalId, cabecera, sesion } = useSucursal();
   const hoja = useRef<HTMLDivElement>(null);
   const detalle = useQuery({
-    queryKey: ["turnos", turno.id, "detalle"],
-    queryFn: () => ok(api.GET("/turnos/{id}", { params: { path: { id: turno.id } } })),
+    queryKey: ["turnos", turno.id, "detalle", sucursalId],
+    queryFn: () => ok(api.GET("/turnos/{id}", { params: { path: { id: turno.id }, header: cabecera } })),
   });
   const resumen = useQuery({
-    queryKey: ["turnos", turno.id, "resumen"],
-    queryFn: () => ok(api.GET("/turnos/{id}/resumen", { params: { path: { id: turno.id } } })),
+    queryKey: ["turnos", turno.id, "resumen", sucursalId],
+    queryFn: () => ok(api.GET("/turnos/{id}/resumen", { params: { path: { id: turno.id }, header: cabecera } })),
   });
   const movimientos = useQuery({
-    queryKey: ["movimientos", "turno", turno.id],
-    queryFn: () => ok(api.GET("/movimientos-caja", { params: { header: cabecera, query: { turno_id: turno.id, limit: 200 } } })),
+    queryKey: ["movimientos", "turno", turno.id, sucursalId],
+    queryFn: async ({ signal }) => {
+      const todos: Movimiento[] = [];
+      let cursor: string | undefined;
+      for (let i = 0; i < 25; i++) {
+        if (signal.aborted) break;
+        const pag = await ok(api.GET("/movimientos-caja", {
+          params: { header: cabecera, query: { turno_id: turno.id, limit: 200, cursor } },
+          signal,
+        }));
+        todos.push(...pag.data);
+        cursor = pag.next_cursor ?? undefined;
+        if (!cursor) break;
+      }
+      return todos;
+    },
   });
 
   const t = detalle.data ?? turno;
   const arqueo = new Map((t.arqueos ?? []).map((a) => [a.metodo_pago_id, a]));
-  const metodos = resumen.data?.metodos ?? [];
-  const vigentes = (movimientos.data?.data ?? []).filter((m) => m.estado === "REGISTRADO");
+  const resumenMetodos = resumen.data?.metodos ?? [];
+  const idsResumen = new Set(resumenMetodos.map((m) => m.metodo_pago_id));
+  const filasArqueo = [
+    ...resumenMetodos,
+    ...(t.arqueos ?? [])
+      .filter((a) => !idsResumen.has(a.metodo_pago_id))
+      .map((a) => ({
+        metodo_pago_id: a.metodo_pago_id,
+        metodo: a.metodo,
+        tipo: "OTRO",
+        monto_inicial: "0.00",
+        cobros: "0.00",
+        ingresos: "0.00",
+        egresos: "0.00",
+        esperado: a.monto_esperado,
+      })),
+  ];
+  const vigentes = (movimientos.data ?? []).filter((m) => m.estado === "REGISTRADO");
   const egresos = vigentes.filter((m) => m.tipo === "EGRESO");
   const ingresos = vigentes.filter((m) => m.tipo === "INGRESO");
   const descuentos = egresos.filter((m) => m.venta_id).reduce((s, m) => s + Number(m.monto), 0);
-  const suma = (k: "monto_inicial" | "cobros" | "ingresos" | "egresos" | "esperado") => metodos.reduce((s, m) => s + Number(m[k]), 0);
+  const suma = (k: "monto_inicial" | "cobros" | "ingresos" | "egresos" | "esperado") =>
+    filasArqueo.reduce((s, m) => s + Number(m[k]), 0);
+  const totalEsperado = filasArqueo.reduce((s, m) => s + Number(arqueo.get(m.metodo_pago_id)?.monto_esperado ?? m.esperado), 0);
+  const totalContado = filasArqueo.reduce((s, m) => s + Number(arqueo.get(m.metodo_pago_id)?.monto_declarado ?? 0), 0);
+  const totalDiferencia = Math.round((totalContado - totalEsperado) * 100) / 100;
   const cargando = detalle.isPending || resumen.isPending || movimientos.isPending;
   const error = detalle.error ?? resumen.error ?? movimientos.error;
 
   function imprimir() {
     const w = window.open("", "_blank", "width=820,height=900");
     if (!w || !hoja.current) return;
-    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cierre ${t.caja.nombre}</title>
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cierre ${escaparHtml(t.caja.nombre)}</title>
       <style>
         body{font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;margin:24px}
         h1{font-size:16px;margin:0 0 2px} h2{font-size:12px;margin:18px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:#555}
@@ -106,7 +146,7 @@ export function ReporteCierre({ turno, onCerrar }: { turno: Turno; onCerrar: () 
                     </tr>
                   </thead>
                   <tbody className="tabular-nums">
-                    {metodos.map((m) => {
+                    {filasArqueo.map((m) => {
                       const a = arqueo.get(m.metodo_pago_id);
                       return (
                         <tr key={m.metodo_pago_id} className="border-t border-borde">
@@ -129,15 +169,18 @@ export function ReporteCierre({ turno, onCerrar }: { turno: Turno; onCerrar: () 
                       <td className="num px-3 py-2 text-right">{soles(suma("cobros"))}</td>
                       <td className="num px-3 py-2 text-right">{soles(suma("ingresos"))}</td>
                       <td className="num px-3 py-2 text-right">{soles(suma("egresos"))}</td>
-                      <td className="num px-3 py-2 text-right">{soles(suma("esperado"))}</td>
-                      <td className="num px-3 py-2 text-right">{t.monto_final != null ? soles(t.monto_final) : "—"}</td>
-                      <td className="num px-3 py-2 text-right">{dif(t.diferencia)}</td>
+                      <td className="num px-3 py-2 text-right">{soles(totalEsperado)}</td>
+                      <td className="num px-3 py-2 text-right">{t.estado === "CERRADO" ? soles(totalContado) : "—"}</td>
+                      <td className="num px-3 py-2 text-right">{t.estado === "CERRADO" ? dif(totalDiferencia.toFixed(2)) : "—"}</td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
               <p className="mt-1.5 text-xs text-tenue">
-                Vendido en el turno: <b className="text-tinta">{soles(suma("cobros"))}</b> · Descuentos a clientes: <b className="text-tinta">{soles(descuentos)}</b>
+                Cobros registrados en el turno: <b className="text-tinta">{soles(suma("cobros"))}</b> · Descuentos a clientes: <b className="text-tinta">{soles(descuentos)}</b>
+                {t.estado === "CERRADO" && t.diferencia != null && (
+                  <> · Diferencia en efectivo: <b className="text-tinta">{dif(t.diferencia)}</b></>
+                )}
               </p>
             </div>
 

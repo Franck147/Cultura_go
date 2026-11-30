@@ -21,7 +21,7 @@ class CulturaPos extends ConsumerWidget {
     final sesion = ref.watch(sesionProvider);
     final themeMode = ref.watch(temaProvider);
     return MaterialApp(
-      title: 'Cultura Fit POS',
+      title: 'POS',
       debugShowCheckedModeBanner: false,
       theme: temaClaro(),
       darkTheme: temaOscuro(),

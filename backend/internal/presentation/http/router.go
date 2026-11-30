@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
@@ -32,8 +33,10 @@ type Dependencias struct {
 	Version      string
 	Produccion   bool
 	CORSOrigenes []string
-	UploadsDir   string
-	BD           handlers.Verificador
+	// ProxiesConfiables: proxies cuyo X-Forwarded-For se acepta (rate limit y auditoría por IP real).
+	ProxiesConfiables []string
+	UploadsDir        string
+	BD                handlers.Verificador
 
 	// Autenticador valida tokens y arma el Actor. Si es nil (pruebas de la
 	// cadena HTTP) no se aplica seguridad.
@@ -72,7 +75,11 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 	r := gin.New()
 	r.HandleMethodNotAllowed = false
 	r.RedirectTrailingSlash = false
-	_ = r.SetTrustedProxies(nil)
+	// Detrás de Traefik/Nginx y del BFF, la IP del cliente llega en X-Forwarded-For;
+	// sin proxies confiables todo el tráfico parecería venir del proxy.
+	if err := r.SetTrustedProxies(d.ProxiesConfiables); err != nil {
+		return nil, fmt.Errorf("PROXIES_CONFIABLES inválido: %w", err)
+	}
 
 	r.Use(
 		middleware.RequestID(),
@@ -89,7 +96,12 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 	api := r.Group(Prefijo)
 
 	if d.UploadsDir != "" {
-		r.Static("/uploads", d.UploadsDir)
+		uploads := r.Group("/uploads", func(c *gin.Context) {
+			c.Header("Cache-Control", "public, max-age=86400")
+			c.Header("X-Content-Type-Options", "nosniff")
+			c.Next()
+		})
+		uploads.Static("", d.UploadsDir)
 	}
 
 	sistema := handlers.Sistema{BD: d.BD, Version: d.Version}
@@ -195,6 +207,8 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 	if d.Inventario != nil {
 		h := handlers.Inventario{Svc: d.Inventario}
 		api.GET("/inventario/stock", h.Stock)
+		api.GET("/inventario/stock-global", h.StockGlobal)
+		api.GET("/productos/:id/stock-sucursales", h.StockProductoSucursales)
 		api.PATCH("/inventario/stock/:sku_id", h.ConfigurarStock)
 		api.GET("/inventario/kardex", h.Kardex)
 		api.GET("/inventario/lotes-por-vencer", h.LotesPorVencer)
@@ -228,6 +242,7 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.POST("/ventas/:id/pagos", h.Abonar)
 		api.POST("/ventas/:id/anular", h.Anular)
 		api.POST("/ventas/:id/devoluciones", h.Devolver)
+		api.GET("/clientes/:id/compras", h.ComprasCliente)
 	}
 
 	if d.Cotizaciones != nil {
@@ -276,6 +291,7 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.GET("/clientes/kpis", h.Kpis)
 		api.GET("/clientes/:id", h.Obtener)
 		api.PATCH("/clientes/:id", h.Actualizar)
+		api.DELETE("/clientes/:id", h.Eliminar)
 		api.GET("/consultas/dni/:numero", h.ConsultarDni)
 	}
 
@@ -296,6 +312,14 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.GET("/reportes/bajo-stock", h.BajoStock)
 		api.GET("/reportes/lotes-por-vencer", h.LotesPorVencer)
 		api.GET("/reportes/compras", h.Compras)
+		api.GET("/reportes/resumen-financiero", h.ResumenFinanciero)
+		api.GET("/reportes/bitacora-movimientos", h.BitacoraMovimientos)
+		api.GET("/reportes/movimientos-inventario", h.MovimientosInventario)
+		api.GET("/reportes/movimientos-caja", h.MovimientosCaja)
+		api.GET("/reportes/devoluciones", h.Devoluciones)
+		api.GET("/reportes/ajustes-transferencias", h.AjustesTransferencias)
+		api.GET("/reportes/producciones", h.Producciones)
+		api.GET("/reportes/cuentas-por-pagar", h.CuentasPorPagar)
 	}
 
 	if d.Sync != nil {

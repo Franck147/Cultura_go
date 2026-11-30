@@ -11,13 +11,15 @@ import { tienePermiso } from "@/lib/sesion";
 import { fechaHora, soles } from "@/lib/formato";
 import { PaginaAnimada } from "@/components/animacion";
 import { Boton, Encabezado, EsqueletoTabla, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
-import { AnularMovimiento, NuevoMovimiento } from "../caja/acciones";
+import { Modal } from "@/components/formulario";
+import { AnularMovimiento, DescuentoEnGastos, NuevoMovimiento } from "../caja/acciones";
 
 type Movimiento = components["schemas"]["MovimientoCaja"];
+type Venta = components["schemas"]["Venta"];
 
+/** Día de negocio en Lima (YYYY-MM-DD), sin depender de la zona horaria del navegador. */
 function hoyISO() {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(new Date());
 }
 
 function inicioDeMes() {
@@ -26,7 +28,7 @@ function inicioDeMes() {
 
 /**
  * Gastos y salidas de caja de la sucursal: egresos manuales, pagos y los
- * descuentos a cliente (enlazados a su ticket). Se registran sobre el turno abierto.
+ * descuentos a cliente (se elige su ticket con "Registrar descuento"). Se registran sobre el turno abierto.
  */
 export default function PaginaGastos() {
   const { id, cabecera, sesion } = useSucursal();
@@ -35,6 +37,8 @@ export default function PaginaGastos() {
   const [hasta, setHasta] = useState(hoyISO);
   const [nuevo, setNuevo] = useState(false);
   const [anular, setAnular] = useState<Movimiento | null>(null);
+  const [elegirVenta, setElegirVenta] = useState(false);
+  const [ventaDescuento, setVentaDescuento] = useState<Venta | null>(null);
 
   const cajas = useQuery({ queryKey: ["cajas", id], enabled: !!id, queryFn: () => ok(api.GET("/cajas", { params: { header: cabecera } })) });
   const turno = cajas.data?.data.find((c) => c.turno_abierto)?.turno_abierto ?? null;
@@ -43,6 +47,31 @@ export default function PaginaGastos() {
       params: { header: cabecera, query: { tipo: "EGRESO", desde: desde || undefined, hasta: hasta || undefined, limit: 50, cursor } },
     })),
   );
+  // Los KPIs suman todo el período, no solo las filas ya cargadas en la tabla
+  const resumen = useQuery({
+    queryKey: ["movimientos", id, "EGRESO", "resumen", desde, hasta],
+    enabled: !!id,
+    queryFn: async () => {
+      let total = 0;
+      let descuentos = 0;
+      let registros = 0;
+      let cursor: string | undefined;
+      for (let i = 0; i < 50; i++) {
+        const pag = await ok(api.GET("/movimientos-caja", {
+          params: { header: cabecera, query: { tipo: "EGRESO", desde: desde || undefined, hasta: hasta || undefined, limit: 200, cursor } },
+        }));
+        for (const m of pag.data) {
+          if (m.estado !== "REGISTRADO") continue;
+          registros++;
+          total += Number(m.monto);
+          if (m.venta_id) descuentos += Number(m.monto);
+        }
+        cursor = pag.next_cursor ?? undefined;
+        if (!cursor) break;
+      }
+      return { total, descuentos, registros };
+    },
+  });
 
   if (!puede("turnos.ver")) {
     return (
@@ -53,9 +82,9 @@ export default function PaginaGastos() {
     );
   }
 
-  const vigentes = lista.filas.filter((m) => m.estado === "REGISTRADO");
-  const total = vigentes.reduce((s, m) => s + Number(m.monto), 0);
-  const descuentos = vigentes.filter((m) => m.venta_id).reduce((s, m) => s + Number(m.monto), 0);
+  const total = resumen.data?.total ?? 0;
+  const descuentos = resumen.data?.descuentos ?? 0;
+  const registros = resumen.data?.registros ?? 0;
   const puedeAnular = puede("caja.anular_movimiento");
 
   return (
@@ -65,9 +94,14 @@ export default function PaginaGastos() {
         descripcion="Pagos operativos, retiros y descuentos a clientes enlazados a su ticket"
         acciones={
           puede("caja.egreso") && (
-            <Boton onClick={() => setNuevo(true)} disabled={!turno} title={turno ? undefined : "Abre un turno de caja para registrar gastos"}>
-              <Plus className="size-4" /> Registrar gasto
-            </Boton>
+            <>
+              <Boton variante="secundario" onClick={() => setElegirVenta(true)}>
+                <BadgePercent className="size-4" /> Registrar descuento
+              </Boton>
+              <Boton onClick={() => setNuevo(true)} disabled={!turno} title={turno ? undefined : "Abre un turno de caja para registrar gastos"}>
+                <Plus className="size-4" /> Registrar gasto
+              </Boton>
+            </>
           )
         }
       />
@@ -80,7 +114,7 @@ export default function PaginaGastos() {
       )}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Kpi etiqueta="Total de salidas" icono={<Wallet className="size-4" />} valor={soles(total)} detalle={`${vigentes.length} registros en el período`} />
+        <Kpi etiqueta="Total de salidas" icono={<Wallet className="size-4" />} valor={soles(total)} detalle={resumen.isPending ? "Calculando…" : `${registros} ${registros === 1 ? "registro" : "registros"} en el período`} />
         <Kpi etiqueta="Descuentos a clientes" icono={<BadgePercent className="size-4" />} valor={soles(descuentos)} detalle="Enlazados a su ticket" />
         <Kpi etiqueta="Otros gastos" icono={<Receipt className="size-4" />} valor={soles(total - descuentos)} detalle="Operativos, retiros y pagos" />
       </div>
@@ -159,6 +193,94 @@ export default function PaginaGastos() {
 
       {nuevo && turno && <NuevoMovimiento turno={turno} tipoInicial="EGRESO" onCerrar={() => setNuevo(false)} />}
       {anular && <AnularMovimiento movimiento={anular} onCerrar={() => setAnular(null)} />}
+      {elegirVenta && (
+        <SelectorVenta
+          onElegir={(v) => {
+            setElegirVenta(false);
+            setVentaDescuento(v);
+          }}
+          onCerrar={() => setElegirVenta(false)}
+        />
+      )}
+      {ventaDescuento && <DescuentoEnGastos venta={ventaDescuento} onCerrar={() => setVentaDescuento(null)} />}
     </PaginaAnimada>
+  );
+}
+
+/** Resta días a una fecha YYYY-MM-DD sin depender de la zona horaria del navegador. */
+function restarDias(iso: string, dias: number) {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - dias);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Busca la venta (ticket o cliente, últimos 7 días) a la que se asigna un descuento. */
+function SelectorVenta({ onElegir, onCerrar }: { onElegir: (v: Venta) => void; onCerrar: () => void }) {
+  const { id, cabecera } = useSucursal();
+  const [texto, setTexto] = useState("");
+  const [busqueda, setBusqueda] = useState("");
+  const [abriendo, setAbriendo] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const hasta = hoyISO();
+  const desde = restarDias(hasta, 6);
+  const ventas = useQuery({
+    queryKey: ["ventas", id, "para-descuento", desde, hasta, busqueda],
+    enabled: !!id,
+    queryFn: () => ok(api.GET("/ventas", {
+      params: { header: cabecera, query: { desde, hasta, estado: "COMPLETADA", q: busqueda || undefined, limit: 30 } },
+    })),
+  });
+
+  async function elegir(ventaId: string) {
+    setAbriendo(ventaId);
+    setError(null);
+    try {
+      onElegir(await ok(api.GET("/ventas/{id}", { params: { path: { id: ventaId }, header: cabecera } })));
+    } catch (e) {
+      setError(e);
+      setAbriendo(null);
+    }
+  }
+
+  return (
+    <Modal titulo="¿A qué venta corresponde el descuento?" descripcion="Ventas completadas de los últimos 7 días" onCerrar={onCerrar}>
+      <form
+        className="mb-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusqueda(texto.trim());
+        }}
+      >
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="N.º de ticket o cliente" className={`${estiloCampo} flex-1`} />
+        <Boton type="submit" variante="secundario">Buscar</Boton>
+      </form>
+      {error != null && <MensajeError error={error} />}
+      {ventas.isPending ? (
+        <EsqueletoTabla />
+      ) : ventas.error ? (
+        <MensajeError error={ventas.error} />
+      ) : ventas.data.data.length === 0 ? (
+        <Vacio icono={Receipt} texto="Sin ventas con esa búsqueda" />
+      ) : (
+        <ul className="max-h-80 divide-y divide-borde overflow-y-auto rounded-lg border border-borde">
+          {ventas.data.data.map((v) => (
+            <li key={v.id}>
+              <button
+                type="button"
+                disabled={abriendo != null}
+                onClick={() => elegir(v.id)}
+                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-black/5 disabled:opacity-60 dark:hover:bg-white/5"
+              >
+                <span className="min-w-0">
+                  <span className="block font-mono font-semibold">{v.numero_completo}</span>
+                  <span className="block truncate text-xs text-tenue">{fechaHora(v.fecha_emision)} · {v.cliente_nombre ?? "Público general"}</span>
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">{abriendo === v.id ? "Abriendo…" : soles(v.total)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   );
 }

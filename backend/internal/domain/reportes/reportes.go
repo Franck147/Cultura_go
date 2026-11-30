@@ -8,14 +8,22 @@ import (
 )
 
 type FiltroRango struct {
-	EmpresaID   shared.ID
-	Sucursales  []shared.ID
-	Desde       time.Time
-	Hasta       time.Time
-	Limite      int
-	ProveedorID *shared.ID
-	Dias        *int
-	VerCostos   bool
+	EmpresaID    shared.ID
+	Sucursales   []shared.ID
+	Desde        time.Time
+	Hasta        time.Time
+	Limite       int
+	ProveedorID  *shared.ID
+	UsuarioID    *shared.ID
+	MetodoPagoID *shared.ID
+	ConceptoID   *shared.ID
+	SkuID        *shared.ID
+	Categoria    string
+	Tipo         string
+	Estado       string
+	Texto        string
+	Dias         *int
+	VerCostos    bool
 }
 
 type VentaDiariaItem struct {
@@ -226,6 +234,65 @@ type ReporteCompras struct {
 	Items        []CompraReporteItem
 }
 
+type TendenciaDiaItem struct {
+	Fecha time.Time
+	Total shared.Decimal
+}
+
+type CajeroRendimientoItem struct {
+	UsuarioID         shared.ID
+	Nombre            string
+	Email             string
+	Rol               string
+	CantidadVentas    int
+	TotalRecaudado    shared.Decimal
+	TicketPromedio    shared.Decimal
+	Efectivo          shared.Decimal
+	Tarjeta           shared.Decimal
+	YapePlin          shared.Decimal
+	Transferencia     shared.Decimal
+	Otros             shared.Decimal
+	ParticipacionPorc float64
+}
+
+type TicketReporteItem struct {
+	ID                shared.ID
+	NumeroCompleto    string
+	FechaEmision      time.Time
+	Sucursal          string
+	Cajero            string
+	RolCajero         string
+	Cliente           string
+	DocumentoCliente  string
+	MetodoPago        string
+	Subtotal          shared.Decimal
+	Descuento         shared.Decimal
+	Total             shared.Decimal
+	CantidadArticulos shared.Decimal
+	DetalleProductos  string
+}
+
+type ReporteResumenFinanciero struct {
+	Desde              time.Time
+	Hasta              time.Time
+	VentasBrutas       shared.Decimal
+	TotalDescuentos    shared.Decimal
+	VentasNetas        shared.Decimal
+	CantidadVentas     int
+	TicketPromedio     shared.Decimal
+	GastosOperativos   shared.Decimal
+	GastosDescuentos   shared.Decimal
+	TotalGastos        shared.Decimal
+	UtilidadNeta       shared.Decimal
+	MargenRentabilidad float64
+	ClientesActivos    int
+	TendenciaDiaria    []TendenciaDiaItem
+	PorMetodo          []VentaMetodoItem
+	PorCajero          []CajeroRendimientoItem
+	Tickets            []TicketReporteItem
+	TicketsTruncados   bool // hay más tickets que el límite pedido
+}
+
 type Repositorio interface {
 	VentasDiarias(ctx context.Context, f FiltroRango) (ReporteVentasDiarias, error)
 	VentasPorProducto(ctx context.Context, f FiltroRango) (ReporteVentasPorProducto, error)
@@ -238,4 +305,187 @@ type Repositorio interface {
 	BajoStock(ctx context.Context, f FiltroRango) (ReporteBajoStock, error)
 	LotesPorVencer(ctx context.Context, f FiltroRango) (ReporteLotesPorVencer, error)
 	Compras(ctx context.Context, f FiltroRango) (ReporteCompras, error)
+	ResumenFinanciero(ctx context.Context, f FiltroRango) (ReporteResumenFinanciero, error)
+	BitacoraMovimientos(ctx context.Context, f FiltroRango) (ReporteBitacoraMovimientos, error)
+	MovimientosInventario(ctx context.Context, f FiltroRango) (ReporteMovimientosInventario, error)
+	MovimientosCaja(ctx context.Context, f FiltroRango) (ReporteMovimientosCaja, error)
+	Devoluciones(ctx context.Context, f FiltroRango) (ReporteDevoluciones, error)
+	AjustesTransferencias(ctx context.Context, f FiltroRango) (ReporteAjustesTransferencias, error)
+	Producciones(ctx context.Context, f FiltroRango) (ReporteProducciones, error)
+	CuentasPorPagar(ctx context.Context, f FiltroRango) (ReporteCuentasPorPagar, error)
+}
+
+type BitacoraResumenItem struct {
+	Categoria  string
+	Cantidad   int
+	MontoTotal shared.Decimal
+}
+
+type BitacoraItem struct {
+	ID          shared.ID
+	Fecha       time.Time
+	Sucursal    string
+	Categoria   string
+	Subtipo     string
+	Referencia  string
+	Descripcion string
+	Usuario     string
+	Monto       *shared.Decimal
+	Cantidad    *shared.Decimal
+	Estado      string
+}
+
+type ReporteBitacoraMovimientos struct {
+	Desde             time.Time
+	Hasta             time.Time
+	TotalRegistros    int
+	ResumenCategorias []BitacoraResumenItem
+	Items             []BitacoraItem
+}
+
+type MovimientoInventarioItem struct {
+	ID            shared.ID
+	Fecha         time.Time
+	Sucursal      string
+	Sku           string
+	Producto      string
+	Lote          string
+	Tipo          string
+	Entrada       *shared.Decimal
+	Salida        *shared.Decimal
+	SaldoCantidad shared.Decimal
+	CostoUnitario *shared.Decimal
+	CostoTotal    *shared.Decimal
+	DocumentoTipo string
+	Documento     string
+	Usuario       string
+	Observacion   string
+}
+
+type ReporteMovimientosInventario struct {
+	Desde           time.Time
+	Hasta           time.Time
+	TotalEntradas   shared.Decimal
+	TotalSalidas    shared.Decimal
+	TotalValorizado *shared.Decimal
+	Items           []MovimientoInventarioItem
+}
+
+type ConceptoCajaResumenItem struct {
+	Concepto    string
+	Tipo        string
+	Operaciones int
+	Total       shared.Decimal
+}
+
+type MovimientoCajaReporteItem struct {
+	ID           shared.ID
+	Fecha        time.Time
+	Sucursal     string
+	Tipo         string
+	Concepto     string
+	MetodoPago   string
+	Monto        shared.Decimal
+	Estado       string
+	Descripcion  string
+	DocumentoRef string
+	Usuario      string
+}
+
+type ReporteMovimientosCaja struct {
+	Desde         time.Time
+	Hasta         time.Time
+	TotalIngresos shared.Decimal
+	TotalEgresos  shared.Decimal
+	Neto          shared.Decimal
+	PorConcepto   []ConceptoCajaResumenItem
+	Items         []MovimientoCajaReporteItem
+}
+
+type DevolucionReporteItem struct {
+	ID              shared.ID
+	Fecha           time.Time
+	Sucursal        string
+	Tipo            string
+	NumeroVenta     string
+	Cliente         string
+	Motivo          string
+	ReintegraStock  bool
+	Total           shared.Decimal
+	MontoReembolsado shared.Decimal
+	Usuario         string
+}
+
+type ReporteDevoluciones struct {
+	Desde           time.Time
+	Hasta           time.Time
+	TotalDevuelto   shared.Decimal
+	TotalReembolsado shared.Decimal
+	Cantidad        int
+	Items           []DevolucionReporteItem
+}
+
+type AjusteTransferenciaItem struct {
+	ID              shared.ID
+	Clase           string
+	Fecha           time.Time
+	SucursalOrigen  string
+	SucursalDestino string
+	Numero          int
+	Subtipo         string
+	Estado          string
+	Usuario         string
+	Motivo          string
+	CantidadLineas  int
+}
+
+type ReporteAjustesTransferencias struct {
+	Desde              time.Time
+	Hasta              time.Time
+	TotalAjustes       int
+	TotalTransferencias int
+	Items              []AjusteTransferenciaItem
+}
+
+type ProduccionReporteItem struct {
+	ID            shared.ID
+	Fecha         time.Time
+	Sucursal      string
+	Producto      string
+	Cantidad      shared.Decimal
+	CostoUnitario *shared.Decimal
+	CostoTotal    *shared.Decimal
+	Usuario       string
+	Observacion   string
+}
+
+type ReporteProducciones struct {
+	Desde         time.Time
+	Hasta         time.Time
+	TotalTandas   int
+	TotalUnidades shared.Decimal
+	CostoTotal    *shared.Decimal
+	Items         []ProduccionReporteItem
+}
+
+type CuentaPorPagarReporteItem struct {
+	ID               shared.ID
+	Sucursal         string
+	Proveedor        string
+	Documento        string
+	FechaEmision     time.Time
+	FechaVencimiento time.Time
+	Estado           string
+	MontoTotal       shared.Decimal
+	MontoPagado      shared.Decimal
+	Saldo            shared.Decimal
+}
+
+type ReporteCuentasPorPagar struct {
+	Desde          time.Time
+	Hasta          time.Time
+	TotalFacturado shared.Decimal
+	TotalPagado    shared.Decimal
+	SaldoPendiente shared.Decimal
+	Items          []CuentaPorPagarReporteItem
 }

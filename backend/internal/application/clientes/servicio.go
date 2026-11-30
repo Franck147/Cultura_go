@@ -185,6 +185,26 @@ func (s *Servicio) Actualizar(ctx context.Context, id shared.ID, cmd ClienteCmd)
 	return s.d.Clientes.PorID(ctx, a.EmpresaID, id)
 }
 
+// Eliminar borra el cliente (lógico). No se permite si tiene ventas al crédito
+// pendientes de cobro: primero hay que cobrar o anular esa deuda.
+func (s *Servicio) Eliminar(ctx context.Context, id shared.ID) error {
+	a, err := actor(ctx)
+	if err != nil {
+		return err
+	}
+	return s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		c, err := s.d.Clientes.PorID(ctx, a.EmpresaID, id)
+		if err != nil {
+			return err
+		}
+		if c.Metricas.Deuda.IsPositive() {
+			return shared.ReglaNegocio(shared.CodigoReglaNegocio,
+				"El cliente tiene una deuda pendiente de S/ "+c.Metricas.Deuda.StringFixed(2)+": cóbrala antes de eliminarlo")
+		}
+		return s.d.Clientes.Eliminar(ctx, a.EmpresaID, id)
+	})
+}
+
 // ConsultarDni: primero la caché (consultas_documentos, compartida por
 // todas las empresas); si venció o no existe, el proveedor externo. Sin
 // proveedor configurado se usa la caché aunque esté vencida o se responde 503.

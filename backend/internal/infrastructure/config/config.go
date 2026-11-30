@@ -11,20 +11,25 @@ import (
 )
 
 type Config struct {
-	Entorno        string
-	Version        string
-	HTTPAddr       string
-	DatabaseURL    string
-	DBMaxConns     int32
-	JWTSecret      string
-	AccessTTL      time.Duration
-	RefreshTTL     time.Duration
-	CORSOrigenes      []string
+	Entorno      string
+	Version      string
+	HTTPAddr     string
+	DatabaseURL  string
+	DBMaxConns   int32
+	JWTSecret    string
+	AccessTTL    time.Duration
+	RefreshTTL   time.Duration
+	CORSOrigenes []string
+	// ProxiesConfiables: IPs/CIDR de los proxies (Traefik, Nginx, BFF) cuyo
+	// X-Forwarded-For se acepta para conocer la IP real del cliente.
+	ProxiesConfiables []string
 	ZonaHoraria       string
 	TimeoutApagado    time.Duration
 	IntegracionesKey  string
 	DniAPIToken       string
 	DniAPIURL         string
+	// DniAPIProveedor: DECOLECTA o APISPERU; vacío = deducir de DniAPIURL
+	DniAPIProveedor   string
 	UploadsDir        string
 	UploadsBaseURL    string
 	R2Endpoint        string
@@ -44,16 +49,20 @@ func (c Config) Produccion() bool { return c.Entorno == "produccion" }
 
 func Cargar() (Config, error) {
 	c := Config{
-		Entorno:           valor("APP_ENTORNO", "desarrollo"),
-		Version:           valor("APP_VERSION", "dev"),
-		HTTPAddr:          valor("HTTP_ADDR", ":8080"),
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		JWTSecret:         os.Getenv("JWT_SECRET"),
-		CORSOrigenes:      lista(valor("CORS_ORIGENES", "http://localhost:3000")),
+		Entorno:      valor("APP_ENTORNO", "desarrollo"),
+		Version:      valor("APP_VERSION", "dev"),
+		HTTPAddr:     valor("HTTP_ADDR", ":8080"),
+		DatabaseURL:  os.Getenv("DATABASE_URL"),
+		JWTSecret:    os.Getenv("JWT_SECRET"),
+		CORSOrigenes: lista(valor("CORS_ORIGENES", "http://localhost:3000")),
+		// Por defecto, loopback y redes privadas (red interna de Docker): un cliente
+		// público nunca llega desde ellas, así que no puede falsear su IP.
+		ProxiesConfiables: lista(valor("PROXIES_CONFIABLES", "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7")),
 		ZonaHoraria:       valor("ZONA_HORARIA", "America/Lima"),
 		IntegracionesKey:  os.Getenv("INTEGRACIONES_KEY"),
 		DniAPIToken:       os.Getenv("DNI_API_TOKEN"),
 		DniAPIURL:         valor("DNI_API_URL", "https://api.decolecta.com/v1/reniec/dni"),
+		DniAPIProveedor:   os.Getenv("DNI_API_PROVEEDOR"),
 		UploadsDir:        valor("UPLOADS_DIR", "./uploads"),
 		UploadsBaseURL:    strings.TrimRight(os.Getenv("UPLOADS_BASE_URL"), "/"),
 		R2Endpoint:        strings.TrimRight(os.Getenv("R2_ENDPOINT"), "/"),

@@ -50,15 +50,26 @@ int totalDe(List<LineaCarrito> lineas, {int descuentoGlobal = 0}) {
 
 class CarritoNotifier extends Notifier<List<LineaCarrito>> {
   @override
-  List<LineaCarrito> build() => const [];
+  List<LineaCarrito> build() {
+    // Al cambiar de sucursal o cerrar sesión se limpia el carrito automáticamente.
+    ref.watch(sesionProvider.select((s) => s.value?.sucursalId));
+    return const [];
+  }
 
-  void agregar(ItemCatalogo item, {int cantidad = 1}) {
+  /// Agrega al carrito; devuelve el aviso si no alcanza el stock de la sucursal.
+  String? agregar(ItemCatalogo item, {int cantidad = 1}) {
     final i = state.indexWhere((l) => !l.esLibre && l.item.varianteId == item.varianteId);
-    if (i < 0) {
-      state = [...state, LineaCarrito(item, cantidad)];
-    } else {
-      cambiar(item.varianteId, state[i].cantidad + cantidad);
-    }
+    if (i >= 0) return cambiar(item.varianteId, state[i].cantidad + cantidad);
+    final aviso = _validarStock(item, cantidad);
+    if (aviso != null) return aviso;
+    state = [...state, LineaCarrito(item, cantidad)];
+    return null;
+  }
+
+  String? _validarStock(ItemCatalogo item, int nuevaCantidad) {
+    if (ref.read(permitirStockNegativoProvider).value == true) return null;
+    final cabe = limiteStockCarrito(state, item, nuevaCantidad);
+    return cabe == null ? null : (cabe == 0 ? 'Sin stock de ${item.nombre}' : 'Stock disponible de ${item.nombre}: $cabe (incluye lo ya agregado)');
   }
 
   void agregarLibre({required String descripcion, required int precioUnitario, int cantidad = 1}) {
@@ -76,11 +87,18 @@ class CarritoNotifier extends Notifier<List<LineaCarrito>> {
     ];
   }
 
-  void cambiar(String varianteId, int cantidad) {
+  /// Cambia la cantidad; al aumentar valida el stock (devuelve el aviso si no alcanza).
+  String? cambiar(String varianteId, int cantidad) {
+    final actual = state.where((l) => l.item.varianteId == varianteId).firstOrNull;
+    if (actual != null && !actual.esLibre && cantidad > actual.cantidad) {
+      final aviso = _validarStock(actual.item, cantidad);
+      if (aviso != null) return aviso;
+    }
     state = [
       for (final l in state)
         if (l.item.varianteId != varianteId) l else if (cantidad > 0) l.copiar(cantidad: cantidad),
     ];
+    return null;
   }
 
   void actualizarPrecioYDescuento(String varianteId, {int? precioUnitario, int? descuento}) {
@@ -92,6 +110,28 @@ class CarritoNotifier extends Notifier<List<LineaCarrito>> {
 
   void vaciar() => state = const [];
 }
+
+/// Unidades de la variante que caben en el stock de la sucursal si la línea
+/// pasa a [nuevaCantidad], o null si alcanza. Las variantes que comparten SKU
+/// (p. ej. pote y scoop) consumen del mismo saldo. Sin SKU no se controla.
+int? limiteStockCarrito(List<LineaCarrito> lineas, ItemCatalogo item, int nuevaCantidad) {
+  final sku = item.skuId;
+  final saldo = item.stockSku;
+  if (sku == null || saldo == null) return null;
+  final otras = lineas
+      .where((l) => !l.esLibre && l.item.skuId == sku && l.item.varianteId != item.varianteId)
+      .fold<double>(0, (s, l) => s + l.cantidad * l.item.factor);
+  if (otras + nuevaCantidad * item.factor <= saldo + 1e-9) return null;
+  final cabe = ((saldo - otras) / item.factor).floor();
+  return cabe < 0 ? 0 : cabe;
+}
+
+/// Regla de la empresa «Permitir ventas con stock cero o negativo» (réplica local).
+final permitirStockNegativoProvider = FutureProvider<bool>((ref) async {
+  ref.watch(syncProvider.select((s) => s.versionCatalogo));
+  final cfg = await ref.read(baseLocalProvider).configuracion();
+  return cfg?['permitir_stock_negativo'] == true;
+});
 
 final carritoProvider = NotifierProvider<CarritoNotifier, List<LineaCarrito>>(CarritoNotifier.new);
 
@@ -156,14 +196,20 @@ class ServicioVentas {
       if (montoPago <= 0) continue;
       final rec = c.metodo.permiteVuelto && (c.recibido ?? 0) > montoPago ? c.recibido! : null;
       if (rec != null) vuelto += rec - montoPago;
+      final recStr = rec == null ? null : Dinero.api(rec);
       pagosPayload.add({
         'id': const Uuid().v7(),
         'metodo_pago_id': c.metodo.id,
         'monto': Dinero.api(montoPago),
-        if (rec != null) 'monto_recibido': Dinero.api(rec),
+        'monto_recibido': ?recStr,
         if (c.referencia != null && c.referencia!.isNotEmpty) 'referencia': c.referencia,
       });
-      pagosLocales.add({'metodo_pago_id': c.metodo.id, 'nombre': c.metodo.nombre, 'monto': montoPago});
+      pagosLocales.add({
+        'metodo_pago_id': c.metodo.id,
+        'nombre': c.metodo.nombre,
+        'monto': montoPago,
+        'monto_recibido': ?rec,
+      });
     }
 
     final datos = <String, dynamic>{
@@ -192,7 +238,7 @@ class ServicioVentas {
       try {
         final r = await ref.read(apiProvider).post('/ventas', datos, espera: const Duration(seconds: 15));
         final numero = r['numero_completo'] as String;
-        final serie = await _db.serie(sesion.cajaId);
+        final serie = await _db.serie(sesion.cajaId, sucursalId: sesion.sucursalId);
         if (serie != null && r['serie'] == serie.serie) await _db.registrarNumeroUsado(serie.id, r['numero'] as int);
         await _guardar(id, numero, total, turno, pagosJson, offline: false);
         await _db.descontarStock(datos);
@@ -203,9 +249,9 @@ class ServicioVentas {
       }
     }
 
-    final serie = await _db.serie(sesion.cajaId);
+    final serie = await _db.serie(sesion.cajaId, sucursalId: sesion.sucursalId);
     if (serie == null) {
-      throw const ErrorApi(status: 422, codigo: 'SIN_SERIE', mensaje: 'La caja no tiene serie de tickets: sincroniza con conexión');
+      throw const ErrorApi(status: 422, codigo: 'SIN_SERIE', mensaje: 'Ni la caja ni la sucursal tienen serie de tickets: créala en la web y sincroniza con conexión');
     }
     final n = await _db.siguienteNumero(serie);
     final emision = DateTime.now().toUtc();
@@ -216,7 +262,12 @@ class ServicioVentas {
       ..['fecha_emision'] = DateTime.utc(
               emision.year, emision.month, emision.day, emision.hour, emision.minute, emision.second)
           .toIso8601String();
-    await _db.encolar(const Uuid().v7(), 'venta.crear', datos, dependeDe: [if (turno?.opAbrir != null) turno!.opAbrir!]);
+    // Si el cliente también se creó offline, la venta espera a que su alta se aplique
+    final opCliente = clienteId == null || clienteId.isEmpty ? null : await _db.operacionPendienteCliente(clienteId);
+    await _db.encolar(const Uuid().v7(), 'venta.crear', datos, dependeDe: [
+      if (turno?.opAbrir != null) turno!.opAbrir!,
+      ?opCliente,
+    ]);
     final numero = '${serie.serie}-${n.toString().padLeft(6, '0')}';
     await _guardar(id, numero, total, turno, pagosJson, offline: true);
     await _db.descontarStock(datos);
@@ -224,6 +275,7 @@ class ServicioVentas {
       ..catalogoActualizado()
       ..sincronizar();
 
+    final descuentoItems = lineas.fold<int>(0, (s, l) => s + l.descuento);
     final detalleLocal = <String, dynamic>{
       'id': id,
       'numero_completo': numero,
@@ -231,12 +283,26 @@ class ServicioVentas {
       'sucursal': {'nombre': sesion.sucursal},
       'usuario': {'nombre': sesion.usuario},
       if (clienteNombre != null) 'cliente': {'nombre': clienteNombre},
+      if (descuentoItems > 0) 'descuento_items': Dinero.api(descuentoItems),
+      if (descuentoGlobal > 0) 'descuento_global': Dinero.api(descuentoGlobal),
       'lineas': [
         for (final l in lineas)
-          {'cantidad': l.cantidad, 'descripcion': l.descripcionLibre ?? l.item.nombre, 'total': Dinero.api(l.total)},
+          {
+            'cantidad': l.cantidad,
+            'descripcion': l.descripcionLibre ?? l.item.nombre,
+            'precio_unitario': Dinero.api(l.precioAplicado),
+            if (l.descuento > 0) 'descuento': Dinero.api(l.descuento),
+            'total': Dinero.api(l.total),
+          },
       ],
       'pagos': [
-        for (final p in pagosLocales) {'metodo_pago_id': p['metodo_pago_id'], 'metodo': p['nombre'], 'monto': Dinero.api(p['monto'] as int)},
+        for (final p in pagosLocales)
+          {
+            'metodo_pago_id': p['metodo_pago_id'],
+            'metodo': p['nombre'],
+            'monto': Dinero.api(p['monto'] as int),
+            'monto_recibido': ?(p['monto_recibido'] as int?),
+          },
       ],
       'total': Dinero.api(total),
       'vuelto': Dinero.api(vuelto),
@@ -322,6 +388,34 @@ class ServicioVentas {
     return true;
   }
 
+  /// Alta rápida desde el punto de venta (p. ej. tras consultar el DNI en RENIEC).
+  /// Devuelve el cliente para usarlo en la venta; sin conexión queda en cola con
+  /// el mismo id, que la venta offline referencia y se sincroniza antes que ella.
+  Future<Map<String, dynamic>> crearClienteRapido({
+    required String nombreRazonSocial,
+    String? dni,
+    String? telefono,
+    String fuenteDatos = 'MANUAL',
+  }) async {
+    final id = const Uuid().v7();
+    final body = <String, dynamic>{
+      'id': id,
+      'tipo_documento': dni != null && dni.trim().isNotEmpty ? '1' : '0',
+      if (dni != null && dni.trim().isNotEmpty) 'numero_documento': dni.trim(),
+      'nombre_razon_social': nombreRazonSocial.trim().toUpperCase(),
+      if (telefono != null && telefono.trim().isNotEmpty) 'telefono': telefono.trim(),
+      'fuente_datos': fuenteDatos,
+    };
+    try {
+      return await ref.read(apiProvider).post('/clientes', body);
+    } on ErrorApi catch (e) {
+      if (!e.sinConexion) rethrow;
+    }
+    await _db.encolar(const Uuid().v7(), 'cliente.guardar', body);
+    ref.read(syncProvider.notifier).sincronizar();
+    return body;
+  }
+
   Future<void> _guardar(String id, String numero, int total, TurnoLocal? turno, String pagos, {required bool offline}) =>
       _db.guardarVenta(VentasLocalesCompanion.insert(
         id: id,
@@ -337,22 +431,24 @@ class ServicioVentas {
 
 final ventasProvider = Provider<ServicioVentas>(ServicioVentas.new);
 
-final metodosPagoProvider = FutureProvider<List<MetodoPago>>((ref) {
+// Providers de pantalla: se liberan solos cuando ninguna pantalla los usa (autoDispose).
+final metodosPagoProvider = FutureProvider.autoDispose<List<MetodoPago>>((ref) {
   ref.watch(syncProvider.select((s) => s.versionCatalogo));
   return ref.read(baseLocalProvider).metodosPago(ref.watch(sesionActivaProvider).sucursalId);
 });
 
-final categoriasLocalProvider = FutureProvider<List<({String id, String nombre})>>((ref) {
+final categoriasLocalProvider = FutureProvider.autoDispose<List<({String id, String nombre})>>((ref) {
   ref.watch(syncProvider.select((s) => s.versionCatalogo));
   return ref.read(baseLocalProvider).categoriasLocales();
 });
 
-final busquedaProvider = FutureProvider.family<List<ItemCatalogo>, ({String texto, String? categoriaId})>((ref, filtro) {
+// Cada texto buscado era una entrada que nunca se liberaba
+final busquedaProvider = FutureProvider.autoDispose.family<List<ItemCatalogo>, ({String texto, String? categoriaId})>((ref, filtro) {
   ref.watch(syncProvider.select((s) => s.versionCatalogo));
   return ref.read(baseLocalProvider).buscar(filtro.texto, categoriaId: filtro.categoriaId);
 });
 
-final ventasTurnoProvider = StreamProvider<List<VentaLocal>>((ref) {
+final ventasTurnoProvider = StreamProvider.autoDispose<List<VentaLocal>>((ref) {
   final turno = ref.watch(cajaProvider).value;
   return ref.read(baseLocalProvider).ventasDelTurno(turno?.id);
 });

@@ -11,7 +11,6 @@ import 'buscador_global.dart';
 import 'caja.dart';
 import 'clientes.dart';
 import 'componentes.dart';
-import 'cotizaciones.dart';
 import 'cuentas_por_pagar.dart';
 import 'dashboard.dart';
 import 'gestion.dart';
@@ -38,14 +37,13 @@ class _SeccionNav {
   final List<_NavItem> items;
 }
 
-// Misma estructura que el panel web (web/src/lib/navegacion.ts): secciones siempre visibles.
+// Misma estructura que el panel web (web/src/lib/navegacion.ts); en el POS cada sección es un acordeón.
 final _seccionesNav = <_SeccionNav>[
   _SeccionNav('general', 'General', [
     _NavItem('inicio', 'Dashboard', 'Resumen operativo del día', Icons.dashboard_outlined, permiso: (s) => s.puede('dashboard.ver')),
   ]),
   _SeccionNav('comercial', 'Comercial & clientes', [
     _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
-    _NavItem('cotizaciones', 'Cotizaciones', 'Presupuestos y conversión a venta', Icons.request_quote_outlined, permiso: (s) => s.puede('cotizaciones.ver')),
   ]),
   _SeccionNav('caja', 'Caja & facturación', [
     _NavItem('caja', 'Control de caja', 'Turnos, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
@@ -59,12 +57,12 @@ final _seccionesNav = <_SeccionNav>[
     _NavItem('batidos', 'Batidos', 'Recetas que se descuentan al vender', Icons.local_drink_outlined, permiso: (s) => s.puede('productos.ver')),
     _NavItem('postres', 'Postres', 'Recetas por tanda y producción', Icons.cake_outlined, permiso: (s) => s.puede('productos.ver')),
     _NavItem('insumos', 'Insumos', 'Ingredientes en g, ml o scoops', Icons.grass_outlined, permiso: (s) => s.puede('productos.ver') && s.puede('inventario.ver')),
-    _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.inventory_2_outlined, permiso: (s) => s.puede('inventario.ver')),
+    _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.warehouse_outlined, permiso: (s) => s.puede('inventario.ver')),
   ]),
   _SeccionNav('administracion', 'Administración', [
     _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar')),
     _NavItem('cuentas_por_pagar', 'Cuentas por pagar', 'Deudas con proveedores y pagos', Icons.account_balance_wallet_outlined, permiso: (s) => s.puede('cxp.ver')),
-    _NavItem('reportes', 'Reportes financieros', '11 reportes JSON y CSV', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
+    _NavItem('reportes', 'Reportes financieros', '19 reportes JSON, CSV y PDF', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
     _NavItem('equipo', 'Usuarios y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar')),
     _NavItem(
       'configuracion',
@@ -87,6 +85,17 @@ final _seccionesNav = <_SeccionNav>[
 
 final _itemsNav = <_NavItem>[for (final sec in _seccionesNav) ...sec.items];
 
+/// Sección del menú que contiene el módulo (para abrir su acordeón).
+String? _seccionDe(String modulo) {
+  for (final sec in _seccionesNav) {
+    if (sec.items.any((m) => m.id == modulo)) return sec.id;
+  }
+  return null;
+}
+
+/// Etiquetas cortas de la barra inferior móvil: una sola línea para que los íconos queden alineados.
+const _etiquetaBarra = {'inicio': 'Dashboard', 'vender': 'Vender', 'ventas': 'Ventas', 'caja': 'Caja'};
+
 class PantallaInicio extends ConsumerStatefulWidget {
   const PantallaInicio({super.key});
 
@@ -97,6 +106,8 @@ class PantallaInicio extends ConsumerStatefulWidget {
 class _PantallaInicioState extends ConsumerState<PantallaInicio> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   String _modulo = 'vender';
+  // Acordeón del menú: una sección abierta a la vez (la del módulo activo al navegar)
+  String? _seccionAbierta = _seccionDe('vender');
 
   @override
   void initState() {
@@ -109,7 +120,10 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
   }
 
   void _irA(String id) {
-    setState(() => _modulo = id);
+    setState(() {
+      _modulo = id;
+      _seccionAbierta = _seccionDe(id);
+    });
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
     }
@@ -122,7 +136,11 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
       modulos: [for (final m in visibles) ModuloDestino(m.id, m.etiqueta, m.subtitulo, m.icono)],
       alElegirModulo: _irA,
       alElegirProducto: (item) {
-        ref.read(carritoProvider.notifier).agregar(item);
+        final aviso = ref.read(carritoProvider.notifier).agregar(item);
+        if (aviso != null) {
+          avisar(context, aviso, error: true);
+          return;
+        }
         _irA('vender');
       },
     );
@@ -158,7 +176,6 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
           ),
         'vender' => PantallaVender(irASincronizar: () => _irA('sincronizar'), irACaja: () => _irA('caja')),
         'ventas' => PantallaVentas(irAVender: () => _irA('vender')),
-        'cotizaciones' => PantallaCotizaciones(irAVentas: () => _irA('ventas')),
         'inventario' => const PantallaInventario(),
         'productos' => const PantallaProductos(),
         'caja' => const PantallaCaja(),
@@ -191,6 +208,7 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
     final visibles = _itemsNav.where((m) => m.permiso == null || m.permiso!(s)).toList();
     if (!visibles.any((m) => m.id == _modulo) && visibles.isNotEmpty) {
       _modulo = visibles.first.id;
+      _seccionAbierta = _seccionDe(_modulo);
     }
 
     final idsVisibles = {for (final m in visibles) m.id};
@@ -272,14 +290,14 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(10, 12, 10, 16),
                 children: [
-                  for (final sec in secciones) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                      child: Text(sec.etiqueta.toUpperCase(),
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: p.tenue)),
+                  for (final sec in secciones)
+                    _SeccionAcordeon(
+                      seccion: sec,
+                      abierta: _seccionAbierta == sec.id,
+                      contieneActivo: sec.items.any((m) => m.id == _modulo),
+                      alAlternar: () => setState(() => _seccionAbierta = _seccionAbierta == sec.id ? null : sec.id),
+                      item: (m) => _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
                     ),
-                    for (final m in sec.items) _BotonSidebar(item: m, activo: _modulo == m.id, onTap: () => _irA(m.id)),
-                  ],
                 ],
               ),
             ),
@@ -372,22 +390,29 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
                             ),
                             const SizedBox(width: 8),
                             if (sucursalesDisp.length > 1)
-                              DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: sucursalesDisp.any((x) => x['id'] == s.sucursalId) ? s.sucursalId : '${sucursalesDisp.first['id']}',
-                                  items: [
-                                    for (final suc in sucursalesDisp)
-                                      DropdownMenuItem(value: '${suc['id']}', child: Text('${suc['nombre']}', style: const TextStyle(fontSize: 13))),
-                                  ],
-                                  onChanged: (nuevoId) async {
-                                    if (nuevoId == null || nuevoId == s.sucursalId) return;
-                                    try {
-                                      await ref.read(sesionProvider.notifier).cambiarSucursal(nuevoId);
-                                      await ref.read(syncProvider.notifier).sincronizar();
-                                    } catch (e) {
-                                      if (context.mounted) avisarError(context, e);
-                                    }
-                                  },
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 190),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    isExpanded: true,
+                                    value: sucursalesDisp.any((x) => x['id'] == s.sucursalId) ? s.sucursalId : '${sucursalesDisp.first['id']}',
+                                    items: [
+                                      for (final suc in sucursalesDisp)
+                                        DropdownMenuItem(
+                                          value: '${suc['id']}',
+                                          child: Text('${suc['nombre']}', style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                                        ),
+                                    ],
+                                    onChanged: (nuevoId) async {
+                                      if (nuevoId == null || nuevoId == s.sucursalId) return;
+                                      try {
+                                        await ref.read(sesionProvider.notifier).cambiarSucursal(nuevoId);
+                                        await ref.read(syncProvider.notifier).sincronizar();
+                                      } catch (e) {
+                                        if (context.mounted) avisarError(context, e);
+                                      }
+                                    },
+                                  ),
                                 ),
                               )
                             else if (!movil)
@@ -456,13 +481,89 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
                     }
                   },
                   destinations: [
-                    for (final m in navMovilItems) NavigationDestination(icon: Icon(m.icono), label: m.etiqueta),
+                    for (final m in navMovilItems)
+                      NavigationDestination(icon: Icon(m.icono), label: _etiquetaBarra[m.id] ?? m.etiqueta, tooltip: m.etiqueta),
                     const NavigationDestination(icon: Icon(Icons.menu), label: 'Más'),
                   ],
                 )
               : null,
         ),
       ),
+    );
+  }
+}
+
+/// Grupo del menú lateral que se pliega y despliega al tocar su título.
+class _SeccionAcordeon extends StatelessWidget {
+  const _SeccionAcordeon({
+    required this.seccion,
+    required this.abierta,
+    required this.contieneActivo,
+    required this.alAlternar,
+    required this.item,
+  });
+  final _SeccionNav seccion;
+  final bool abierta, contieneActivo;
+  final VoidCallback alAlternar;
+  final Widget Function(_NavItem m) item;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.paleta;
+    final duracion = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220);
+    final color = contieneActivo ? p.marca : p.tenue;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: abierta,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: alAlternar,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 13, 10, 13),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      seccion.etiqueta.toUpperCase(),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: color),
+                    ),
+                  ),
+                  // Punto: el módulo abierto está dentro de esta sección plegada
+                  if (!abierta && contieneActivo)
+                    Container(
+                      width: 6,
+                      height: 6,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(color: p.marca, shape: BoxShape.circle),
+                    ),
+                  AnimatedRotation(
+                    turns: abierta ? 0.5 : 0,
+                    duration: duracion,
+                    curve: curvaCultura,
+                    child: Icon(Icons.expand_more, size: 18, color: color),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        ClipRect(
+          child: AnimatedSize(
+            duration: duracion,
+            curve: curvaCultura,
+            alignment: Alignment.topCenter,
+            child: abierta
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final m in seccion.items) item(m)]),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ),
+      ],
     );
   }
 }

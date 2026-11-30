@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../datos/api.dart';
@@ -8,6 +9,7 @@ import '../estado/ventas.dart';
 import '../nucleo/dinero.dart';
 import 'componentes.dart';
 import 'tema.dart';
+import '../nucleo/fechas.dart';
 
 class PantallaClientes extends ConsumerStatefulWidget {
   const PantallaClientes({super.key});
@@ -19,7 +21,6 @@ class PantallaClientes extends ConsumerStatefulWidget {
 class _PantallaClientesState extends ConsumerState<PantallaClientes> {
   final _buscar = TextEditingController();
   String _q = '';
-  bool _soloDeuda = false;
   bool _cargando = true;
   bool _offline = false;
   List<Map<String, dynamic>> _clientes = const [];
@@ -51,7 +52,6 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
         api.get('/clientes/kpis'),
         api.get('/clientes', query: {
           if (_q.isNotEmpty) 'q': _q,
-          if (_soloDeuda) 'con_deuda': true,
           'limit': 50,
         }),
       ]);
@@ -69,7 +69,7 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
         }
         return;
       }
-      final locales = await db.clientesLocales(_q, soloConDeuda: _soloDeuda);
+      final locales = await db.clientesLocales(_q);
       if (!mounted) return;
       setState(() {
         _offline = true;
@@ -77,6 +77,50 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
         _cargando = false;
       });
     }
+  }
+
+  Future<void> _editar(Map<String, dynamic> c) async {
+    final guardado = await showDialog<bool>(context: context, builder: (_) => _DialogoCliente(cliente: c));
+    if (guardado == true) _cargar();
+  }
+
+  Future<void> _eliminar(Map<String, dynamic> c) async {
+    final deuda = Dinero.leer((c['metricas'] as Map?)?['deuda']) ?? 0;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (d) => DialogoCultura(
+        maxAncho: 460,
+        titulo: 'Eliminar «${c['nombre_razon_social']}»',
+        subtitulo: 'Deja de aparecer en la lista y al vender. Sus compras pasadas se conservan.',
+        cuerpo: Text(deuda > 0
+            ? 'Tiene una deuda de ${Dinero.mostrar(deuda)}: cóbrala antes de eliminarlo.'
+            : 'Si solo quieres ocultarlo por un tiempo, edítalo y márcalo como inactivo.'),
+        acciones: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: d.paleta.rojoTexto),
+            onPressed: deuda > 0 ? null : () => Navigator.pop(d, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    try {
+      await ref.read(apiProvider).delete('/clientes/${c['id']}');
+      if (!mounted) return;
+      avisar(context, 'Cliente «${c['nombre_razon_social']}» eliminado');
+      _cargar();
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    }
+  }
+
+  Future<void> _verDetalle(Map<String, dynamic> c, {required bool puedeEditar}) async {
+    final accion = await showDialog<String>(context: context, builder: (_) => _DetalleCliente(cliente: c, puedeEditar: puedeEditar));
+    if (!mounted) return;
+    if (accion == 'editar') _editar(c);
+    if (accion == 'eliminar') _eliminar(c);
   }
 
   @override
@@ -102,7 +146,7 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
           children: [
             EncabezadoSeccion(
               titulo: 'Clientes',
-              descripcion: 'Cartera compartida, consulta RENIEC y saldos al crédito',
+              descripcion: 'Cartera compartida, consulta RENIEC e historial de compras',
               acciones: [
                 if (s.puede('clientes.crear'))
                   FilledButton.icon(
@@ -130,7 +174,6 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                     SizedBox(width: w, child: KpiCultura(etiqueta: 'Total clientes', valor: '${_kpis!['total'] ?? 0}', icono: Icons.people_outline)),
                     SizedBox(width: w, child: KpiCultura(etiqueta: 'Nuevos mes', valor: '${_kpis!['nuevos_mes'] ?? 0}', icono: Icons.person_add_alt)),
                     SizedBox(width: w, child: KpiCultura(etiqueta: 'Recurrentes', valor: '${_kpis!['recurrentes'] ?? 0}', icono: Icons.repeat)),
-                    SizedBox(width: w, child: KpiCultura(etiqueta: 'Con deuda', valor: '${_kpis!['con_deuda'] ?? 0}', icono: Icons.account_balance_wallet_outlined)),
                   ],
                 );
               }),
@@ -166,25 +209,17 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                           ),
                         ),
                       ),
-                      FilterChip(
-                        label: const Text('Solo con deuda'),
-                        selected: _soloDeuda,
-                        onSelected: (v) {
-                          setState(() => _soloDeuda = v);
-                          _cargar();
-                        },
-                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   if (_cargando)
                     const EsqueletoLista()
                   else if (_clientes.isEmpty)
-                    _q.isEmpty && !_soloDeuda
+                    _q.isEmpty
                         ? EstadoVacio(
                             icono: Icons.people_outline,
                             titulo: 'Registra tu primer cliente',
-                            texto: 'Guarda sus datos para emitir comprobantes, vender a crédito y ver su historial de compras.',
+                            texto: 'Guarda sus datos para emitir comprobantes, enviarles el ticket y ver su historial de compras.',
                             accion: s.puede('clientes.crear')
                                 ? FilledButton.icon(
                                     onPressed: () async {
@@ -202,14 +237,10 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                       Builder(builder: (_) {
                         final metricas = c['metricas'] as Map<String, dynamic>?;
                         final deuda = Dinero.leer(metricas?['deuda'] ?? c['deuda_actual']) ?? 0;
+                        final puedeEditar = s.puede('clientes.editar') && !_offline;
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
-                          onTap: s.puede('clientes.editar') && !_offline
-                              ? () async {
-                                  final guardado = await showDialog<bool>(context: context, builder: (_) => _DialogoCliente(cliente: c));
-                                  if (guardado == true) _cargar();
-                                }
-                              : null,
+                          onTap: _offline ? null : () => _verDetalle(c, puedeEditar: puedeEditar),
                           title: Row(children: [
                             Flexible(child: Text('${c['nombre_razon_social'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w500))),
                             if (metricas?['es_recurrente'] == true) ...[const SizedBox(width: 8), const InsigniaCultura(texto: 'Recurrente', tono: TonoInsignia.verde)],
@@ -219,9 +250,24 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                             if (c['telefono'] != null) '${c['telefono']}',
                             if (metricas != null) '${metricas['compras'] ?? 0} compras',
                           ].join(' · ')),
-                          trailing: deuda > 0
-                              ? Text(Dinero.mostrar(deuda), style: TextStyle(fontWeight: FontWeight.w700, color: p.rojoTexto, fontFeatures: const [FontFeature.tabularFigures()]))
-                              : Text(Dinero.mostrar(Dinero.leer(metricas?['total_comprado']) ?? 0), style: TextStyle(color: p.tenue, fontFeatures: const [FontFeature.tabularFigures()])),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              deuda > 0
+                                  ? Text(Dinero.mostrar(deuda), style: TextStyle(fontWeight: FontWeight.w700, color: p.rojoTexto, fontFeatures: const [FontFeature.tabularFigures()]))
+                                  : Text(Dinero.mostrar(Dinero.leer(metricas?['total_comprado']) ?? 0), style: TextStyle(color: p.tenue, fontFeatures: const [FontFeature.tabularFigures()])),
+                              if (puedeEditar)
+                                PopupMenuButton<String>(
+                                  tooltip: 'Acciones',
+                                  icon: const Icon(Icons.more_vert, size: 20),
+                                  onSelected: (accion) => accion == 'editar' ? _editar(c) : _eliminar(c),
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(value: 'editar', child: ListTile(dense: true, leading: Icon(Icons.edit_outlined), title: Text('Editar'))),
+                                    PopupMenuItem(value: 'eliminar', child: ListTile(dense: true, leading: Icon(Icons.delete_outline), title: Text('Eliminar'))),
+                                  ],
+                                ),
+                            ],
+                          ),
                         );
                       }),
                       Divider(height: 1, color: p.borde),
@@ -234,6 +280,174 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
       ),
     );
   }
+}
+
+/// Ficha del cliente con sus compras en todas las sucursales del usuario.
+/// Devuelve 'editar' o 'eliminar' si el usuario elige esa acción.
+class _DetalleCliente extends ConsumerStatefulWidget {
+  const _DetalleCliente({required this.cliente, required this.puedeEditar});
+  final Map<String, dynamic> cliente;
+  final bool puedeEditar;
+
+  @override
+  ConsumerState<_DetalleCliente> createState() => _DetalleClienteState();
+}
+
+class _DetalleClienteState extends ConsumerState<_DetalleCliente> {
+  bool _cargando = true;
+  List<Map<String, dynamic>> _compras = const [];
+  String? _cursor;
+  final Map<String, Future<Map<String, dynamic>>> _detalles = {};
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_cargar);
+  }
+
+  Future<void> _cargar({bool mas = false}) async {
+    setState(() => _cargando = true);
+    try {
+      final r = await ref.read(apiProvider).get('/clientes/${widget.cliente['id']}/compras',
+          query: {'limit': 20, if (mas && _cursor != null) 'cursor': _cursor}, sinSucursal: true);
+      if (!mounted) return;
+      final nuevas = (r['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+      setState(() {
+        _compras = mas ? [..._compras, ...nuevas] : nuevas;
+        _cursor = r['next_cursor'] as String?;
+        _cargando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cargando = false);
+      avisarError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.paleta;
+    final c = widget.cliente;
+    final m = c['metricas'] as Map<String, dynamic>?;
+    final fecha = DateFormat('dd/MM/yyyy HH:mm', 'es_PE');
+    final tab = const [FontFeature.tabularFigures()];
+
+    Widget dato(String etiqueta, Object? valor) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 90, child: Text(etiqueta, style: TextStyle(color: p.tenue, fontSize: 13))),
+            Expanded(child: Text(valor == null || '$valor'.isEmpty ? '—' : '$valor', style: TextStyle(color: p.tinta, fontSize: 13))),
+          ]),
+        );
+
+    return DialogoCultura(
+      maxAncho: 680,
+      desplazable: true,
+      titulo: '${c['nombre_razon_social'] ?? 'Cliente'}',
+      subtitulo: 'Datos del cliente y sus compras en todas tus sucursales',
+      cuerpo: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          dato('Documento', c['numero_documento']),
+          dato('Teléfono', c['telefono']),
+          dato('Correo', c['email']),
+          dato('Dirección', c['direccion']),
+          const SizedBox(height: 8),
+          Wrap(spacing: 10, runSpacing: 10, children: [
+            SizedBox(width: 190, child: KpiCultura(etiqueta: 'Compras', valor: '${m?['compras'] ?? 0}', icono: Icons.receipt_long_outlined)),
+            SizedBox(width: 190, child: KpiCultura(etiqueta: 'Total comprado', valor: Dinero.mostrar(Dinero.leer(m?['total_comprado']) ?? 0), icono: Icons.payments_outlined)),
+            SizedBox(width: 190, child: KpiCultura(etiqueta: 'Deuda', valor: Dinero.mostrar(Dinero.leer(m?['deuda']) ?? 0), icono: Icons.account_balance_wallet_outlined)),
+          ]),
+          const SizedBox(height: 16),
+          Text('Historial de compras', style: TextStyle(fontWeight: FontWeight.w700, color: p.tinta)),
+          const SizedBox(height: 6),
+          if (_cargando && _compras.isEmpty)
+            const EsqueletoLista()
+          else if (_compras.isEmpty)
+            const EstadoVacio(icono: Icons.receipt_long_outlined, texto: 'Este cliente aún no tiene compras registradas')
+          else
+            for (final v in _compras)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                decoration: BoxDecoration(border: Border.all(color: p.borde), borderRadius: BorderRadius.circular(10)),
+                child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                  title: Text('${v['numero_completo']} · ${fecha.format(DateTime.parse('${v['fecha_emision']}').enLima)}',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    '${v['sucursal'] ?? '—'} · ${v['cantidad_items'] ?? 0} producto(s)${v['estado'] == 'ANULADA' ? ' · ANULADA' : ''}',
+                    style: TextStyle(fontSize: 12, color: v['estado'] == 'ANULADA' ? p.rojoTexto : p.tenue),
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(Dinero.mostrar(Dinero.leer(v['total']) ?? 0), style: TextStyle(fontWeight: FontWeight.w700, fontFeatures: tab)),
+                      if ((Dinero.leer(v['saldo_pendiente']) ?? 0) > 0)
+                        Text('Debe ${Dinero.mostrar(Dinero.leer(v['saldo_pendiente']) ?? 0)}', style: TextStyle(fontSize: 11.5, color: p.rojoTexto)),
+                    ],
+                  ),
+                  children: [
+                    FutureBuilder<Map<String, dynamic>>(
+                      future: _detalles.putIfAbsent(
+                          '${v['id']}', () => ref.read(apiProvider).get('/ventas/${v['id']}', sucursal: v['sucursal_id'] as String?)),
+                      builder: (_, snap) {
+                        if (snap.hasError) {
+                          return Padding(padding: const EdgeInsets.all(12), child: Text('No se pudo cargar el detalle', style: TextStyle(color: p.rojoTexto)));
+                        }
+                        if (!snap.hasData) {
+                          return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
+                        }
+                        final lineas = (snap.data!['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: Column(children: [
+                            for (final l in lineas)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                child: Row(children: [
+                                  Expanded(child: Text('${l['cantidad']} × ${l['descripcion']}', style: const TextStyle(fontSize: 13))),
+                                  Text(Dinero.mostrar(Dinero.leer(l['total']) ?? 0), style: TextStyle(fontSize: 13, color: p.tenue, fontFeatures: tab)),
+                                ]),
+                              ),
+                          ]),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+          if (_cursor != null)
+            Center(
+              child: TextButton(onPressed: _cargando ? null : () => _cargar(mas: true), child: const Text('Cargar más')),
+            ),
+        ],
+      ),
+      acciones: [
+        if (widget.puedeEditar) ...[
+          TextButton.icon(
+            onPressed: () => Navigator.pop(context, 'eliminar'),
+            icon: Icon(Icons.delete_outline, size: 18, color: p.rojoTexto),
+            label: Text('Eliminar', style: TextStyle(color: p.rojoTexto)),
+          ),
+          OutlinedButton.icon(onPressed: () => Navigator.pop(context, 'editar'), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Editar')),
+        ],
+        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
+      ],
+    );
+  }
+}
+
+/// Escribe en mayúsculas mientras se teclea (los datos del cliente se guardan así).
+class MayusculasFormatter extends TextInputFormatter {
+  const MayusculasFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue anterior, TextEditingValue nuevo) =>
+      nuevo.copyWith(text: nuevo.text.toUpperCase());
 }
 
 Future<Map<String, dynamic>?> abrirDialogoClienteRapido(BuildContext context) async {
@@ -300,8 +514,8 @@ class _DialogoClienteState extends ConsumerState<_DialogoCliente> {
       final r = await ref.read(apiProvider).get('/consultas/dni/$dni');
       if (!mounted) return;
       setState(() {
-        _nombre.text = '${r['nombre_razon_social'] ?? _nombre.text}';
-        if (r['direccion'] != null) _dir.text = '${r['direccion']}';
+        _nombre.text = '${r['nombre_razon_social'] ?? _nombre.text}'.toUpperCase();
+        if (r['direccion'] != null) _dir.text = '${r['direccion']}'.toUpperCase();
         _fuente = '${r['fuente'] ?? 'RENIEC'}';
       });
       avisar(context, 'Datos cargados de $_fuente');
@@ -341,17 +555,18 @@ class _DialogoClienteState extends ConsumerState<_DialogoCliente> {
   @override
   Widget build(BuildContext context) {
     final editando = widget.cliente != null;
-    return AlertDialog(
-      title: Text(editando ? 'Editar cliente' : 'Nuevo cliente'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+    return DialogoCultura(
+      maxAncho: 620,
+      titulo: editando ? 'Editar cliente' : 'Nuevo cliente',
+      cuerpo: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilaResponsiva(
+              hijos: [
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _tipo,
                   decoration: const InputDecoration(labelText: 'Documento'),
                   items: const [
@@ -363,7 +578,6 @@ class _DialogoClienteState extends ConsumerState<_DialogoCliente> {
                   ],
                   onChanged: (v) => setState(() => _tipo = v ?? '1'),
                 ),
-                const SizedBox(height: 12),
                 Row(children: [
                   Expanded(
                     child: TextFormField(
@@ -385,31 +599,35 @@ class _DialogoClienteState extends ConsumerState<_DialogoCliente> {
                     ),
                   ],
                 ]),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _nombre,
-                  decoration: InputDecoration(labelText: _tipo == '6' ? 'Razón social' : 'Nombre completo'),
-                  validator: (v) => v == null || v.trim().length < 2 ? 'Requerido' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(controller: _tel, decoration: const InputDecoration(labelText: 'Teléfono / WhatsApp'), keyboardType: TextInputType.phone),
-                const SizedBox(height: 12),
-                TextFormField(controller: _email, decoration: const InputDecoration(labelText: 'Correo'), keyboardType: TextInputType.emailAddress),
-                const SizedBox(height: 12),
-                TextFormField(controller: _dir, decoration: const InputDecoration(labelText: 'Dirección')),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _limite,
-                  decoration: const InputDecoration(labelText: 'Límite de crédito (S/)', prefixText: 'S/ '),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
               ],
             ),
-          ),
+            const SizedBox(height: 12),
+            TextFormField(
+                      controller: _nombre,
+              textCapitalization: TextCapitalization.characters,
+              inputFormatters: const [MayusculasFormatter()],
+              decoration: InputDecoration(labelText: _tipo == '6' ? 'Razón social' : 'Nombre completo'),
+              validator: (v) => v == null || v.trim().length < 2 ? 'Requerido' : null,
+            ),
+            const SizedBox(height: 12),
+            FilaResponsiva(
+              hijos: [
+                TextFormField(controller: _tel, decoration: const InputDecoration(labelText: 'Teléfono / WhatsApp'), keyboardType: TextInputType.phone),
+                TextFormField(controller: _email, decoration: const InputDecoration(labelText: 'Correo'), keyboardType: TextInputType.emailAddress),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _dir,
+              textCapitalization: TextCapitalization.characters,
+              inputFormatters: const [MayusculasFormatter()],
+              decoration: const InputDecoration(labelText: 'Dirección'),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+      acciones: [
+        TextButton(onPressed: _guardando ? null : () => Navigator.pop(context, false), child: const Text('Cancelar')),
         FilledButton(onPressed: _guardando ? null : _guardar, child: const Text('Guardar')),
       ],
     );

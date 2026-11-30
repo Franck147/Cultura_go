@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Wheat } from "lucide-react";
+import { Building2, Plus, Wheat } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import { useAccion } from "@/lib/acciones";
 import { useSucursal } from "@/lib/hooks";
@@ -10,6 +10,7 @@ import { cantidad, soles } from "@/lib/formato";
 import { PaginaAnimada } from "@/components/animacion";
 import { Campo, FormularioAccion, Modal, aCantidad, campo } from "@/components/formulario";
 import { Boton, Encabezado, EsqueletoTabla, Insignia, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import { ModalStockSucursales } from "@/components/modal-stock-sucursales";
 import { unidadCorta, useProductosDeLinea } from "@/components/recetas";
 
 const UNIDADES = [
@@ -31,7 +32,9 @@ export default function PaginaInsumos() {
   const puede = (p: string) => tienePermiso(sesion, p);
   const insumos = useProductosDeLinea("INSUMO");
   const [nuevo, setNuevo] = useState(false);
+  const [stockInsumo, setStockInsumo] = useState<{ id: string; nombre: string } | null>(null);
   const verCostos = puede("productos.ver_costos");
+  const verInventario = puede("inventario.ver");
 
   if (!puede("productos.ver")) {
     return <PaginaAnimada><Encabezado titulo="Insumos" /><Vacio texto="Tu rol no tiene acceso al catálogo" /></PaginaAnimada>;
@@ -66,6 +69,7 @@ export default function PaginaInsumos() {
                   <th className={`${estiloTabla.th} text-right`}>Disponible</th>
                   {verCostos && <th className={`${estiloTabla.th} text-right`}>Costo por unidad</th>}
                   <th className={estiloTabla.th}>Estado</th>
+                  {verInventario && <th className={estiloTabla.th}><span className="sr-only">Sucursales</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -87,6 +91,18 @@ export default function PaginaInsumos() {
                           {estado === "SIN_STOCK" ? "Agotado" : estado === "BAJO" ? "Por reponer" : "Con stock"}
                         </Insignia>
                       </td>
+                      {verInventario && (
+                        <td className={`${estiloTabla.td} text-right`}>
+                          <button
+                            type="button"
+                            onClick={() => setStockInsumo({ id: p.id, nombre: p.nombre })}
+                            title="Ver y actualizar stock por sucursal"
+                            className="inline-flex items-center gap-1 rounded-md border border-borde px-2 py-1 text-xs font-medium text-tenue hover:border-marca hover:text-marca"
+                          >
+                            <Building2 className="size-3.5" aria-hidden /> Sedes
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -99,6 +115,7 @@ export default function PaginaInsumos() {
         Para reponer un insumo registra una compra o un ajuste de inventario. El costo de referencia se usa para estimar el costo de cada receta.
       </p>
       {nuevo && <NuevoInsumo onCerrar={() => setNuevo(false)} />}
+      {stockInsumo && <ModalStockSucursales productoId={stockInsumo.id} nombreInicial={stockInsumo.nombre} onCerrar={() => setStockInsumo(null)} />}
     </PaginaAnimada>
   );
 }

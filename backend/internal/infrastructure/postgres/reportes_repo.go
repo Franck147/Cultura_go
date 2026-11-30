@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"math"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -159,17 +161,19 @@ func (r *ReportesRepo) VentasPorCliente(ctx context.Context, f reportes.FiltroRa
 	}
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
 		`SELECT v.cliente_id,
-		        coalesce(max(c.nombre_razon_social), max(v.cliente_nombre), 'Público general'),
-		        coalesce(max(c.tipo_documento), max(v.cliente_tipo_documento), ''),
-		        coalesce(max(c.numero_documento), max(v.cliente_numero_documento), ''),
-		        count(*)::int, sum(v.total), sum(v.saldo_pendiente), max(v.fecha_emision)
+		        coalesce(nullif(trim(max(c.nombre_razon_social)), ''), nullif(trim(max(v.cliente_nombre)), ''), 'Público general'),
+		        coalesce(nullif(trim(max(c.tipo_documento)), ''), max(v.cliente_tipo_documento), ''),
+		        coalesce(nullif(trim(max(c.numero_documento)), ''), max(v.cliente_numero_documento), ''),
+		        count(*)::int, sum(greatest(v.total - v.monto_devuelto, 0)), sum(v.saldo_pendiente), max(v.fecha_emision)
 		   FROM ventas v
 		   LEFT JOIN clientes c ON c.id = v.cliente_id
 		  WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2)
 		    AND v.estado = 'COMPLETADA'
 		    AND v.fecha_negocio BETWEEN $3::date AND $4::date
-		  GROUP BY v.cliente_id
-		  ORDER BY sum(v.total) DESC, max(v.fecha_emision) DESC
+		  GROUP BY v.cliente_id,
+		           CASE WHEN v.cliente_id IS NULL THEN coalesce(nullif(trim(v.cliente_nombre), ''), 'Público general') ELSE '' END,
+		           CASE WHEN v.cliente_id IS NULL THEN coalesce(nullif(trim(v.cliente_numero_documento), ''), '') ELSE '' END
+		  ORDER BY sum(greatest(v.total - v.monto_devuelto, 0)) DESC, max(v.fecha_emision) DESC
 		  LIMIT $5`,
 		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.Limite)
 	if err != nil {
@@ -381,4 +385,869 @@ func (r *ReportesRepo) Compras(ctx context.Context, f reportes.FiltroRango) (rep
 		}
 	}
 	return res, nil
+}
+
+func (r *ReportesRepo) ResumenFinanciero(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteResumenFinanciero, error) {
+	res := reportes.ReporteResumenFinanciero{
+		Desde:           f.Desde,
+		Hasta:           f.Hasta,
+		TendenciaDiaria: []reportes.TendenciaDiaItem{},
+		PorMetodo:       []reportes.VentaMetodoItem{},
+		PorCajero:       []reportes.CajeroRendimientoItem{},
+		Tickets:         []reportes.TicketReporteItem{},
+	}
+	db := Conexion(ctx, r.pool)
+	if err := db.QueryRow(ctx,
+		`SELECT count(*)::int FROM clientes WHERE empresa_id = $1 AND activo = true AND deleted_at IS NULL`,
+		f.EmpresaID).Scan(&res.ClientesActivos); err != nil {
+		return res, Traducir(err)
+	}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+
+	var sumVentas, sumDevoluciones, descEnVenta, descEnGasto shared.Decimal
+	if f.MetodoPagoID == nil {
+		if err := db.QueryRow(ctx,
+			`SELECT count(*)::int,
+			        coalesce(sum(v.total), 0),
+			        coalesce(sum(v.descuento_items + v.descuento_global), 0)
+			   FROM ventas v
+			  WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+			    AND v.fecha_negocio BETWEEN $3::date AND $4::date
+			    AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)`,
+			f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID).
+			Scan(&res.CantidadVentas, &sumVentas, &descEnVenta); err != nil {
+			return res, Traducir(err)
+		}
+		if err := db.QueryRow(ctx,
+			`SELECT coalesce(sum(d.total), 0)
+			   FROM devoluciones d
+			   JOIN ventas v ON v.id = d.venta_id
+			  WHERE d.empresa_id = $1 AND d.sucursal_id = ANY($2)
+			    AND d.estado = 'REGISTRADA' AND d.tipo <> 'ANULACION'
+			    AND d.fecha_negocio BETWEEN $3::date AND $4::date
+			    AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)`,
+			f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID).
+			Scan(&sumDevoluciones); err != nil {
+			return res, Traducir(err)
+		}
+		sumVentas = sumVentas.Sub(sumDevoluciones)
+	} else {
+		if err := db.QueryRow(ctx,
+			`SELECT count(DISTINCT v.id)::int,
+			        coalesce(sum(vp.monto), 0),
+			        0::numeric
+			   FROM venta_pagos vp
+			   JOIN ventas v ON v.id = vp.venta_id
+			  WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+			    AND vp.fecha_negocio BETWEEN $3::date AND $4::date
+			    AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)
+			    AND vp.metodo_pago_id = $6::uuid`,
+			f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.MetodoPagoID).
+			Scan(&res.CantidadVentas, &sumVentas, &descEnVenta); err != nil {
+			return res, Traducir(err)
+		}
+	}
+
+	if err := db.QueryRow(ctx,
+		`SELECT coalesce(sum(mc.monto) FILTER (WHERE mc.venta_id IS NULL AND coalesce(cc.codigo, '') NOT IN ('DESCUENTO_CLIENTE', 'DEVOLUCION_CLIENTE', 'RETIRO', 'PAGO_PROVEEDOR')), 0),
+		        coalesce(sum(mc.monto) FILTER (WHERE (mc.venta_id IS NOT NULL OR cc.codigo = 'DESCUENTO_CLIENTE') AND (mc.venta_id IS NULL OR v.estado = 'COMPLETADA')), 0)
+		   FROM movimientos_caja mc
+		   JOIN conceptos_caja cc ON cc.id = mc.concepto_id
+		   LEFT JOIN ventas v ON v.id = mc.venta_id
+		  WHERE mc.empresa_id = $1 AND mc.sucursal_id = ANY($2)
+		    AND mc.tipo = 'EGRESO' AND mc.estado = 'REGISTRADO'
+		    AND mc.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5::uuid IS NULL OR mc.usuario_id = $5::uuid)
+		    AND ($6::uuid IS NULL OR mc.metodo_pago_id = $6::uuid)`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.MetodoPagoID).
+		Scan(&res.GastosOperativos, &descEnGasto); err != nil {
+		return res, Traducir(err)
+	}
+
+	res.VentasBrutas = sumVentas.Add(descEnVenta)
+	res.GastosDescuentos = descEnGasto
+	res.TotalDescuentos = descEnVenta.Add(descEnGasto)
+	res.VentasNetas = sumVentas.Sub(descEnGasto)
+	if res.CantidadVentas > 0 {
+		res.TicketPromedio = shared.RedondearMoneda(res.VentasNetas.Div(shared.DecimalEntero(res.CantidadVentas)))
+	}
+	res.TotalGastos = res.GastosOperativos.Add(descEnGasto)
+	res.UtilidadNeta = res.VentasNetas.Sub(res.GastosOperativos)
+	if res.VentasNetas.IsPositive() {
+		pct := res.UtilidadNeta.Div(res.VentasNetas).InexactFloat64() * 100
+		res.MargenRentabilidad = math.Round(pct*100) / 100
+	}
+
+	// Tendencia diaria
+	tendSQL := `SELECT v.fecha_negocio,
+	                   coalesce(sum(v.total), 0) - coalesce((
+	                       SELECT sum(d.total)
+	                         FROM devoluciones d
+	                         JOIN ventas dv ON dv.id = d.venta_id
+	                        WHERE d.empresa_id = $1 AND d.sucursal_id = ANY($2)
+	                          AND d.estado = 'REGISTRADA' AND d.tipo <> 'ANULACION'
+	                          AND d.fecha_negocio = v.fecha_negocio
+	                          AND ($5::uuid IS NULL OR dv.usuario_id = $5::uuid)
+	                   ), 0)
+	              FROM ventas v
+	             WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+	               AND v.fecha_negocio BETWEEN $3::date AND $4::date
+	               AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)
+	               AND $6::uuid IS NULL
+	             GROUP BY v.fecha_negocio
+	             ORDER BY v.fecha_negocio`
+	if f.MetodoPagoID != nil {
+		tendSQL = `SELECT vp.fecha_negocio, coalesce(sum(vp.monto), 0)
+		             FROM venta_pagos vp
+		             JOIN ventas v ON v.id = vp.venta_id
+		            WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+		              AND vp.fecha_negocio BETWEEN $3::date AND $4::date
+		              AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)
+		              AND vp.metodo_pago_id = $6::uuid
+		            GROUP BY vp.fecha_negocio
+		            ORDER BY vp.fecha_negocio`
+	}
+	filasTend, err := db.Query(ctx, tendSQL,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.MetodoPagoID)
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.TendenciaDiaria, err = pgx.CollectRows(filasTend, func(row pgx.CollectableRow) (reportes.TendenciaDiaItem, error) {
+		var x reportes.TendenciaDiaItem
+		return x, row.Scan(&x.Fecha, &x.Total)
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+
+	// Por método de pago
+	filasMet, err := db.Query(ctx,
+		`SELECT mp.id, mp.nombre, mp.tipo, count(*)::int, coalesce(sum(vp.monto), 0)
+		   FROM venta_pagos vp
+		   JOIN ventas v ON v.id = vp.venta_id
+		   JOIN metodos_pago mp ON mp.id = vp.metodo_pago_id
+		  WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+		    AND vp.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)
+		    AND ($6::uuid IS NULL OR vp.metodo_pago_id = $6::uuid)
+		  GROUP BY mp.id, mp.nombre, mp.tipo
+		  ORDER BY sum(vp.monto) DESC, mp.nombre`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.MetodoPagoID)
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.PorMetodo, err = pgx.CollectRows(filasMet, func(row pgx.CollectableRow) (reportes.VentaMetodoItem, error) {
+		var x reportes.VentaMetodoItem
+		return x, row.Scan(&x.MetodoPagoID, &x.Metodo, &x.Tipo, &x.Operaciones, &x.Total)
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+
+	// Rendimiento por cajero
+	filasCaj, err := db.Query(ctx,
+		`WITH vf AS (
+		     SELECT v.id, v.usuario_id,
+		            CASE WHEN $6::uuid IS NULL THEN v.total
+		                 ELSE coalesce((SELECT sum(vp.monto) FROM venta_pagos vp WHERE vp.venta_id = v.id AND vp.metodo_pago_id = $6::uuid), 0)
+		            END AS monto_venta
+		       FROM ventas v
+		      WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+		        AND v.fecha_negocio BETWEEN $3::date AND $4::date
+		        AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)
+		        AND ($6::uuid IS NULL OR EXISTS (
+		              SELECT 1 FROM venta_pagos vp WHERE vp.venta_id = v.id AND vp.metodo_pago_id = $6::uuid))
+		 ),
+		 pagos_cajero AS (
+		     SELECT vf.usuario_id,
+		            coalesce(sum(vp.monto) FILTER (WHERE mp.tipo = 'EFECTIVO'), 0) AS efectivo,
+		            coalesce(sum(vp.monto) FILTER (WHERE mp.tipo = 'TARJETA'), 0) AS tarjeta,
+		            coalesce(sum(vp.monto) FILTER (WHERE mp.tipo = 'BILLETERA'), 0) AS yape_plin,
+		            coalesce(sum(vp.monto) FILTER (WHERE mp.tipo = 'TRANSFERENCIA'), 0) AS transferencia,
+		            coalesce(sum(vp.monto) FILTER (WHERE mp.tipo NOT IN ('EFECTIVO','TARJETA','BILLETERA','TRANSFERENCIA')), 0) AS otros
+		       FROM vf
+		       JOIN venta_pagos vp ON vp.venta_id = vf.id
+		       JOIN metodos_pago mp ON mp.id = vp.metodo_pago_id
+		      WHERE ($6::uuid IS NULL OR vp.metodo_pago_id = $6::uuid)
+		      GROUP BY vf.usuario_id
+		 )
+		 SELECT vf.usuario_id,
+		        trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+		        coalesce(u.email::text, ''),
+		        coalesce(max(r.nombre), 'Usuario'),
+		        count(*)::int,
+		        coalesce(sum(vf.monto_venta), 0),
+		        CASE WHEN count(*) > 0 THEN round(sum(vf.monto_venta) / count(*), 2) ELSE 0 END,
+		        coalesce(max(pc.efectivo), 0),
+		        coalesce(max(pc.tarjeta), 0),
+		        coalesce(max(pc.yape_plin), 0),
+		        coalesce(max(pc.transferencia), 0),
+		        coalesce(max(pc.otros), 0)
+		   FROM vf
+		   JOIN usuarios u ON u.id = vf.usuario_id
+		   LEFT JOIN empleados emp ON emp.usuario_id = u.id AND emp.empresa_id = $1 AND emp.deleted_at IS NULL
+		   LEFT JOIN roles r ON r.id = emp.rol_id
+		   LEFT JOIN pagos_cajero pc ON pc.usuario_id = vf.usuario_id
+		  GROUP BY vf.usuario_id, u.nombres, u.apellidos, u.email
+		  ORDER BY sum(vf.monto_venta) DESC, u.nombres`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.MetodoPagoID)
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.PorCajero, err = pgx.CollectRows(filasCaj, func(row pgx.CollectableRow) (reportes.CajeroRendimientoItem, error) {
+		var x reportes.CajeroRendimientoItem
+		err := row.Scan(&x.UsuarioID, &x.Nombre, &x.Email, &x.Rol, &x.CantidadVentas, &x.TotalRecaudado,
+			&x.TicketPromedio, &x.Efectivo, &x.Tarjeta, &x.YapePlin, &x.Transferencia, &x.Otros)
+		if sumVentas.IsPositive() {
+			pct := x.TotalRecaudado.Div(sumVentas).InexactFloat64() * 100
+			x.ParticipacionPorc = math.Round(pct*100) / 100
+		}
+		return x, err
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+
+	// Listado de tickets
+	filasTkt, err := db.Query(ctx,
+		`SELECT v.id,
+		        CASE WHEN v.serie IS NOT NULL AND v.serie <> ''
+		             THEN v.serie || '-' || lpad(v.numero::text, 6, '0')
+		             ELSE v.id::text END,
+		        v.fecha_emision,
+		        s.nombre,
+		        trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+		        coalesce(r.nombre, 'Usuario'),
+		        coalesce(nullif(v.cliente_nombre, ''), 'Público general'),
+		        coalesce(v.cliente_numero_documento, ''),
+		        coalesce((SELECT string_agg(DISTINCT mp.nombre, ', ' ORDER BY mp.nombre)
+		                    FROM venta_pagos vp JOIN metodos_pago mp ON mp.id = vp.metodo_pago_id
+		                   WHERE vp.venta_id = v.id), 'Crédito'),
+		        v.total + v.descuento_items + v.descuento_global,
+		        v.descuento_items + v.descuento_global + coalesce(dg.monto_desc, 0),
+		        greatest(v.total - coalesce(dg.monto_desc, 0), 0),
+		        coalesce((SELECT sum(vd.cantidad) FROM venta_detalles vd WHERE vd.venta_id = v.id), 0),
+		        coalesce((SELECT string_agg(trim(to_char(vd.cantidad, 'FM999999990.###')) || 'x ' || vd.descripcion, ' | ' ORDER BY vd.item)
+		                    FROM venta_detalles vd WHERE vd.venta_id = v.id), '')
+		   FROM ventas v
+		   JOIN sucursales s ON s.id = v.sucursal_id
+		   JOIN usuarios u ON u.id = v.usuario_id
+		   LEFT JOIN empleados emp ON emp.usuario_id = u.id AND emp.empresa_id = v.empresa_id AND emp.deleted_at IS NULL
+		   LEFT JOIN roles r ON r.id = emp.rol_id
+		   LEFT JOIN LATERAL (
+		       SELECT coalesce(sum(mc.monto), 0) AS monto_desc
+		         FROM movimientos_caja mc
+		         JOIN conceptos_caja cc ON cc.id = mc.concepto_id
+		        WHERE mc.venta_id = v.id AND mc.estado = 'REGISTRADO'
+		          AND (cc.codigo = 'DESCUENTO_CLIENTE' OR mc.tipo = 'EGRESO')
+		   ) dg ON true
+		  WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+		    AND v.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)
+		    AND ($6::uuid IS NULL OR EXISTS (
+		          SELECT 1 FROM venta_pagos vp WHERE vp.venta_id = v.id AND vp.metodo_pago_id = $6::uuid))
+		  ORDER BY v.fecha_emision DESC, v.id DESC
+		  LIMIT $7`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.MetodoPagoID, limiteTickets(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Tickets, err = pgx.CollectRows(filasTkt, func(row pgx.CollectableRow) (reportes.TicketReporteItem, error) {
+		var x reportes.TicketReporteItem
+		return x, row.Scan(&x.ID, &x.NumeroCompleto, &x.FechaEmision, &x.Sucursal, &x.Cajero, &x.RolCajero,
+			&x.Cliente, &x.DocumentoCliente, &x.MetodoPago, &x.Subtotal, &x.Descuento, &x.Total,
+			&x.CantidadArticulos, &x.DetalleProductos)
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+	if f.Limite > 0 && len(res.Tickets) > f.Limite {
+		res.Tickets, res.TicketsTruncados = res.Tickets[:f.Limite], true
+	}
+	return res, nil
+}
+
+// limiteTickets pide uno más para saber si hay recorte; 0 o menos = sin límite (LIMIT NULL).
+func limiteTickets(limite int) *int {
+	if limite <= 0 {
+		return nil
+	}
+	l := limite + 1
+	return &l
+}
+
+func limiteExacto(limite int) *int {
+	if limite <= 0 {
+		return nil
+	}
+	l := limite
+	return &l
+}
+
+func (r *ReportesRepo) BitacoraMovimientos(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteBitacoraMovimientos, error) {
+	res := reportes.ReporteBitacoraMovimientos{
+		Desde: f.Desde, Hasta: f.Hasta,
+		ResumenCategorias: []reportes.BitacoraResumenItem{},
+		Items:             []reportes.BitacoraItem{},
+	}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	cat := strings.ToUpper(strings.TrimSpace(f.Categoria))
+	if cat == "" || cat == "TODOS" {
+		cat = ""
+	}
+	q := strings.TrimSpace(f.Texto)
+
+	sqlUnion := `
+	WITH bitacora AS (
+	    -- 1. VENTAS
+	    SELECT v.id, v.fecha_emision AS fecha, s.nombre AS sucursal,
+	           'VENTAS'::text AS categoria,
+	           CASE WHEN v.es_offline THEN 'VENTA_OFFLINE' ELSE 'VENTA' END AS subtipo,
+	           coalesce(nullif(v.serie || '-' || lpad(v.numero::text, 6, '0'), ''), v.id::text) AS referencia,
+	           coalesce(nullif(v.cliente_nombre, ''), 'Público general') AS descripcion,
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')) AS usuario,
+	           v.usuario_id,
+	           v.total::numeric(14,2) AS monto,
+	           (SELECT coalesce(sum(vd.cantidad), 0) FROM venta_detalles vd WHERE vd.venta_id = v.id) AS cantidad,
+	           v.estado
+	      FROM ventas v
+	      JOIN sucursales s ON s.id = v.sucursal_id
+	      JOIN usuarios u ON u.id = v.usuario_id
+	     WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado <> 'BORRADOR'
+	       AND v.fecha_negocio BETWEEN $3::date AND $4::date
+
+	    UNION ALL
+	    -- 2. DEVOLUCIONES / ANULACIONES
+	    SELECT d.id, d.fecha, s.nombre,
+	           'VENTAS'::text,
+	           d.tipo,
+	           coalesce(nullif(v.serie || '-' || lpad(v.numero::text, 6, '0'), ''), v.id::text),
+	           d.motivo,
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+	           d.usuario_id,
+	           (-d.total)::numeric(14,2),
+	           (SELECT coalesce(sum(dd.cantidad), 0) FROM devolucion_detalles dd WHERE dd.devolucion_id = d.id),
+	           d.estado
+	      FROM devoluciones d
+	      JOIN ventas v ON v.id = d.venta_id
+	      JOIN sucursales s ON s.id = d.sucursal_id
+	      JOIN usuarios u ON u.id = d.usuario_id
+	     WHERE d.empresa_id = $1 AND d.sucursal_id = ANY($2)
+	       AND d.fecha_negocio BETWEEN $3::date AND $4::date
+
+	    UNION ALL
+	    -- 3. MOVIMIENTOS DE CAJA (Ingresos, Egresos, Gastos, Descuentos)
+	    SELECT mc.id, mc.fecha, s.nombre,
+	           'CAJA'::text,
+	           mc.tipo || ' · ' || cc.nombre,
+	           coalesce(nullif(mc.documento_ref, ''), mp.nombre),
+	           coalesce(nullif(mc.descripcion, ''), cc.nombre),
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+	           mc.usuario_id,
+	           CASE WHEN mc.tipo = 'EGRESO' THEN (-mc.monto)::numeric(14,2) ELSE mc.monto::numeric(14,2) END,
+	           NULL::numeric,
+	           mc.estado
+	      FROM movimientos_caja mc
+	      JOIN sucursales s ON s.id = mc.sucursal_id
+	      JOIN conceptos_caja cc ON cc.id = mc.concepto_id
+	      JOIN metodos_pago mp ON mp.id = mc.metodo_pago_id
+	      JOIN usuarios u ON u.id = mc.usuario_id
+	     WHERE mc.empresa_id = $1 AND mc.sucursal_id = ANY($2)
+	       AND mc.fecha_negocio BETWEEN $3::date AND $4::date
+
+	    UNION ALL
+	    -- 4. COMPRAS
+	    SELECT c.id, coalesce(c.registrada_en, c.created_at), s.nombre,
+	           'COMPRAS'::text,
+	           c.tipo_documento,
+	           coalesce(nullif(coalesce(c.serie, '') || '-' || coalesce(c.numero, ''), '-'), c.id::text),
+	           coalesce(pr.razon_social, 'Sin proveedor'),
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+	           c.usuario_id,
+	           c.total::numeric(14,2),
+	           (SELECT coalesce(sum(cd.cantidad), 0) FROM compra_detalles cd WHERE cd.compra_id = c.id),
+	           c.estado
+	      FROM compras c
+	      JOIN sucursales s ON s.id = c.sucursal_id
+	      LEFT JOIN proveedores pr ON pr.id = c.proveedor_id
+	      JOIN usuarios u ON u.id = c.usuario_id
+	     WHERE c.empresa_id = $1 AND c.sucursal_id = ANY($2)
+	       AND c.fecha_emision BETWEEN $3::date AND $4::date
+
+	    UNION ALL
+	    -- 5. AJUSTES E INVENTARIO
+	    SELECT a.id, coalesce(a.aplicado_en, a.created_at), s.nombre,
+	           'INVENTARIO'::text,
+	           a.tipo,
+	           'AJ-' || a.numero::text,
+	           coalesce(nullif(a.motivo, ''), 'Ajuste de inventario'),
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+	           a.usuario_id,
+	           NULL::numeric(14,2),
+	           (SELECT coalesce(sum(ad.diferencia), 0) FROM ajuste_detalles ad WHERE ad.ajuste_id = a.id),
+	           a.estado
+	      FROM ajustes_inventario a
+	      JOIN sucursales s ON s.id = a.sucursal_id
+	      JOIN usuarios u ON u.id = a.usuario_id
+	     WHERE a.empresa_id = $1 AND a.sucursal_id = ANY($2)
+	       AND (coalesce(a.aplicado_en, a.created_at) AT TIME ZONE 'America/Lima')::date BETWEEN $3::date AND $4::date
+
+	    UNION ALL
+	    -- 6. TRANSFERENCIAS
+	    SELECT t.id, t.created_at, so.nombre,
+	           'INVENTARIO'::text,
+	           'TRANSFERENCIA',
+	           'TR-' || t.numero::text,
+	           so.nombre || ' -> ' || sd.nombre || coalesce(' · ' || nullif(t.observaciones, ''), ''),
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+	           t.creado_por,
+	           NULL::numeric(14,2),
+	           (SELECT coalesce(sum(td.cantidad_enviada), 0) FROM transferencia_detalles td WHERE td.transferencia_id = t.id),
+	           t.estado
+	      FROM transferencias t
+	      JOIN sucursales so ON so.id = t.sucursal_origen_id
+	      JOIN sucursales sd ON sd.id = t.sucursal_destino_id
+	      JOIN usuarios u ON u.id = t.creado_por
+	     WHERE t.empresa_id = $1 AND (t.sucursal_origen_id = ANY($2) OR t.sucursal_destino_id = ANY($2))
+	       AND (t.created_at AT TIME ZONE 'America/Lima')::date BETWEEN $3::date AND $4::date
+
+	    UNION ALL
+	    -- 7. PRODUCCIONES
+	    SELECT p.id, p.fecha, s.nombre,
+	           'PRODUCCION'::text,
+	           'PRODUCCION',
+	           pr.nombre,
+	           coalesce(nullif(p.observacion, ''), 'Tanda de producción'),
+	           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+	           p.usuario_id,
+	           p.costo_total::numeric(14,2),
+	           p.cantidad,
+	           'APLICADO'::text
+	      FROM producciones p
+	      JOIN sucursales s ON s.id = p.sucursal_id
+	      JOIN producto_variantes pv ON pv.id = p.variante_id
+	      JOIN productos pr ON pr.id = pv.producto_id
+	      JOIN usuarios u ON u.id = p.usuario_id
+	     WHERE p.empresa_id = $1 AND p.sucursal_id = ANY($2)
+	       AND p.fecha_negocio BETWEEN $3::date AND $4::date
+	), filtrado AS (
+	    SELECT * FROM bitacora
+	     WHERE ($5 = '' OR categoria = $5)
+	       AND ($6::uuid IS NULL OR usuario_id = $6::uuid)
+	       AND ($7 = '' OR f_normalizar(referencia || ' ' || descripcion || ' ' || subtipo || ' ' || usuario) LIKE '%' || f_normalizar($7) || '%')
+	)`
+
+	filasRes, err := db.Query(ctx,
+		sqlUnion+`
+		SELECT categoria, count(*)::int, coalesce(sum(monto), 0)
+		  FROM filtrado
+		 GROUP BY categoria
+		 ORDER BY count(*) DESC, categoria`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, cat, f.UsuarioID, q)
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.ResumenCategorias, err = pgx.CollectRows(filasRes, func(row pgx.CollectableRow) (reportes.BitacoraResumenItem, error) {
+		var x reportes.BitacoraResumenItem
+		return x, row.Scan(&x.Categoria, &x.Cantidad, &x.MontoTotal)
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+	for _, rc := range res.ResumenCategorias {
+		res.TotalRegistros += rc.Cantidad
+	}
+
+	filas, err := db.Query(ctx,
+		sqlUnion+`
+		SELECT id, fecha, sucursal, categoria, subtipo, referencia, descripcion, usuario, monto, cantidad, estado
+		  FROM filtrado
+		 ORDER BY fecha DESC
+		 LIMIT $8`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, cat, f.UsuarioID, q, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.BitacoraItem, error) {
+		var x reportes.BitacoraItem
+		return x, row.Scan(&x.ID, &x.Fecha, &x.Sucursal, &x.Categoria, &x.Subtipo, &x.Referencia,
+			&x.Descripcion, &x.Usuario, &x.Monto, &x.Cantidad, &x.Estado)
+	})
+	return res, Traducir(err)
+}
+
+func (r *ReportesRepo) MovimientosInventario(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteMovimientosInventario, error) {
+	res := reportes.ReporteMovimientosInventario{Desde: f.Desde, Hasta: f.Hasta, Items: []reportes.MovimientoInventarioItem{}}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	tipo := strings.ToUpper(strings.TrimSpace(f.Tipo))
+	q := strings.TrimSpace(f.Texto)
+
+	var totalVal shared.Decimal
+	if err := db.QueryRow(ctx,
+		`SELECT coalesce(sum(m.cantidad) FILTER (WHERE m.cantidad > 0), 0),
+		        coalesce(sum(-m.cantidad) FILTER (WHERE m.cantidad < 0), 0),
+		        coalesce(sum(abs(coalesce(m.costo_total, 0))), 0)
+		   FROM movimientos_stock m
+		   JOIN skus sk ON sk.id = m.sku_id
+		  WHERE m.empresa_id = $1 AND m.sucursal_id = ANY($2)
+		    AND (m.fecha AT TIME ZONE 'America/Lima')::date BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR m.tipo = $5)
+		    AND ($6::uuid IS NULL OR m.sku_id = $6::uuid)
+		    AND ($7::uuid IS NULL OR m.usuario_id = $7::uuid)
+		    AND ($8 = '' OR f_normalizar(sk.codigo || ' ' || sk.nombre || ' ' || coalesce(m.observacion, '')) LIKE '%' || f_normalizar($8) || '%')`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.SkuID, f.UsuarioID, q).
+		Scan(&res.TotalEntradas, &res.TotalSalidas, &totalVal); err != nil {
+		return res, Traducir(err)
+	}
+	res.TotalValorizado = &totalVal
+
+	filas, err := db.Query(ctx,
+		`SELECT m.id, m.fecha, s.nombre, sk.codigo, sk.nombre, coalesce(l.codigo, ''), m.tipo,
+		        CASE WHEN m.cantidad > 0 THEN m.cantidad ELSE NULL END,
+		        CASE WHEN m.cantidad < 0 THEN -m.cantidad ELSE NULL END,
+		        coalesce(m.saldo_cantidad, 0),
+		        m.costo_unitario, m.costo_total,
+		        CASE WHEN m.venta_detalle_id IS NOT NULL THEN 'VENTA'
+		             WHEN m.devolucion_detalle_id IS NOT NULL THEN 'DEVOLUCION'
+		             WHEN m.compra_detalle_id IS NOT NULL THEN 'COMPRA'
+		             WHEN m.transferencia_detalle_id IS NOT NULL THEN 'TRANSFERENCIA'
+		             WHEN m.ajuste_detalle_id IS NOT NULL THEN 'AJUSTE'
+		             WHEN m.produccion_id IS NOT NULL THEN 'PRODUCCION'
+		             ELSE '' END,
+		        coalesce(
+		            (SELECT v.serie || '-' || lpad(v.numero::text, 6, '0') FROM venta_detalles vd JOIN ventas v ON v.id = vd.venta_id WHERE vd.id = m.venta_detalle_id),
+		            (SELECT v.serie || '-' || lpad(v.numero::text, 6, '0') FROM devolucion_detalles dd JOIN devoluciones d ON d.id = dd.devolucion_id JOIN ventas v ON v.id = d.venta_id WHERE dd.id = m.devolucion_detalle_id),
+		            (SELECT coalesce(c.serie || '-' || c.numero, 'COMP') FROM compra_detalles cd JOIN compras c ON c.id = cd.compra_id WHERE cd.id = m.compra_detalle_id),
+		            (SELECT 'TR-' || tr.numero::text FROM transferencia_detalles td JOIN transferencias tr ON tr.id = td.transferencia_id WHERE td.id = m.transferencia_detalle_id),
+		            (SELECT 'AJ-' || aj.numero::text FROM ajuste_detalles ad JOIN ajustes_inventario aj ON aj.id = ad.ajuste_id WHERE ad.id = m.ajuste_detalle_id),
+		            CASE WHEN m.produccion_id IS NOT NULL THEN 'PROD' ELSE '' END
+		        ),
+		        coalesce(trim(u.nombres || ' ' || coalesce(u.apellidos, '')), ''),
+		        coalesce(m.observacion, '')
+		   FROM movimientos_stock m
+		   JOIN sucursales s ON s.id = m.sucursal_id
+		   JOIN skus sk ON sk.id = m.sku_id
+		   LEFT JOIN lotes l ON l.id = m.lote_id
+		   LEFT JOIN usuarios u ON u.id = m.usuario_id
+		  WHERE m.empresa_id = $1 AND m.sucursal_id = ANY($2)
+		    AND (m.fecha AT TIME ZONE 'America/Lima')::date BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR m.tipo = $5)
+		    AND ($6::uuid IS NULL OR m.sku_id = $6::uuid)
+		    AND ($7::uuid IS NULL OR m.usuario_id = $7::uuid)
+		    AND ($8 = '' OR f_normalizar(sk.codigo || ' ' || sk.nombre || ' ' || coalesce(m.observacion, '')) LIKE '%' || f_normalizar($8) || '%')
+		  ORDER BY m.fecha DESC, m.secuencia DESC
+		  LIMIT $9`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.SkuID, f.UsuarioID, q, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.MovimientoInventarioItem, error) {
+		var x reportes.MovimientoInventarioItem
+		return x, row.Scan(&x.ID, &x.Fecha, &x.Sucursal, &x.Sku, &x.Producto, &x.Lote, &x.Tipo,
+			&x.Entrada, &x.Salida, &x.SaldoCantidad, &x.CostoUnitario, &x.CostoTotal,
+			&x.DocumentoTipo, &x.Documento, &x.Usuario, &x.Observacion)
+	})
+	return res, Traducir(err)
+}
+
+func (r *ReportesRepo) MovimientosCaja(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteMovimientosCaja, error) {
+	res := reportes.ReporteMovimientosCaja{
+		Desde: f.Desde, Hasta: f.Hasta,
+		PorConcepto: []reportes.ConceptoCajaResumenItem{},
+		Items:       []reportes.MovimientoCajaReporteItem{},
+	}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	tipo := strings.ToUpper(strings.TrimSpace(f.Tipo))
+	estado := strings.ToUpper(strings.TrimSpace(f.Estado))
+
+	if err := db.QueryRow(ctx,
+		`SELECT coalesce(sum(mc.monto) FILTER (WHERE mc.tipo = 'INGRESO' AND mc.estado = 'REGISTRADO'), 0),
+		        coalesce(sum(mc.monto) FILTER (WHERE mc.tipo = 'EGRESO' AND mc.estado = 'REGISTRADO'), 0)
+		   FROM movimientos_caja mc
+		  WHERE mc.empresa_id = $1 AND mc.sucursal_id = ANY($2)
+		    AND mc.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR mc.tipo = $5)
+		    AND ($6::uuid IS NULL OR mc.concepto_id = $6::uuid)
+		    AND ($7::uuid IS NULL OR mc.metodo_pago_id = $7::uuid)
+		    AND ($8::uuid IS NULL OR mc.usuario_id = $8::uuid)
+		    AND ($9 = '' OR mc.estado = $9)`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.ConceptoID, f.MetodoPagoID, f.UsuarioID, estado).
+		Scan(&res.TotalIngresos, &res.TotalEgresos); err != nil {
+		return res, Traducir(err)
+	}
+	res.Neto = res.TotalIngresos.Sub(res.TotalEgresos)
+
+	filasCon, err := db.Query(ctx,
+		`SELECT cc.nombre, mc.tipo, count(*)::int, coalesce(sum(mc.monto), 0)
+		   FROM movimientos_caja mc
+		   JOIN conceptos_caja cc ON cc.id = mc.concepto_id
+		  WHERE mc.empresa_id = $1 AND mc.sucursal_id = ANY($2)
+		    AND mc.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND mc.estado = 'REGISTRADO'
+		    AND ($5 = '' OR mc.tipo = $5)
+		    AND ($6::uuid IS NULL OR mc.concepto_id = $6::uuid)
+		    AND ($7::uuid IS NULL OR mc.metodo_pago_id = $7::uuid)
+		    AND ($8::uuid IS NULL OR mc.usuario_id = $8::uuid)
+		  GROUP BY cc.nombre, mc.tipo
+		  ORDER BY sum(mc.monto) DESC, cc.nombre`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.ConceptoID, f.MetodoPagoID, f.UsuarioID)
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.PorConcepto, err = pgx.CollectRows(filasCon, func(row pgx.CollectableRow) (reportes.ConceptoCajaResumenItem, error) {
+		var x reportes.ConceptoCajaResumenItem
+		return x, row.Scan(&x.Concepto, &x.Tipo, &x.Operaciones, &x.Total)
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+
+	filas, err := db.Query(ctx,
+		`SELECT mc.id, mc.fecha, s.nombre, mc.tipo, cc.nombre, mp.nombre, mc.monto, mc.estado,
+		        coalesce(mc.descripcion, ''), coalesce(mc.documento_ref, ''),
+		        trim(u.nombres || ' ' || coalesce(u.apellidos, ''))
+		   FROM movimientos_caja mc
+		   JOIN sucursales s ON s.id = mc.sucursal_id
+		   JOIN conceptos_caja cc ON cc.id = mc.concepto_id
+		   JOIN metodos_pago mp ON mp.id = mc.metodo_pago_id
+		   JOIN usuarios u ON u.id = mc.usuario_id
+		  WHERE mc.empresa_id = $1 AND mc.sucursal_id = ANY($2)
+		    AND mc.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR mc.tipo = $5)
+		    AND ($6::uuid IS NULL OR mc.concepto_id = $6::uuid)
+		    AND ($7::uuid IS NULL OR mc.metodo_pago_id = $7::uuid)
+		    AND ($8::uuid IS NULL OR mc.usuario_id = $8::uuid)
+		    AND ($9 = '' OR mc.estado = $9)
+		  ORDER BY mc.fecha DESC, mc.id DESC
+		  LIMIT $10`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.ConceptoID, f.MetodoPagoID, f.UsuarioID, estado, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.MovimientoCajaReporteItem, error) {
+		var x reportes.MovimientoCajaReporteItem
+		return x, row.Scan(&x.ID, &x.Fecha, &x.Sucursal, &x.Tipo, &x.Concepto, &x.MetodoPago, &x.Monto,
+			&x.Estado, &x.Descripcion, &x.DocumentoRef, &x.Usuario)
+	})
+	return res, Traducir(err)
+}
+
+func (r *ReportesRepo) Devoluciones(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteDevoluciones, error) {
+	res := reportes.ReporteDevoluciones{Desde: f.Desde, Hasta: f.Hasta, Items: []reportes.DevolucionReporteItem{}}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	tipo := strings.ToUpper(strings.TrimSpace(f.Tipo))
+
+	if err := db.QueryRow(ctx,
+		`SELECT count(*)::int, coalesce(sum(d.total), 0), coalesce(sum(d.monto_reembolsado), 0)
+		   FROM devoluciones d
+		  WHERE d.empresa_id = $1 AND d.sucursal_id = ANY($2) AND d.estado = 'REGISTRADA'
+		    AND d.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR d.tipo = $5)
+		    AND ($6::uuid IS NULL OR d.usuario_id = $6::uuid)`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.UsuarioID).
+		Scan(&res.Cantidad, &res.TotalDevuelto, &res.TotalReembolsado); err != nil {
+		return res, Traducir(err)
+	}
+
+	filas, err := db.Query(ctx,
+		`SELECT d.id, d.fecha, s.nombre, d.tipo,
+		        coalesce(nullif(v.serie || '-' || lpad(v.numero::text, 6, '0'), ''), v.id::text),
+		        coalesce(nullif(v.cliente_nombre, ''), 'Público general'),
+		        d.motivo, d.reintegra_stock, d.total, d.monto_reembolsado,
+		        trim(u.nombres || ' ' || coalesce(u.apellidos, ''))
+		   FROM devoluciones d
+		   JOIN sucursales s ON s.id = d.sucursal_id
+		   JOIN ventas v ON v.id = d.venta_id
+		   JOIN usuarios u ON u.id = d.usuario_id
+		  WHERE d.empresa_id = $1 AND d.sucursal_id = ANY($2) AND d.estado = 'REGISTRADA'
+		    AND d.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR d.tipo = $5)
+		    AND ($6::uuid IS NULL OR d.usuario_id = $6::uuid)
+		  ORDER BY d.fecha DESC, d.id DESC
+		  LIMIT $7`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.UsuarioID, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.DevolucionReporteItem, error) {
+		var x reportes.DevolucionReporteItem
+		return x, row.Scan(&x.ID, &x.Fecha, &x.Sucursal, &x.Tipo, &x.NumeroVenta, &x.Cliente,
+			&x.Motivo, &x.ReintegraStock, &x.Total, &x.MontoReembolsado, &x.Usuario)
+	})
+	return res, Traducir(err)
+}
+
+func (r *ReportesRepo) AjustesTransferencias(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteAjustesTransferencias, error) {
+	res := reportes.ReporteAjustesTransferencias{Desde: f.Desde, Hasta: f.Hasta, Items: []reportes.AjusteTransferenciaItem{}}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	clase := strings.ToUpper(strings.TrimSpace(f.Categoria))
+	if clase == "TODOS" {
+		clase = ""
+	}
+	subtipo := strings.ToUpper(strings.TrimSpace(f.Tipo))
+	estado := strings.ToUpper(strings.TrimSpace(f.Estado))
+
+	filas, err := db.Query(ctx,
+		`WITH movs AS (
+		    SELECT a.id, 'AJUSTE'::text AS clase, coalesce(a.aplicado_en, a.created_at) AS fecha,
+		           s.nombre AS sucursal_origen, ''::text AS sucursal_destino,
+		           a.numero::int AS numero, a.tipo AS subtipo, a.estado,
+		           trim(u.nombres || ' ' || coalesce(u.apellidos, '')) AS usuario,
+		           coalesce(a.motivo, '') AS motivo,
+		           (SELECT count(*)::int FROM ajuste_detalles ad WHERE ad.ajuste_id = a.id) AS cantidad_lineas
+		      FROM ajustes_inventario a
+		      JOIN sucursales s ON s.id = a.sucursal_id
+		      JOIN usuarios u ON u.id = a.usuario_id
+		     WHERE a.empresa_id = $1 AND a.sucursal_id = ANY($2)
+		       AND (coalesce(a.aplicado_en, a.created_at) AT TIME ZONE 'America/Lima')::date BETWEEN $3::date AND $4::date
+
+		    UNION ALL
+		    SELECT t.id, 'TRANSFERENCIA'::text, t.created_at,
+		           so.nombre, sd.nombre,
+		           t.numero::int, 'TRANSFERENCIA'::text, t.estado,
+		           trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
+		           coalesce(t.observaciones, ''),
+		           (SELECT count(*)::int FROM transferencia_detalles td WHERE td.transferencia_id = t.id)
+		      FROM transferencias t
+		      JOIN sucursales so ON so.id = t.sucursal_origen_id
+		      JOIN sucursales sd ON sd.id = t.sucursal_destino_id
+		      JOIN usuarios u ON u.id = t.creado_por
+		     WHERE t.empresa_id = $1 AND (t.sucursal_origen_id = ANY($2) OR t.sucursal_destino_id = ANY($2))
+		       AND (t.created_at AT TIME ZONE 'America/Lima')::date BETWEEN $3::date AND $4::date
+		)
+		SELECT id, clase, fecha, sucursal_origen, sucursal_destino, numero, subtipo, estado, usuario, motivo, cantidad_lineas
+		  FROM movs
+		 WHERE ($5 = '' OR ($5 = 'AJUSTES' AND clase = 'AJUSTE') OR ($5 = 'TRANSFERENCIAS' AND clase = 'TRANSFERENCIA'))
+		   AND ($6 = '' OR subtipo = $6)
+		   AND ($7 = '' OR estado = $7)
+		 ORDER BY fecha DESC
+		 LIMIT $8`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, clase, subtipo, estado, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.AjusteTransferenciaItem, error) {
+		var x reportes.AjusteTransferenciaItem
+		return x, row.Scan(&x.ID, &x.Clase, &x.Fecha, &x.SucursalOrigen, &x.SucursalDestino,
+			&x.Numero, &x.Subtipo, &x.Estado, &x.Usuario, &x.Motivo, &x.CantidadLineas)
+	})
+	if err != nil {
+		return res, Traducir(err)
+	}
+	for _, it := range res.Items {
+		if it.Clase == "AJUSTE" {
+			res.TotalAjustes++
+		} else {
+			res.TotalTransferencias++
+		}
+	}
+	return res, nil
+}
+
+func (r *ReportesRepo) Producciones(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteProducciones, error) {
+	res := reportes.ReporteProducciones{Desde: f.Desde, Hasta: f.Hasta, Items: []reportes.ProduccionReporteItem{}}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	var costoTotal shared.Decimal
+	if err := db.QueryRow(ctx,
+		`SELECT count(*)::int, coalesce(sum(p.cantidad), 0), coalesce(sum(p.costo_total), 0)
+		   FROM producciones p
+		  WHERE p.empresa_id = $1 AND p.sucursal_id = ANY($2)
+		    AND p.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5::uuid IS NULL OR p.usuario_id = $5::uuid)`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID).
+		Scan(&res.TotalTandas, &res.TotalUnidades, &costoTotal); err != nil {
+		return res, Traducir(err)
+	}
+	res.CostoTotal = &costoTotal
+
+	filas, err := db.Query(ctx,
+		`SELECT p.id, p.fecha, s.nombre, pr.nombre, p.cantidad, p.costo_unitario, p.costo_total,
+		        trim(u.nombres || ' ' || coalesce(u.apellidos, '')), coalesce(p.observacion, '')
+		   FROM producciones p
+		   JOIN sucursales s ON s.id = p.sucursal_id
+		   JOIN producto_variantes pv ON pv.id = p.variante_id
+		   JOIN productos pr ON pr.id = pv.producto_id
+		   JOIN usuarios u ON u.id = p.usuario_id
+		  WHERE p.empresa_id = $1 AND p.sucursal_id = ANY($2)
+		    AND p.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5::uuid IS NULL OR p.usuario_id = $5::uuid)
+		  ORDER BY p.fecha DESC, p.id DESC
+		  LIMIT $6`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.ProduccionReporteItem, error) {
+		var x reportes.ProduccionReporteItem
+		return x, row.Scan(&x.ID, &x.Fecha, &x.Sucursal, &x.Producto, &x.Cantidad,
+			&x.CostoUnitario, &x.CostoTotal, &x.Usuario, &x.Observacion)
+	})
+	return res, Traducir(err)
+}
+
+func (r *ReportesRepo) CuentasPorPagar(ctx context.Context, f reportes.FiltroRango) (reportes.ReporteCuentasPorPagar, error) {
+	res := reportes.ReporteCuentasPorPagar{Desde: f.Desde, Hasta: f.Hasta, Items: []reportes.CuentaPorPagarReporteItem{}}
+	if len(f.Sucursales) == 0 {
+		return res, nil
+	}
+	db := Conexion(ctx, r.pool)
+	estado := strings.ToUpper(strings.TrimSpace(f.Estado))
+
+	if err := db.QueryRow(ctx,
+		`SELECT coalesce(sum(cxp.monto_total), 0),
+		        coalesce(sum(cxp.monto_pagado), 0),
+		        coalesce(sum(cxp.saldo_pendiente), 0)
+		   FROM cuentas_por_pagar cxp
+		  WHERE cxp.empresa_id = $1 AND cxp.sucursal_id = ANY($2)
+		    AND cxp.fecha_emision BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR cxp.estado = $5)
+		    AND ($6::uuid IS NULL OR cxp.proveedor_id = $6::uuid)`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, estado, f.ProveedorID).
+		Scan(&res.TotalFacturado, &res.TotalPagado, &res.SaldoPendiente); err != nil {
+		return res, Traducir(err)
+	}
+
+	filas, err := db.Query(ctx,
+		`SELECT cxp.id, s.nombre, pr.razon_social, coalesce(cxp.documento_referencia, ''),
+		        cxp.fecha_emision, coalesce(cxp.fecha_vencimiento, cxp.fecha_emision),
+		        cxp.estado, cxp.monto_total, cxp.monto_pagado, cxp.saldo_pendiente
+		   FROM cuentas_por_pagar cxp
+		   JOIN sucursales s ON s.id = cxp.sucursal_id
+		   JOIN proveedores pr ON pr.id = cxp.proveedor_id
+		  WHERE cxp.empresa_id = $1 AND cxp.sucursal_id = ANY($2)
+		    AND cxp.fecha_emision BETWEEN $3::date AND $4::date
+		    AND ($5 = '' OR cxp.estado = $5)
+		    AND ($6::uuid IS NULL OR cxp.proveedor_id = $6::uuid)
+		  ORDER BY cxp.fecha_emision DESC, cxp.id DESC
+		  LIMIT $7`,
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, estado, f.ProveedorID, limiteExacto(f.Limite))
+	if err != nil {
+		return res, Traducir(err)
+	}
+	res.Items, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (reportes.CuentaPorPagarReporteItem, error) {
+		var x reportes.CuentaPorPagarReporteItem
+		return x, row.Scan(&x.ID, &x.Sucursal, &x.Proveedor, &x.Documento,
+			&x.FechaEmision, &x.FechaVencimiento, &x.Estado, &x.MontoTotal, &x.MontoPagado, &x.Saldo)
+	})
+	return res, Traducir(err)
 }

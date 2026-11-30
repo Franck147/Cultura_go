@@ -7,8 +7,9 @@ import '../estado/sesion.dart';
 import '../estado/sincronizacion.dart';
 import 'componentes.dart';
 import 'tema.dart';
+import '../nucleo/fechas.dart';
 
-final _operacionesProvider = StreamProvider<List<OperacionLocal>>((ref) => ref.watch(baseLocalProvider).ultimasOperaciones());
+final _operacionesProvider = StreamProvider.autoDispose<List<OperacionLocal>>((ref) => ref.watch(baseLocalProvider).ultimasOperaciones());
 
 final _fecha = DateFormat('d MMM HH:mm:ss', 'es_PE');
 
@@ -81,6 +82,7 @@ class PantallaSincronizar extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
+            _TarjetaProblemas(ops: ops.where((o) => o.estado == EstadoOperacion.rechazada || o.estado == EstadoOperacion.conflicto).toList()),
             TarjetaCultura(
               titulo: 'Cola de operaciones offline',
               child: ops.isEmpty
@@ -91,7 +93,7 @@ class PantallaSincronizar extends ConsumerWidget {
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: Text(_nombres[o.tipo] ?? o.tipo),
-                            subtitle: Text([_fecha.format(o.creadoEn.toLocal()), if (o.error != null) o.error!].join('\n')),
+                            subtitle: Text([_fecha.format(o.creadoEn.enLima), if (o.error != null) o.error!].join('\n')),
                             isThreeLine: o.error != null,
                             trailing: _Estado(o.estado),
                           ),
@@ -117,8 +119,102 @@ class _Estado extends StatelessWidget {
       EstadoOperacion.aplicada || EstadoOperacion.duplicada => ('Enviada', TonoInsignia.verde),
       EstadoOperacion.rechazada || EstadoOperacion.conflicto => (estado, TonoInsignia.rojo),
       EstadoOperacion.omitida => ('En espera', TonoInsignia.ambar),
+      EstadoOperacion.descartada => ('Descartada', TonoInsignia.gris),
       _ => ('Por enviar', TonoInsignia.gris),
     };
     return InsigniaCultura(texto: texto, tono: tono);
+  }
+}
+
+/// Operaciones rechazadas o en conflicto: no se reenvían solas y bloquean el
+/// cambio de cuenta o sucursal hasta que el cajero las reintente o descarte.
+class _TarjetaProblemas extends ConsumerWidget {
+  const _TarjetaProblemas({required this.ops});
+  final List<OperacionLocal> ops;
+
+  Future<void> _reintentar(BuildContext context, WidgetRef ref, OperacionLocal o) async {
+    await ref.read(baseLocalProvider).reintentarOperacion(o.id);
+    await ref.read(syncProvider.notifier).sincronizar();
+    if (context.mounted) avisar(context, '${_nombres[o.tipo] ?? o.tipo}: reenviada');
+  }
+
+  Future<void> _descartar(BuildContext context, WidgetRef ref, OperacionLocal o) async {
+    final esVenta = o.tipo == 'venta.crear';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('¿Descartar ${(_nombres[o.tipo] ?? o.tipo).toLowerCase()}?'),
+        content: Text(esVenta
+            ? 'La venta no llegará al servidor: no contará en caja ni descontará stock. Si el cliente ya pagó, '
+                'regístrala de nuevo con conexión. Esta acción no se puede deshacer.'
+            : 'La operación no se enviará al servidor. Esta acción no se puede deshacer.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: c.paleta.rojoTexto),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Descartar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref.read(baseLocalProvider).descartarOperacion(o.id);
+    ref.read(syncProvider.notifier).catalogoActualizado();
+    if (context.mounted) avisar(context, 'Operación descartada');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ops.isEmpty) return const SizedBox.shrink();
+    final p = context.paleta;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: TarjetaCultura(
+        titulo: 'Requieren atención (${ops.length})',
+        acciones: const InsigniaCultura(texto: 'No se enviaron', tono: TonoInsignia.rojo),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('El servidor las rechazó o dependen de una que falló. Corrige el motivo y reintenta, o descártalas.',
+                style: TextStyle(color: p.tenue, fontSize: 13)),
+            const SizedBox(height: 8),
+            for (final o in ops) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(child: Text(_nombres[o.tipo] ?? o.tipo, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      _Estado(o.estado),
+                    ]),
+                    Text(_fecha.format(o.creadoEn.enLima), style: TextStyle(fontSize: 12, color: p.tenue)),
+                    if (o.error != null) ...[
+                      const SizedBox(height: 4),
+                      Text(o.error!, style: TextStyle(fontSize: 13, color: p.rojoTexto)),
+                    ],
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _reintentar(context, ref, o),
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('Reintentar'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _descartar(context, ref, o),
+                        icon: Icon(Icons.delete_outline, size: 18, color: p.rojoTexto),
+                        label: Text('Descartar', style: TextStyle(color: p.rojoTexto)),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: p.borde),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

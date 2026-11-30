@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 
 	"culturafit/backend/internal/domain/inventario"
 	"culturafit/backend/internal/domain/shared"
@@ -77,6 +79,248 @@ func (r *InventarioRepo) Stock(ctx context.Context, f inventario.FiltroStock) ([
 	return res, sig, nil
 }
 
+type stockSucursalJSON struct {
+	SucursalID    string  `json:"sucursal_id"`
+	Sucursal      string  `json:"sucursal"`
+	Disponible    string  `json:"disponible"`
+	StockMinimo   string  `json:"stock_minimo"`
+	EstadoStock   string  `json:"estado_stock"`
+	Ubicacion     string  `json:"ubicacion"`
+	CostoPromedio *string `json:"costo_promedio"`
+	PrecioVenta   *string `json:"precio_venta"`
+}
+
+func decimalJSON(s *string) *shared.Decimal {
+	if s == nil {
+		return nil
+	}
+	d, err := decimal.NewFromString(*s)
+	if err != nil {
+		return nil
+	}
+	return &d
+}
+
+func decodificarStockSucursales(raw []byte) ([]inventario.StockSucursal, error) {
+	if len(raw) == 0 {
+		return []inventario.StockSucursal{}, nil
+	}
+	var arr []stockSucursalJSON
+	if err := json.Unmarshal(raw, &arr); err != nil {
+		return nil, err
+	}
+	out := make([]inventario.StockSucursal, 0, len(arr))
+	for _, it := range arr {
+		sid, err := uuid.Parse(it.SucursalID)
+		if err != nil {
+			continue
+		}
+		disp, _ := decimal.NewFromString(it.Disponible)
+		minSt, _ := decimal.NewFromString(it.StockMinimo)
+		var costo *shared.Decimal
+		if it.CostoPromedio != nil {
+			if c, err := decimal.NewFromString(*it.CostoPromedio); err == nil {
+				costo = &c
+			}
+		}
+		out = append(out, inventario.StockSucursal{
+			SucursalID:    sid,
+			Sucursal:      it.Sucursal,
+			Disponible:    disp,
+			StockMinimo:   minSt,
+			Estado:        inventario.EstadoStock(it.EstadoStock),
+			Ubicacion:     it.Ubicacion,
+			CostoPromedio: costo,
+			PrecioVenta:   decimalJSON(it.PrecioVenta),
+		})
+	}
+	return out, nil
+}
+
+func (r *InventarioRepo) StockGlobal(ctx context.Context, f inventario.FiltroStockGlobal) ([]inventario.StockGlobalItem, string, error) {
+	if len(f.Sucursales) == 0 {
+		return []inventario.StockGlobalItem{}, "", nil
+	}
+	clave, id, err := cursorAClave(f.Cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	limite := limiteValido(f.Limite)
+	var estado *string
+	if f.Estado != nil {
+		e := string(*f.Estado)
+		estado = &e
+	}
+	filas, err := Conexion(ctx, r.pool).Query(ctx,
+		`WITH base AS (
+		    SELECT v.id AS variante_id,
+		           p.id AS producto_id,
+		           sv.sku_id,
+		           coalesce(k.codigo, '') AS sku,
+		           p.nombre AS producto,
+		           coalesce(v.nombre, '') AS variante,
+		           coalesce(cat.nombre, '') AS categoria,
+		           coalesce(m.nombre, '') AS marca,
+		           coalesce(v.codigo, '') AS codigo,
+		           coalesce((SELECT array_agg(cb.codigo ORDER BY cb.es_principal DESC, cb.codigo)
+		                       FROM codigos_barra cb WHERE cb.variante_id = v.id), '{}') AS codigos_barra,
+		           p.linea, p.tipo, v.precio_venta,
+		           coalesce(img.url, '') AS imagen_url,
+		           p.unidad_medida,
+		           f_normalizar(p.nombre || ' ' || coalesce(v.nombre, '')) AS norm_clave,
+		           coalesce(sum(greatest(sv.disponible, 0)), 0) AS total_disponible,
+		           coalesce(sum(CASE WHEN v.factor_sku = 1 THEN sv.stock_minimo ELSE round(sv.stock_minimo / v.factor_sku, 3) END), 0) AS stock_minimo_total,
+		           round(coalesce(sum(greatest(sv.disponible, 0) * coalesce(sv.costo_promedio, 0)), 0), 2) AS valor_total,
+		           jsonb_agg(jsonb_build_object(
+		               'sucursal_id', s.id::text,
+		               'sucursal', s.nombre,
+		               'disponible', greatest(sv.disponible, 0)::text,
+		               'stock_minimo', (CASE WHEN v.factor_sku = 1 THEN sv.stock_minimo ELSE round(sv.stock_minimo / v.factor_sku, 3) END)::text,
+		               'estado_stock', sv.estado_stock,
+		               'ubicacion', coalesce(st.ubicacion, ''),
+		               'costo_promedio', CASE WHEN sv.costo_promedio IS NOT NULL THEN sv.costo_promedio::text ELSE NULL END,
+		               'precio_venta', coalesce(vps.precio_venta, v.precio_venta)::text
+		           ) ORDER BY s.es_principal DESC, s.codigo ASC) AS por_sucursal
+		      FROM producto_variantes v
+		      JOIN productos p ON p.id = v.producto_id AND p.empresa_id = $1 AND p.activo AND p.deleted_at IS NULL
+		      LEFT JOIN categorias cat ON cat.id = p.categoria_id
+		      LEFT JOIN marcas m ON m.id = p.marca_id
+		      LEFT JOIN skus k ON k.id = v.sku_id
+		      LEFT JOIN LATERAL (
+		          SELECT pi.url FROM producto_imagenes pi
+		           WHERE pi.producto_id = p.id
+		           ORDER BY pi.orden ASC LIMIT 1
+		      ) img ON true
+		      JOIN sucursales s ON s.empresa_id = $1 AND s.id = ANY($2) AND s.activo AND s.deleted_at IS NULL
+		      JOIN v_stock_variantes sv ON sv.variante_id = v.id AND sv.sucursal_id = s.id
+		      LEFT JOIN stock st ON st.sku_id = v.sku_id AND st.sucursal_id = s.id
+		      LEFT JOIN variante_precios_sucursal vps ON vps.variante_id = v.id AND vps.sucursal_id = s.id
+		     WHERE v.activo AND v.deleted_at IS NULL
+		       AND ($3 = '' OR f_normalizar(p.nombre || ' ' || coalesce(v.nombre, '') || ' ' || coalesce(k.codigo, '') || ' ' || coalesce(v.codigo, ''))
+		                       LIKE '%' || f_normalizar($3) || '%'
+		            OR EXISTS (SELECT 1 FROM codigos_barra cb WHERE cb.variante_id = v.id AND cb.codigo LIKE '%' || trim($3) || '%'))
+		       AND ($4::uuid IS NULL OR p.categoria_id = $4)
+		       AND ($10::uuid IS NULL OR p.marca_id = $10)
+		     GROUP BY v.id, p.id, sv.sku_id, k.codigo, p.nombre, v.nombre, cat.nombre, m.nombre, img.url, p.unidad_medida
+		)
+		SELECT variante_id, producto_id, sku_id, sku, producto, variante, categoria, marca, codigo, codigos_barra,
+		       linea, tipo, precio_venta, imagen_url, unidad_medida,
+		       total_disponible, stock_minimo_total,
+		       CASE WHEN total_disponible <= 0 THEN 'SIN_STOCK'
+		            WHEN stock_minimo_total > 0 AND total_disponible <= stock_minimo_total THEN 'BAJO'
+		            ELSE 'OK' END AS estado_global,
+		       valor_total,
+		       por_sucursal,
+		       norm_clave
+		  FROM base
+		 WHERE ($5::bool = false OR total_disponible > 0)
+		   AND ($6::text IS NULL OR
+		        CASE WHEN total_disponible <= 0 THEN 'SIN_STOCK'
+		             WHEN stock_minimo_total > 0 AND total_disponible <= stock_minimo_total THEN 'BAJO'
+		             ELSE 'OK' END = $6)
+		   AND ($7::text IS NULL OR (norm_clave, variante_id) > ($7, $8::uuid))
+		 ORDER BY norm_clave, variante_id
+		 LIMIT $9`,
+		f.EmpresaID, f.Sucursales, f.Texto, f.CategoriaID, f.SoloConStock, estado, clave, id, limite+1, f.MarcaID)
+	if err != nil {
+		return nil, "", Traducir(err)
+	}
+	type fila struct {
+		it    inventario.StockGlobalItem
+		clave string
+	}
+	fs, err := pgx.CollectRows(filas, func(row pgx.CollectableRow) (fila, error) {
+		var x fila
+		var est string
+		var rawSuc []byte
+		var val shared.Decimal
+		err := row.Scan(&x.it.VarianteID, &x.it.ProductoID, &x.it.SkuID, &x.it.Sku, &x.it.Producto,
+			&x.it.Variante, &x.it.Categoria, &x.it.Marca, &x.it.Codigo, &x.it.CodigosBarra,
+			&x.it.Linea, &x.it.Tipo, &x.it.PrecioVenta, &x.it.ImagenURL, &x.it.UnidadMedida,
+			&x.it.TotalDisponible, &x.it.StockMinimoTotal, &est, &val, &rawSuc, &x.clave)
+		if err != nil {
+			return x, err
+		}
+		if x.it.CodigosBarra == nil {
+			x.it.CodigosBarra = []string{}
+		}
+		x.it.EstadoGlobal = inventario.EstadoStock(est)
+		x.it.ValorTotal = &val
+		x.it.PorSucursal, err = decodificarStockSucursales(rawSuc)
+		return x, err
+	})
+	if err != nil {
+		return nil, "", Traducir(err)
+	}
+	fs, sig := paginar(fs, limite, func(x fila) string { return claveACursor(x.clave, x.it.VarianteID) })
+	res := make([]inventario.StockGlobalItem, len(fs))
+	for i, x := range fs {
+		res[i] = x.it
+	}
+	return res, sig, nil
+}
+
+func (r *InventarioRepo) StockProductoSucursales(ctx context.Context, empresaID, productoID shared.ID, sucursales []shared.ID) (inventario.StockProductoSucursales, error) {
+	var out inventario.StockProductoSucursales
+	db := Conexion(ctx, r.pool)
+	err := db.QueryRow(ctx,
+		`SELECT p.id, p.nombre,
+		        coalesce((SELECT pi.url FROM producto_imagenes pi WHERE pi.producto_id = p.id ORDER BY pi.orden ASC LIMIT 1), '')
+		   FROM productos p
+		  WHERE p.id = $1 AND p.empresa_id = $2 AND p.deleted_at IS NULL`,
+		productoID, empresaID).Scan(&out.ProductoID, &out.Producto, &out.ImagenURL)
+	if err != nil {
+		return out, Traducir(err)
+	}
+	out.Variantes = []inventario.StockVarianteSucursales{}
+	if len(sucursales) == 0 {
+		return out, nil
+	}
+	filas, err := db.Query(ctx,
+		`SELECT v.id, coalesce(v.nombre, ''), v.sku_id, coalesce(k.codigo, ''),
+		        coalesce(sum(greatest(sv.disponible, 0)), 0) AS total_disponible,
+		        coalesce(sum(CASE WHEN v.factor_sku = 1 THEN sv.stock_minimo ELSE round(sv.stock_minimo / v.factor_sku, 3) END), 0) AS min_total,
+		        jsonb_agg(jsonb_build_object(
+		            'sucursal_id', s.id::text,
+		            'sucursal', s.nombre,
+		            'disponible', greatest(sv.disponible, 0)::text,
+		            'stock_minimo', (CASE WHEN v.factor_sku = 1 THEN sv.stock_minimo ELSE round(sv.stock_minimo / v.factor_sku, 3) END)::text,
+		            'estado_stock', sv.estado_stock,
+		            'ubicacion', coalesce(st.ubicacion, ''),
+		            'costo_promedio', CASE WHEN sv.costo_promedio IS NOT NULL THEN sv.costo_promedio::text ELSE NULL END
+		        ) ORDER BY s.es_principal DESC, s.codigo ASC)
+		   FROM producto_variantes v
+		   LEFT JOIN skus k ON k.id = v.sku_id
+		   JOIN sucursales s ON s.empresa_id = $1 AND s.id = ANY($3) AND s.activo AND s.deleted_at IS NULL
+		   JOIN v_stock_variantes sv ON sv.variante_id = v.id AND sv.sucursal_id = s.id
+		   LEFT JOIN stock st ON st.sku_id = v.sku_id AND st.sucursal_id = s.id
+		  WHERE v.producto_id = $2 AND v.empresa_id = $1 AND v.deleted_at IS NULL
+		  GROUP BY v.id, v.nombre, v.sku_id, k.codigo, v.orden
+		  ORDER BY v.orden ASC, v.nombre ASC`,
+		empresaID, productoID, sucursales)
+	if err != nil {
+		return out, Traducir(err)
+	}
+	out.Variantes, err = pgx.CollectRows(filas, func(row pgx.CollectableRow) (inventario.StockVarianteSucursales, error) {
+		var x inventario.StockVarianteSucursales
+		var minTotal shared.Decimal
+		var rawSuc []byte
+		if err := row.Scan(&x.VarianteID, &x.Variante, &x.SkuID, &x.Sku, &x.TotalDisponible, &minTotal, &rawSuc); err != nil {
+			return x, err
+		}
+		if !x.TotalDisponible.IsPositive() {
+			x.EstadoGlobal = inventario.SinStock
+		} else if minTotal.IsPositive() && x.TotalDisponible.LessThanOrEqual(minTotal) {
+			x.EstadoGlobal = inventario.StockBajo
+		} else {
+			x.EstadoGlobal = inventario.StockOK
+		}
+		x.PorSucursal, err = decodificarStockSucursales(rawSuc)
+		return x, err
+	})
+	return out, Traducir(err)
+}
+
 // ConfigurarStock crea la fila de stock si no existe (con saldo 0) y fija
 // mínimo, máximo y ubicación (nil = sin cambio). El trigger de protección
 // permite estos campos: el saldo solo lo mueve el Kardex.
@@ -121,6 +365,7 @@ func (r *InventarioRepo) Kardex(ctx context.Context, f inventario.FiltroKardex) 
 		                               JOIN transferencias t ON t.id = td.transferencia_id WHERE td.id = k.documento_detalle_id)
 		          WHEN 'AJUSTE' THEN (SELECT 'AJ-' || a.numero FROM ajuste_detalles ad
 		                               JOIN ajustes_inventario a ON a.id = ad.ajuste_id WHERE ad.id = k.documento_detalle_id)
+		          WHEN 'PRODUCCION' THEN 'PROD ' || to_char(k.fecha AT TIME ZONE 'America/Lima', 'DD/MM HH24:MI')
 		        END, ''),
 		        coalesce(k.usuario, ''), coalesce(k.observacion, '')
 		   FROM v_kardex k
@@ -180,10 +425,10 @@ func (r *InventarioRepo) Reposicion(ctx context.Context, empresaID, sucursalID s
 
 func (r *InventarioRepo) Saldo(ctx context.Context, sucursalID, skuID shared.ID, loteID *shared.ID) (shared.Decimal, error) {
 	var s shared.Decimal
-	sql := `SELECT coalesce((SELECT cantidad FROM stock WHERE sucursal_id = $1 AND sku_id = $2), 0)`
+	sql := `SELECT coalesce((SELECT cantidad FROM stock WHERE sucursal_id = $1 AND sku_id = $2 FOR UPDATE), 0)`
 	args := []any{sucursalID, skuID}
 	if loteID != nil {
-		sql = `SELECT coalesce((SELECT cantidad FROM stock_lotes WHERE sucursal_id = $1 AND sku_id = $2 AND lote_id = $3), 0)`
+		sql = `SELECT coalesce((SELECT cantidad FROM stock_lotes WHERE sucursal_id = $1 AND sku_id = $2 AND lote_id = $3 FOR UPDATE), 0)`
 		args = append(args, *loteID)
 	}
 	err := Conexion(ctx, r.pool).QueryRow(ctx, sql, args...).Scan(&s)

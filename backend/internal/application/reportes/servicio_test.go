@@ -69,6 +69,38 @@ func (r repoDoble) Compras(context.Context, domain.FiltroRango) (domain.ReporteC
 	return domain.ReporteCompras{}, nil
 }
 
+func (r repoDoble) ResumenFinanciero(context.Context, domain.FiltroRango) (domain.ReporteResumenFinanciero, error) {
+	return domain.ReporteResumenFinanciero{}, nil
+}
+
+func (r repoDoble) BitacoraMovimientos(context.Context, domain.FiltroRango) (domain.ReporteBitacoraMovimientos, error) {
+	return domain.ReporteBitacoraMovimientos{}, nil
+}
+
+func (r repoDoble) MovimientosInventario(context.Context, domain.FiltroRango) (domain.ReporteMovimientosInventario, error) {
+	return domain.ReporteMovimientosInventario{}, nil
+}
+
+func (r repoDoble) MovimientosCaja(context.Context, domain.FiltroRango) (domain.ReporteMovimientosCaja, error) {
+	return domain.ReporteMovimientosCaja{}, nil
+}
+
+func (r repoDoble) Devoluciones(context.Context, domain.FiltroRango) (domain.ReporteDevoluciones, error) {
+	return domain.ReporteDevoluciones{}, nil
+}
+
+func (r repoDoble) AjustesTransferencias(context.Context, domain.FiltroRango) (domain.ReporteAjustesTransferencias, error) {
+	return domain.ReporteAjustesTransferencias{}, nil
+}
+
+func (r repoDoble) Producciones(context.Context, domain.FiltroRango) (domain.ReporteProducciones, error) {
+	return domain.ReporteProducciones{}, nil
+}
+
+func (r repoDoble) CuentasPorPagar(context.Context, domain.FiltroRango) (domain.ReporteCuentasPorPagar, error) {
+	return domain.ReporteCuentasPorPagar{}, nil
+}
+
 type empStub struct{ sucursal shared.ID }
 
 func (e empStub) PorUsuarioYEmpresa(context.Context, shared.ID, shared.ID) (auth.Empleado, error) {

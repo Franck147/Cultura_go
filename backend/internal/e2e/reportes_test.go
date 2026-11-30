@@ -42,18 +42,47 @@ func TestReportesJSONYCSV(t *testing.T) {
 		}},
 	})
 	efec3 := idMetodo(t, ka3, "EFECTIVO")
-	esperar(t, ka3.llamar(t, http.MethodPost, "/ventas", map[string]any{
+	rVenta := ka3.llamar(t, http.MethodPost, "/ventas", map[string]any{
 		"id":             nuevoID(),
 		"lineas":         []map[string]any{{"variante_id": prot3, "cantidad": "2", "precio_unitario": "150.00"}},
 		"pagos":          []map[string]any{{"metodo_pago_id": efec3, "monto": "300.00"}},
 		"total_esperado": "300.00",
-	}), http.StatusCreated)
+	})
+	esperar(t, rVenta, http.StatusCreated)
+	v := ventaDe(t, rVenta)
+	if v.Sucursal.Direccion == nil || *v.Sucursal.Direccion == "" {
+		t.Errorf("venta debe incluir dirección de sucursal para ticket térmico: %+v", v.Sucursal)
+	}
 	esperar(t, ka3.llamar(t, http.MethodPost, "/turnos/"+t3+"/cerrar", map[string]any{
 		"tipo_cierre": "CIEGO", "declarado": []map[string]any{{"metodo_pago_id": efec3, "monto": "340.00"}},
 	}), http.StatusOK)
 	esperar(t, ka3.llamar(t, http.MethodPost, "/jornadas/"+j3+"/cerrar", nil), http.StatusOK)
 
-	// Verificar los 11 reportes en JSON (consolidado sin X-Sucursal-Id y filtrado en S03)
+	// Verificar Dashboard por sucursal y consolidado global (resumen_mes + 6 meses)
+	var dashSuc, dashGlobal openapi.Dashboard
+	rDashSuc := ka3.llamar(t, http.MethodGet, "/dashboard", nil)
+	esperar(t, rDashSuc, http.StatusOK)
+	rDashSuc.json(t, &dashSuc)
+	if dashSuc.Consolidado || dashSuc.SucursalId == nil || len(dashSuc.TendenciaMensual) != 6 {
+		t.Errorf("dashboard sucursal inesperado: consolidado=%v suc=%v meses=%d", dashSuc.Consolidado, dashSuc.SucursalId, len(dashSuc.TendenciaMensual))
+	}
+	rDashGlobal := ka.llamar(t, http.MethodGet, "/dashboard", nil)
+	esperar(t, rDashGlobal, http.StatusOK)
+	rDashGlobal.json(t, &dashGlobal)
+	if !dashGlobal.Consolidado || dashGlobal.SucursalId != nil || len(dashGlobal.TendenciaMensual) != 6 || dashGlobal.ResumenMes.Ingresos == "0.00" {
+		t.Errorf("dashboard global inesperado: %+v", dashGlobal)
+	}
+
+	// Verificar los reportes en JSON (consolidado sin X-Sucursal-Id y filtrado en S03)
+	var rf openapi.ReporteResumenFinanciero
+	rRf := ka3.llamar(t, http.MethodGet, "/reportes/resumen-financiero", nil)
+	esperar(t, rRf, http.StatusOK)
+	rRf.json(t, &rf)
+	if rf.CantidadVentas == 0 || rf.VentasNetas != "300.00" || len(rf.PorCajero) == 0 || len(rf.Tickets) == 0 {
+		t.Errorf("resumen financiero S3 inesperado: %+v", rf)
+	}
+	esperar(t, ka3.llamar(t, http.MethodGet, "/reportes/resumen-financiero?usuario_id="+admin.Perfil.Usuario.Id.String()+"&metodo_pago_id="+efec3, nil), http.StatusOK)
+
 	var vd openapi.ReporteVentasDiarias
 	ka3.llamar(t, http.MethodGet, "/reportes/ventas-diarias", nil).json(t, &vd)
 	if vd.CantidadVentas == 0 || vd.TotalVentas != "300.00" {
@@ -71,6 +100,7 @@ func TestReportesJSONYCSV(t *testing.T) {
 	}
 
 	rutas := []string{
+		"/reportes/resumen-financiero",
 		"/reportes/ventas-diarias",
 		"/reportes/ventas-por-producto",
 		"/reportes/ventas-por-metodo",
@@ -82,6 +112,13 @@ func TestReportesJSONYCSV(t *testing.T) {
 		"/reportes/bajo-stock",
 		"/reportes/lotes-por-vencer",
 		"/reportes/compras",
+		"/reportes/bitacora-movimientos",
+		"/reportes/movimientos-inventario",
+		"/reportes/movimientos-caja",
+		"/reportes/devoluciones",
+		"/reportes/ajustes-transferencias",
+		"/reportes/producciones",
+		"/reportes/cuentas-por-pagar",
 	}
 	for _, ruta := range rutas {
 		esperar(t, ka.llamar(t, http.MethodGet, ruta, nil), http.StatusOK)
@@ -90,5 +127,21 @@ func TestReportesJSONYCSV(t *testing.T) {
 		if !bytes.HasPrefix(rCSV.cuerpo, []byte{0xEF, 0xBB, 0xBF}) {
 			t.Errorf("%s CSV debe incluir BOM UTF-8", ruta)
 		}
+	}
+
+	// Stock global multi-sucursal y stock detallado por producto
+	var sg openapi.PaginaStockGlobal
+	rSG := ka.llamar(t, http.MethodGet, "/inventario/stock-global", nil)
+	esperar(t, rSG, http.StatusOK)
+	rSG.json(t, &sg)
+	if len(sg.Data) == 0 || len(sg.Data[0].PorSucursal) < 2 {
+		t.Errorf("stock-global debe devolver variantes con desglose por sucursal: %+v", sg)
+	}
+	var sp openapi.StockProductoSucursales
+	rSP := ka.llamar(t, http.MethodGet, "/productos/"+sg.Data[0].ProductoId.String()+"/stock-sucursales", nil)
+	esperar(t, rSP, http.StatusOK)
+	rSP.json(t, &sp)
+	if len(sp.Variantes) == 0 || len(sp.Variantes[0].PorSucursal) < 2 {
+		t.Errorf("stock-sucursales del producto debe listar variantes y sedes: %+v", sp)
 	}
 }

@@ -103,14 +103,21 @@ func DocumentoValido(tipo, numero string) bool {
 func campo(c, m string) shared.ErrorCampo { return shared.ErrorCampo{Campo: c, Mensaje: m} }
 
 // Normalizar limpia espacios y mayúsculas y valida el cliente.
+// mayusculas quita espacios sobrantes y pasa el texto a mayúsculas (incluye tildes y ñ).
+func mayusculas(s string) string {
+	return strings.ToUpper(strings.Join(strings.Fields(s), " "))
+}
+
 func (c *Cliente) Normalizar() error {
-	c.NombreRazonSocial = strings.Join(strings.Fields(c.NombreRazonSocial), " ")
-	c.NombreComercial = strings.TrimSpace(c.NombreComercial)
+	// Los datos del cliente se guardan en mayúsculas (como en RENIEC/SUNAT); el
+	// correo va en minúsculas porque no distingue mayúsculas y así se lee mejor.
+	c.NombreRazonSocial = mayusculas(c.NombreRazonSocial)
+	c.NombreComercial = mayusculas(c.NombreComercial)
 	c.NumeroDocumento = strings.ToUpper(strings.TrimSpace(c.NumeroDocumento))
-	c.Direccion = strings.TrimSpace(c.Direccion)
+	c.Direccion = mayusculas(c.Direccion)
 	c.Telefono = strings.TrimSpace(c.Telefono)
 	c.Email = strings.ToLower(strings.TrimSpace(c.Email))
-	c.Notas = strings.TrimSpace(c.Notas)
+	c.Notas = mayusculas(c.Notas)
 	if c.TipoDocumento == "" {
 		c.TipoDocumento = DNI
 		if c.NumeroDocumento == "" {
@@ -187,6 +194,7 @@ type Repositorio interface {
 	PorDocumento(ctx context.Context, empresaID shared.ID, tipo, numero string) (Cliente, error)
 	Crear(ctx context.Context, c Cliente) error
 	Actualizar(ctx context.Context, c Cliente) error
+	Eliminar(ctx context.Context, empresaID, id shared.ID) error
 	Kpis(ctx context.Context, empresaID shared.ID, hoy time.Time) (Kpis, error)
 
 	ConsultaEnCache(ctx context.Context, tipo, numero string) (ConsultaDocumento, error)

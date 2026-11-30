@@ -121,9 +121,13 @@ func (v Venta) PrepararDevolucion(d *Devolucion) error {
 	if d.MontoReembolsado.GreaterThan(total) {
 		return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El reembolso no puede superar el total de la devolución")
 	}
-	if cobrado := v.TotalPagado.Sub(reembolsado); d.MontoReembolsado.GreaterThan(cobrado) {
+	cobrado := v.TotalPagado.Sub(v.DescuentoCaja).Sub(reembolsado)
+	if cobrado.IsNegative() {
+		cobrado = shared.Cero
+	}
+	if d.MontoReembolsado.GreaterThan(cobrado) {
 		return shared.ReglaNegocio(shared.CodigoReglaNegocio, fmt.Sprintf(
-			"El reembolso (%s) supera lo cobrado pendiente de reembolsar (%s)", d.MontoReembolsado.StringFixed(2), cobrado.StringFixed(2)))
+			"El reembolso (%s) supera lo cobrado neto pendiente de reembolsar (%s)", d.MontoReembolsado.StringFixed(2), cobrado.StringFixed(2)))
 	}
 	return nil
 }

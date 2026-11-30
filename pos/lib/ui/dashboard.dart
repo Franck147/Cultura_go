@@ -55,6 +55,9 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
   Map<String, dynamic>? _dash;
   bool _cargando = true;
   bool _offline = false;
+  String? _error;
+  bool _consolidado = false;
+  String _vistaTendencia = '7d';
   String? _sucursalCargada;
   DateTime? _actualizadoEn;
   Timer? _refresco;
@@ -83,20 +86,26 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
       return;
     }
     // `_offline` se conserva hasta saber el resultado, para que el aviso no parpadee en cada refresco automático.
-    setState(() => _cargando = true);
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
     try {
-      final r = await ref.read(apiProvider).get('/dashboard');
+      final r = await ref.read(apiProvider).get('/dashboard', sinSucursal: _consolidado);
       if (!mounted) return;
       setState(() {
         _dash = r;
         _cargando = false;
         _offline = false;
+        _error = null;
         _actualizadoEn = DateTime.now();
       });
     } catch (e) {
       if (!mounted) return;
+      final errApi = ErrorApi.de(e);
       setState(() {
-        _offline = e is ErrorApi && e.sinConexion;
+        _offline = errApi.sinConexion;
+        _error = errApi.sinConexion ? null : errApi.mensaje;
         _cargando = false;
       });
     }
@@ -136,6 +145,14 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
           valor: double.tryParse('${x['total'] ?? 0}') ?? 0,
         ),
     ];
+    final tendenciaMensual = [
+      for (final x in (d?['tendencia_mensual'] as List<dynamic>? ?? const []))
+        DatoGrafico(
+          etiqueta: '${(x as Map)['etiqueta'] ?? x['mes'] ?? ''}',
+          valor: double.tryParse('${x['total'] ?? 0}') ?? 0,
+        ),
+    ];
+    final resumenMes = d?['resumen_mes'] as Map<String, dynamic>?;
     final metodos = [
       for (final x in (d?['cobros_por_metodo'] as List<dynamic>? ?? const []))
         DatoGrafico(
@@ -161,8 +178,22 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
           children: [
             EncabezadoSeccion(
               titulo: 'Inicio',
-              descripcion: 'Resumen operativo en ${s.sucursal}',
+              descripcion: _consolidado
+                  ? 'Resumen consolidado (${s.sucursales.length} sucursales)'
+                  : 'Resumen operativo en ${s.sucursal}',
               acciones: [
+                if (s.sucursales.length > 1)
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Sucursal')),
+                      ButtonSegment(value: true, label: Text('Consolidado')),
+                    ],
+                    selected: {_consolidado},
+                    onSelectionChanged: (v) {
+                      setState(() => _consolidado = v.first);
+                      _cargar();
+                    },
+                  ),
                 TextButton.icon(
                   onPressed: _cargando ? null : _cargar,
                   icon: const Icon(Icons.refresh, size: 16),
@@ -205,50 +236,72 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
               ),
               const SizedBox(height: 12),
             ],
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                SizedBox(
-                  width: ancho >= 960 ? (ancho - 320) * 0.42 : double.infinity,
-                  child: TarjetaCultura(
-                    child: Row(
-                      children: [
-                        ImagenRed(api: api, url: s.logoUrl, tamano: 48, radio: 10),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(children: [
-                                Flexible(child: Text(s.empresa, style: TextStyle(fontWeight: FontWeight.w600, color: p.tinta), overflow: TextOverflow.ellipsis)),
-                                const SizedBox(width: 8),
-                                const InsigniaCultura(texto: 'PEN · S/', tono: TonoInsignia.verde),
-                              ]),
-                              const SizedBox(height: 2),
-                              Text('${s.sucursal} · ${s.sucursales.length} sede(s)', style: TextStyle(fontSize: 12, color: p.tenue)),
-                            ],
+            if (_error != null) ...[
+              BannerAviso(
+                texto: 'No se pudo cargar el resumen: $_error',
+                tono: TonoInsignia.rojo,
+                icono: Icons.error_outline,
+                accion: TextButton(onPressed: _cargar, child: const Text('Reintentar')),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_consolidado && (d?['consolidado'] == true || s.sucursales.length > 1)) ...[
+              BannerAviso(
+                texto: 'Vista global activa: combinando ventas, gastos y stock de todas las sucursales.',
+                tono: TonoInsignia.verde,
+                icono: Icons.store_mall_directory_outlined,
+              ),
+              const SizedBox(height: 12),
+            ],
+            LayoutBuilder(builder: (_, box) {
+              final dosCols = box.maxWidth >= 700;
+              final wEmp = dosCols ? (box.maxWidth - 12) * 0.42 : box.maxWidth;
+              final wJor = dosCols ? (box.maxWidth - 12) * 0.58 : box.maxWidth;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: wEmp,
+                    child: TarjetaCultura(
+                      child: Row(
+                        children: [
+                          ImagenRed(api: api, url: s.logoUrl, tamano: 48, radio: 10),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(children: [
+                                  Flexible(child: Text(s.empresa, style: TextStyle(fontWeight: FontWeight.w600, color: p.tinta), overflow: TextOverflow.ellipsis)),
+                                  const SizedBox(width: 8),
+                                  const InsigniaCultura(texto: 'PEN · S/', tono: TonoInsignia.verde),
+                                ]),
+                                const SizedBox(height: 2),
+                                Text('${s.sucursal} · ${s.sucursales.length} sede(s)', style: TextStyle(fontSize: 12, color: p.tenue)),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: ancho >= 960 ? (ancho - 320) * 0.56 : double.infinity,
-                  child: BannerAviso(
-                    tono: (jornada?['estado'] == 'ABIERTA' || turnoLocal != null) ? TonoInsignia.verde : TonoInsignia.ambar,
-                    icono: Icons.calendar_today_outlined,
-                    texto: jornada != null
-                        ? (jornada['estado'] == 'ABIERTA'
-                            ? 'Jornada abierta por ${(jornada['abierta_por'] as Map?)?['nombre'] ?? ''} · Inicial ${_solesTexto(jornada['monto_inicial'])}'
-                            : 'Jornada cerrada · ${jornada['cantidad_ventas'] ?? 0} ventas (${_solesTexto(jornada['total_ventas'])})')
-                        : (turnoLocal != null ? 'Turno local abierto · Inicial ${Dinero.mostrar(turnoLocal.montoInicial)}' : 'Sin jornada ni turno abierto hoy.'),
-                    accion: TextButton(onPressed: widget.irACaja, child: const Text('Caja')),
+                  SizedBox(
+                    width: wJor,
+                    child: BannerAviso(
+                      tono: (jornada?['estado'] == 'ABIERTA' || turnoLocal != null) ? TonoInsignia.verde : TonoInsignia.ambar,
+                      icono: Icons.calendar_today_outlined,
+                      texto: jornada != null
+                          ? (jornada['estado'] == 'ABIERTA'
+                              ? 'Jornada abierta por ${(jornada['abierta_por'] as Map?)?['nombre'] ?? ''} · Inicial ${_solesTexto(jornada['monto_inicial'])}'
+                              : 'Jornada cerrada · ${jornada['cantidad_ventas'] ?? 0} ventas (${_solesTexto(jornada['total_ventas'])})')
+                          : (turnoLocal != null ? 'Turno local abierto · Inicial ${Dinero.mostrar(turnoLocal.montoInicial)}' : 'Sin jornada ni turno abierto hoy.'),
+                      accion: TextButton(onPressed: widget.irACaja, child: const Text('Caja')),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              );
+            }),
             const SizedBox(height: 16),
             if (_cargando && d == null)
               LayoutBuilder(builder: (_, box) {
@@ -349,84 +402,149 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
                   ],
                 );
               }),
+              if (resumenMes != null) ...[
+                const SizedBox(height: 12),
+                LayoutBuilder(builder: (_, box) {
+                  final w = colsKpi == 1 ? box.maxWidth : (box.maxWidth - (colsKpi - 1) * 12) / colsKpi;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      SizedBox(
+                        width: w,
+                        child: KpiCultura(
+                          etiqueta: 'Ingresos del mes',
+                          icono: Icons.calendar_month_outlined,
+                          valor: _solesTexto(resumenMes['ingresos']),
+                          detalle: 'Acumulado mes actual',
+                        ),
+                      ),
+                      SizedBox(
+                        width: w,
+                        child: KpiCultura(
+                          etiqueta: 'Gastos operativos (mes)',
+                          icono: Icons.payments_outlined,
+                          valor: _solesTexto(resumenMes['gastos_operativos']),
+                          detalle: 'Descuentos: ${_solesTexto(resumenMes['descuentos'])}',
+                        ),
+                      ),
+                      SizedBox(
+                        width: w,
+                        child: KpiCultura(
+                          etiqueta: 'Utilidad neta (mes)',
+                          icono: Icons.account_balance_wallet_outlined,
+                          valor: _solesTexto(resumenMes['utilidad']),
+                          detalle: _consolidado ? 'Todas las sedes' : s.sucursal,
+                        ),
+                      ),
+                      SizedBox(
+                        width: w,
+                        child: KpiCultura(
+                          etiqueta: 'Clientes activos (mes)',
+                          icono: Icons.groups_outlined,
+                          valor: '${resumenMes['clientes_activos'] ?? 0}',
+                          detalle: 'Con compras este mes',
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+              ],
               const SizedBox(height: 16),
               if (d != null) ...[
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    SizedBox(
-                      width: ancho >= 1024 ? (ancho - 300) * 0.6 : double.infinity,
-                      child: TarjetaCultura(
-                        titulo: 'Tendencia de ventas (7 días)',
-                        child: GraficoColumnas(datos: tendencia),
+                LayoutBuilder(builder: (_, box) {
+                  final dos = box.maxWidth >= 760;
+                  final wTend = dos ? (box.maxWidth - 16) * 0.60 : box.maxWidth;
+                  final wPagos = dos ? (box.maxWidth - 16) * 0.40 : box.maxWidth;
+                  return Wrap(
+                    spacing: 16,
+                    runSpacing: 16,
+                    children: [
+                      SizedBox(
+                        width: wTend,
+                        child: TarjetaCultura(
+                          titulo: _vistaTendencia == '6m' ? 'Tendencia de ventas (6 meses)' : 'Tendencia de ventas (7 días)',
+                          acciones: SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: '7d', label: Text('7 días')),
+                              ButtonSegment(value: '6m', label: Text('6 meses')),
+                            ],
+                            selected: {_vistaTendencia},
+                            onSelectionChanged: (v) => setState(() => _vistaTendencia = v.first),
+                          ),
+                          child: GraficoColumnas(datos: _vistaTendencia == '6m' ? tendenciaMensual : tendencia),
+                        ),
                       ),
-                    ),
-                    SizedBox(
-                      width: ancho >= 1024 ? (ancho - 300) * 0.37 : double.infinity,
-                      child: TarjetaCultura(
-                        titulo: 'Cómo te pagan hoy',
-                        child: GraficoBarras(datos: metodos),
+                      SizedBox(
+                        width: wPagos,
+                        child: TarjetaCultura(
+                          titulo: 'Cómo te pagan hoy',
+                          child: GraficoBarras(datos: metodos),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                }),
                 const SizedBox(height: 16),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    SizedBox(
-                      width: ancho >= 1024 ? (ancho - 300) * 0.48 : double.infinity,
-                      child: TarjetaCultura(
-                        titulo: 'Top productos hoy',
-                        acciones: TextButton(onPressed: widget.irAVentas, child: const Text('Ver ventas')),
-                        child: top.isEmpty
-                            ? const EstadoVacio(texto: 'Sin ventas hoy')
-                            : Column(
-                                children: [
-                                  for (var i = 0; i < top.length; i++)
-                                    ListTile(
-                                      dense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: CircleAvatar(
-                                        radius: 13,
-                                        backgroundColor: p.superficieAlt,
-                                        child: Text('${i + 1}', style: TextStyle(fontSize: 12, color: p.tenue)),
+                LayoutBuilder(builder: (_, box) {
+                  final dos = box.maxWidth >= 760;
+                  final wMitad = dos ? (box.maxWidth - 16) / 2 : box.maxWidth;
+                  return Wrap(
+                    spacing: 16,
+                    runSpacing: 16,
+                    children: [
+                      SizedBox(
+                        width: wMitad,
+                        child: TarjetaCultura(
+                          titulo: 'Top productos hoy',
+                          acciones: TextButton(onPressed: widget.irAVentas, child: const Text('Ver ventas')),
+                          child: top.isEmpty
+                              ? const EstadoVacio(texto: 'Sin ventas hoy')
+                              : Column(
+                                  children: [
+                                    for (var i = 0; i < top.length; i++)
+                                      ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: CircleAvatar(
+                                          radius: 13,
+                                          backgroundColor: p.superficieAlt,
+                                          child: Text('${i + 1}', style: TextStyle(fontSize: 12, color: p.tenue)),
+                                        ),
+                                        title: Text('${top[i]['descripcion'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        subtitle: Text('${top[i]['cantidad'] ?? 0} und.'),
+                                        trailing: Text(_solesTexto(top[i]['total']), style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
                                       ),
-                                      title: Text('${top[i]['descripcion'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                      subtitle: Text('${top[i]['cantidad'] ?? 0} und.'),
-                                      trailing: Text(_solesTexto(top[i]['total']), style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
-                                    ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                        ),
                       ),
-                    ),
-                    SizedBox(
-                      width: ancho >= 1024 ? (ancho - 300) * 0.48 : double.infinity,
-                      child: TarjetaCultura(
-                        titulo: 'Reponer pronto',
-                        child: reponer.isEmpty
-                            ? const EstadoVacio(texto: 'Todo el stock sobre el mínimo')
-                            : Column(
-                                children: [
-                                  for (final r in reponer)
-                                    ListTile(
-                                      dense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                      title: Text('${r['nombre'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                      subtitle: Text('Hay ${r['cantidad'] ?? 0} · mín. ${r['stock_minimo'] ?? 0}'),
-                                      trailing: InsigniaCultura(
-                                        texto: 'Pedir ${r['cantidad_sugerida'] ?? 0}',
-                                        tono: (double.tryParse('${r['cantidad'] ?? 0}') ?? 0) <= 0 ? TonoInsignia.rojo : TonoInsignia.ambar,
+                      SizedBox(
+                        width: wMitad,
+                        child: TarjetaCultura(
+                          titulo: 'Reponer pronto',
+                          child: reponer.isEmpty
+                              ? const EstadoVacio(texto: 'Todo el stock sobre el mínimo')
+                              : Column(
+                                  children: [
+                                    for (final r in reponer)
+                                      ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        title: Text('${r['nombre'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        subtitle: Text('Hay ${r['cantidad'] ?? 0} · mín. ${r['stock_minimo'] ?? 0}'),
+                                        trailing: InsigniaCultura(
+                                          texto: 'Pedir ${r['cantidad_sugerida'] ?? 0}',
+                                          tono: (double.tryParse('${r['cantidad'] ?? 0}') ?? 0) <= 0 ? TonoInsignia.rojo : TonoInsignia.ambar,
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                }),
               ],
             ],
           ],

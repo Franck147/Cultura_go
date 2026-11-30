@@ -98,7 +98,7 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
   const resumen = useQuery({
     queryKey: ["resumen-turno", turno.id],
     enabled: supervisa,
-    queryFn: () => ok(api.GET("/turnos/{id}/resumen", { params: { path: { id: turno.id } } })),
+    queryFn: () => ok(api.GET("/turnos/{id}/resumen", { params: { path: { id: turno.id }, header: cabecera } })),
   });
   const habilitados = (metodos.data?.data ?? []).filter((m) => m.habilitado);
   const esperado = (id: string) => resumen.data?.metodos.find((m) => m.metodo_pago_id === id)?.esperado;
@@ -168,7 +168,10 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
 export function NuevoMovimiento({ turno, onCerrar, tipoInicial = "INGRESO" }: { turno: Turno; onCerrar: () => void; tipoInicial?: "INGRESO" | "EGRESO" }) {
   const { id: sucursalId, cabecera, sesion } = useSucursal();
   const puedeEgreso = tienePermiso(sesion, "caja.egreso");
-  const [tipo, setTipo] = useState<"INGRESO" | "EGRESO">(tipoInicial === "EGRESO" && puedeEgreso ? "EGRESO" : "INGRESO");
+  const puedeIngreso = tienePermiso(sesion, "caja.ingreso");
+  const [tipo, setTipo] = useState<"INGRESO" | "EGRESO">(
+    (tipoInicial === "EGRESO" && puedeEgreso) || !puedeIngreso ? "EGRESO" : "INGRESO",
+  );
   const [conceptoId, setConceptoId] = useState("");
   const [metodoId, setMetodoId] = useState("");
   const [monto, setMonto] = useState("");
@@ -198,7 +201,7 @@ export function NuevoMovimiento({ turno, onCerrar, tipoInicial = "INGRESO" }: { 
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Registrar">
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de movimiento">
           {(["INGRESO", "EGRESO"] as const).map((t) => (
-            <button key={t} type="button" role="radio" aria-checked={tipo === t} disabled={t === "EGRESO" && !puedeEgreso}
+            <button key={t} type="button" role="radio" aria-checked={tipo === t} disabled={t === "EGRESO" ? !puedeEgreso : !puedeIngreso}
               onClick={() => { setTipo(t); setConceptoId(""); }}
               className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40 ${tipo === t ? (t === "INGRESO" ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200" : "border-red-600 bg-red-50 text-red-800 dark:bg-red-950/60 dark:text-red-200") : "border-borde"}`}>
               {t === "INGRESO" ? "Ingreso" : "Egreso"}

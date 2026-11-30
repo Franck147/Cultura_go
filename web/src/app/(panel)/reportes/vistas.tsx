@@ -410,3 +410,491 @@ export function VistaCompras({ d }: { d: components["schemas"]["ReporteCompras"]
     </div>
   );
 }
+
+export function VistaResumenFinanciero({ d }: { d: components["schemas"]["ReporteResumenFinanciero"] }) {
+  const tendencia = d.tendencia_diaria.map((x) => ({
+    etiqueta: String(x.fecha).slice(5, 10),
+    detalle: fecha(x.fecha),
+    valor: Number(x.total),
+  }));
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi
+          etiqueta="Ventas netas"
+          valor={soles(d.ventas_netas)}
+          detalle={`${d.cantidad_ventas} tickets · Brutas: ${soles(d.ventas_brutas)}`}
+        />
+        <Kpi
+          etiqueta="Descuentos aplicados"
+          valor={soles(d.total_descuentos)}
+          detalle={`En gastos: ${soles(d.gastos_descuentos)}`}
+        />
+        <Kpi
+          etiqueta="Gastos operativos"
+          valor={soles(d.gastos_operativos)}
+          detalle={`Total egresos: ${soles(d.total_gastos)}`}
+        />
+        <Kpi
+          etiqueta="Utilidad neta"
+          valor={soles(d.utilidad_neta)}
+          detalle={`Margen: ${d.margen_rentabilidad.toFixed(1)}% · Ticket prom.: ${soles(d.ticket_promedio)}`}
+        />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Tarjeta titulo="Tendencia diaria de ventas" className="xl:col-span-2">
+          {tendencia.length === 0 ? (
+            <Vacio texto="Sin ventas en el período seleccionado" />
+          ) : (
+            <Columnas datos={tendencia} titulo="Ventas netas por día en el período" />
+          )}
+        </Tarjeta>
+        <Tarjeta titulo="Cobros por método de pago">
+          {d.por_metodo.length === 0 ? (
+            <Vacio texto="Sin cobros en el período" />
+          ) : (
+            <Barras
+              datos={d.por_metodo.map((m) => ({
+                etiqueta: m.metodo,
+                valor: Number(m.total),
+                nota: `${m.operaciones} op.`,
+              }))}
+            />
+          )}
+        </Tarjeta>
+      </div>
+
+      <Tarjeta
+        titulo="Rendimiento por cajero"
+        acciones={<span className="text-xs text-tenue">Clientes activos en la empresa: {d.clientes_activos}</span>}
+      >
+        {d.por_cajero.length === 0 ? (
+          <Vacio texto="Sin ventas por cajero en el período" />
+        ) : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead>
+                <tr>
+                  <th className={estiloTabla.th}>Cajero</th>
+                  <th className={estiloTabla.th}>Rol</th>
+                  <th className={`${estiloTabla.th} text-right`}>Tickets</th>
+                  <th className={`${estiloTabla.th} text-right`}>Efectivo</th>
+                  <th className={`${estiloTabla.th} text-right`}>Tarjeta</th>
+                  <th className={`${estiloTabla.th} text-right`}>Yape / Plin</th>
+                  <th className={`${estiloTabla.th} text-right`}>Transf.</th>
+                  <th className={`${estiloTabla.th} text-right`}>Ticket prom.</th>
+                  <th className={`${estiloTabla.th} text-right`}>Total</th>
+                  <th className={`${estiloTabla.th} text-right`}>% Part.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.por_cajero.map((c) => (
+                  <tr key={c.usuario_id} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>
+                      <p className="font-medium">{c.nombre}</p>
+                      {c.email && <p className="text-xs text-tenue">{c.email}</p>}
+                    </td>
+                    <td className={estiloTabla.td}><Insignia tono="gris">{c.rol}</Insignia></td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{c.cantidad_ventas}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(c.efectivo)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(c.tarjeta)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(c.yape_plin)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(c.transferencia)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(c.ticket_promedio)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-semibold`}>{soles(c.total_recaudado)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>
+                      <Insignia tono="azul">{c.participacion_porc.toFixed(1)}%</Insignia>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+
+      <Tarjeta titulo={`Detalle de tickets (${d.tickets_truncados ? `${d.tickets.length} más recientes` : d.tickets.length})`}>
+        {d.tickets_truncados && (
+          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+            El período tiene más tickets de los que se muestran aquí. Exporta a CSV para descargarlos todos.
+          </p>
+        )}
+        {d.tickets.length === 0 ? (
+          <Vacio texto="Sin tickets emitidos en el rango" />
+        ) : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead>
+                <tr>
+                  <th className={estiloTabla.th}>Ticket</th>
+                  <th className={estiloTabla.th}>Fecha</th>
+                  <th className={estiloTabla.th}>Sucursal</th>
+                  <th className={estiloTabla.th}>Cajero</th>
+                  <th className={estiloTabla.th}>Cliente</th>
+                  <th className={estiloTabla.th}>Método</th>
+                  <th className={`${estiloTabla.th} text-right`}>Desc.</th>
+                  <th className={`${estiloTabla.th} text-right`}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.tickets.map((t) => (
+                  <tr key={t.id} className={estiloTabla.fila}>
+                    <td className={`${estiloTabla.td} font-mono text-xs`}>{t.numero_completo}</td>
+                    <td className={estiloTabla.td}>{fechaHora(t.fecha_emision)}</td>
+                    <td className={estiloTabla.td}>{t.sucursal}</td>
+                    <td className={estiloTabla.td}>{t.cajero}</td>
+                    <td className={estiloTabla.td}>
+                      <p>{t.cliente}</p>
+                      {t.documento_cliente && <p className="font-mono text-xs text-tenue">{t.documento_cliente}</p>}
+                    </td>
+                    <td className={estiloTabla.td}>{t.metodo_pago}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums text-tenue`}>{soles(t.descuento)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-semibold`}>{soles(t.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaBitacoraMovimientos({ d }: { d: components["schemas"]["ReporteBitacoraMovimientos"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi etiqueta="Total registros" valor={d.total_registros} />
+        {d.resumen_categorias.slice(0, 3).map((c) => (
+          <Kpi key={c.categoria} etiqueta={c.categoria} valor={`${c.cantidad} mov.`} detalle={c.monto_total ? soles(c.monto_total) : undefined} />
+        ))}
+      </div>
+      <Tarjeta titulo={`Bitácora (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin movimientos en este filtro" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Fecha</th>
+                <th className={estiloTabla.th}>Módulo</th>
+                <th className={estiloTabla.th}>Referencia</th>
+                <th className={estiloTabla.th}>Descripción</th>
+                <th className={estiloTabla.th}>Sucursal</th>
+                <th className={estiloTabla.th}>Usuario</th>
+                <th className={`${estiloTabla.th} text-right`}>Cant. / Monto</th>
+                <th className={estiloTabla.th}>Estado</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => (
+                  <tr key={`${x.categoria}-${x.id}`} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>{fechaHora(x.fecha)}</td>
+                    <td className={estiloTabla.td}><Insignia tono={x.categoria === "VENTAS" ? "verde" : x.categoria === "CAJA" ? "azul" : x.categoria === "INVENTARIO" ? "ambar" : "gris"}>{x.categoria}</Insignia></td>
+                    <td className={`${estiloTabla.td} font-mono text-xs`}>{x.referencia}</td>
+                    <td className={estiloTabla.td}>{x.descripcion}</td>
+                    <td className={estiloTabla.td}>{x.sucursal}</td>
+                    <td className={estiloTabla.td}>{x.usuario}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-medium`}>
+                      {x.monto != null ? soles(x.monto) : x.cantidad != null ? cantidad(x.cantidad) : "—"}
+                    </td>
+                    <td className={estiloTabla.td}>{x.estado ? <Insignia tono="gris">{x.estado}</Insignia> : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaMovimientosInventario({ d }: { d: components["schemas"]["ReporteMovimientosInventario"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Kpi etiqueta="Total entradas" valor={cantidad(d.total_entradas)} />
+        <Kpi etiqueta="Total salidas" valor={cantidad(d.total_salidas)} />
+        <Kpi etiqueta="Valorizado mov." valor={d.total_valorizado != null ? soles(d.total_valorizado) : "—"} />
+      </div>
+      <Tarjeta titulo={`Movimientos de inventario (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin movimientos de inventario" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Fecha</th>
+                <th className={estiloTabla.th}>Sucursal</th>
+                <th className={estiloTabla.th}>Producto</th>
+                <th className={estiloTabla.th}>Tipo</th>
+                <th className={`${estiloTabla.th} text-right`}>Entrada / Salida</th>
+                <th className={`${estiloTabla.th} text-right`}>Saldo</th>
+                <th className={estiloTabla.th}>Documento</th>
+                <th className={estiloTabla.th}>Usuario</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => {
+                  const esEntrada = Number(x.entrada) > 0;
+                  return (
+                    <tr key={x.id} className={estiloTabla.fila}>
+                      <td className={estiloTabla.td}>{fechaHora(x.fecha)}</td>
+                      <td className={estiloTabla.td}>{x.sucursal}</td>
+                      <td className={estiloTabla.td}>
+                        <p className="font-medium">{x.producto}</p>
+                        <p className="font-mono text-xs text-tenue">{x.sku}{x.lote ? ` · Lote ${x.lote}` : ""}</p>
+                      </td>
+                      <td className={estiloTabla.td}><Insignia tono={esEntrada ? "verde" : "ambar"}>{x.tipo}</Insignia></td>
+                      <td className={`${estiloTabla.td} text-right tabular-nums font-semibold ${esEntrada ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-400"}`}>
+                        {esEntrada ? `+${cantidad(x.entrada)}` : `-${cantidad(x.salida)}`}
+                      </td>
+                      <td className={`${estiloTabla.td} text-right tabular-nums`}>{cantidad(x.saldo_cantidad)}</td>
+                      <td className={estiloTabla.td}>{x.documento ?? x.documento_tipo ?? "—"}</td>
+                      <td className={estiloTabla.td}>{x.usuario ?? "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaMovimientosCaja({ d }: { d: components["schemas"]["ReporteMovimientosCaja"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Kpi etiqueta="Total ingresos" valor={soles(d.total_ingresos)} />
+        <Kpi etiqueta="Total egresos" valor={soles(d.total_egresos)} />
+        <Kpi etiqueta="Flujo neto" valor={soles(d.neto)} />
+      </div>
+      {d.por_concepto.length > 0 && (
+        <Tarjeta titulo="Resumen por concepto">
+          <Barras datos={d.por_concepto.map((c) => ({ etiqueta: `${c.concepto} (${c.tipo})`, valor: Number(c.total), nota: `${c.operaciones} op.` }))} />
+        </Tarjeta>
+      )}
+      <Tarjeta titulo={`Movimientos de caja (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin movimientos de caja" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Fecha</th>
+                <th className={estiloTabla.th}>Sucursal</th>
+                <th className={estiloTabla.th}>Tipo</th>
+                <th className={estiloTabla.th}>Concepto</th>
+                <th className={estiloTabla.th}>Método</th>
+                <th className={estiloTabla.th}>Usuario</th>
+                <th className={`${estiloTabla.th} text-right`}>Monto</th>
+                <th className={estiloTabla.th}>Estado</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => (
+                  <tr key={x.id} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>{fechaHora(x.fecha)}</td>
+                    <td className={estiloTabla.td}>{x.sucursal}</td>
+                    <td className={estiloTabla.td}><Insignia tono={x.tipo === "INGRESO" ? "verde" : "rojo"}>{x.tipo}</Insignia></td>
+                    <td className={estiloTabla.td}>
+                      <p className="font-medium">{x.concepto}</p>
+                      {x.descripcion && <p className="text-xs text-tenue">{x.descripcion}</p>}
+                    </td>
+                    <td className={estiloTabla.td}>{x.metodo_pago}</td>
+                    <td className={estiloTabla.td}>{x.usuario}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-semibold ${x.tipo === "EGRESO" ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-300"}`}>
+                      {x.tipo === "EGRESO" ? "-" : "+"}{soles(x.monto)}
+                    </td>
+                    <td className={estiloTabla.td}><Insignia tono={x.estado === "ANULADO" ? "rojo" : "gris"}>{x.estado}</Insignia></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaDevoluciones({ d }: { d: components["schemas"]["ReporteDevoluciones"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Kpi etiqueta="Devoluciones" valor={d.cantidad} />
+        <Kpi etiqueta="Total devuelto" valor={soles(d.total_devuelto)} />
+        <Kpi etiqueta="Reembolsado" valor={soles(d.total_reembolsado)} />
+      </div>
+      <Tarjeta titulo={`Detalle (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin devoluciones en el rango" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Fecha</th>
+                <th className={estiloTabla.th}>Sucursal</th>
+                <th className={estiloTabla.th}>Ticket</th>
+                <th className={estiloTabla.th}>Cliente</th>
+                <th className={estiloTabla.th}>Motivo</th>
+                <th className={estiloTabla.th}>Reintegra</th>
+                <th className={`${estiloTabla.th} text-right`}>Total</th>
+                <th className={`${estiloTabla.th} text-right`}>Reembolso</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => (
+                  <tr key={x.id} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>{fechaHora(x.fecha)}</td>
+                    <td className={estiloTabla.td}>{x.sucursal}</td>
+                    <td className={`${estiloTabla.td} font-mono text-xs`}>{x.numero_venta}</td>
+                    <td className={estiloTabla.td}>{x.cliente}</td>
+                    <td className={estiloTabla.td}>{x.motivo}</td>
+                    <td className={estiloTabla.td}><Insignia tono={x.reintegra_stock ? "verde" : "gris"}>{x.reintegra_stock ? "Sí" : "No"}</Insignia></td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(x.total)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-semibold`}>{soles(x.monto_reembolsado)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaAjustesTransferencias({ d }: { d: components["schemas"]["ReporteAjustesTransferencias"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Kpi etiqueta="Ajustes" valor={d.total_ajustes} />
+        <Kpi etiqueta="Transferencias" valor={d.total_transferencias} />
+      </div>
+      <Tarjeta titulo={`Movimientos (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin ajustes ni transferencias en el rango" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Fecha</th>
+                <th className={estiloTabla.th}>Clase</th>
+                <th className={estiloTabla.th}>N.º</th>
+                <th className={estiloTabla.th}>Origen → Destino</th>
+                <th className={estiloTabla.th}>Subtipo / Motivo</th>
+                <th className={`${estiloTabla.th} text-right`}>Líneas</th>
+                <th className={estiloTabla.th}>Usuario</th>
+                <th className={estiloTabla.th}>Estado</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => (
+                  <tr key={`${x.clase}-${x.id}`} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>{fechaHora(x.fecha)}</td>
+                    <td className={estiloTabla.td}><Insignia tono={x.clase === "AJUSTE" ? "ambar" : "azul"}>{x.clase}</Insignia></td>
+                    <td className={`${estiloTabla.td} font-mono text-xs`}>{x.numero}</td>
+                    <td className={estiloTabla.td}>{x.sucursal_origen}{x.sucursal_destino ? ` → ${x.sucursal_destino}` : ""}</td>
+                    <td className={estiloTabla.td}>
+                      <p className="font-medium">{x.subtipo}</p>
+                      {x.motivo && <p className="text-xs text-tenue">{x.motivo}</p>}
+                    </td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{x.cantidad_lineas}</td>
+                    <td className={estiloTabla.td}>{x.usuario}</td>
+                    <td className={estiloTabla.td}><Insignia tono={x.estado === "APLICADO" || x.estado === "RECIBIDA" ? "verde" : "gris"}>{x.estado}</Insignia></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaProducciones({ d }: { d: components["schemas"]["ReporteProducciones"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Kpi etiqueta="Tandas" valor={d.total_tandas} />
+        <Kpi etiqueta="Unidades" valor={cantidad(d.total_unidades)} />
+        <Kpi etiqueta="Costo total" valor={d.costo_total != null ? soles(d.costo_total) : "—"} />
+      </div>
+      <Tarjeta titulo={`Producciones (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin producciones registradas" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Fecha</th>
+                <th className={estiloTabla.th}>Sucursal</th>
+                <th className={estiloTabla.th}>Producto</th>
+                <th className={`${estiloTabla.th} text-right`}>Cantidad</th>
+                <th className={`${estiloTabla.th} text-right`}>Costo unit.</th>
+                <th className={`${estiloTabla.th} text-right`}>Costo total</th>
+                <th className={estiloTabla.th}>Usuario</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => (
+                  <tr key={x.id} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>{fechaHora(x.fecha)}</td>
+                    <td className={estiloTabla.td}>{x.sucursal}</td>
+                    <td className={estiloTabla.td}>
+                      <p className="font-medium">{x.producto}</p>
+                      {x.observacion && <p className="text-xs text-tenue">{x.observacion}</p>}
+                    </td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-medium`}>{cantidad(x.cantidad)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{x.costo_unitario != null ? soles(x.costo_unitario) : "—"}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-semibold`}>{x.costo_total != null ? soles(x.costo_total) : "—"}</td>
+                    <td className={estiloTabla.td}>{x.usuario}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function VistaCuentasPorPagar({ d }: { d: components["schemas"]["ReporteCuentasPorPagar"] }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Kpi etiqueta="Total facturado" valor={soles(d.total_facturado)} />
+        <Kpi etiqueta="Total pagado" valor={soles(d.total_pagado)} />
+        <Kpi etiqueta="Saldo pendiente" valor={soles(d.saldo_pendiente)} />
+      </div>
+      <Tarjeta titulo={`Cuentas por pagar (${d.items.length})`}>
+        {d.items.length === 0 ? <Vacio texto="Sin cuentas por pagar en el filtro" /> : (
+          <div className={estiloTabla.contenedor}>
+            <table className={estiloTabla.tabla}>
+              <thead><tr>
+                <th className={estiloTabla.th}>Sucursal</th>
+                <th className={estiloTabla.th}>Proveedor</th>
+                <th className={estiloTabla.th}>Documento</th>
+                <th className={estiloTabla.th}>Emisión</th>
+                <th className={estiloTabla.th}>Vence</th>
+                <th className={`${estiloTabla.th} text-right`}>Total</th>
+                <th className={`${estiloTabla.th} text-right`}>Pagado</th>
+                <th className={`${estiloTabla.th} text-right`}>Saldo</th>
+                <th className={estiloTabla.th}>Estado</th>
+              </tr></thead>
+              <tbody>
+                {d.items.map((x) => (
+                  <tr key={x.id} className={estiloTabla.fila}>
+                    <td className={estiloTabla.td}>{x.sucursal}</td>
+                    <td className={estiloTabla.td}>{x.proveedor}</td>
+                    <td className={`${estiloTabla.td} font-mono text-xs`}>{x.documento}</td>
+                    <td className={estiloTabla.td}>{fecha(x.fecha_emision)}</td>
+                    <td className={estiloTabla.td}>{x.fecha_vencimiento ? fecha(x.fecha_vencimiento) : "—"}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(x.monto_total)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(x.monto_pagado)}</td>
+                    <td className={`${estiloTabla.td} text-right tabular-nums font-semibold`}>{soles(x.saldo)}</td>
+                    <td className={estiloTabla.td}>
+                      <Insignia tono={x.estado === "PAGADA" ? "verde" : x.estado === "PARCIAL" ? "ambar" : "rojo"}>{x.estado}</Insignia>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}

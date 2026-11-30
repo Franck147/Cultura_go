@@ -106,7 +106,8 @@ ON CONFLICT DO NOTHING;
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'SUPERVISOR', codigo FROM permisos
  WHERE codigo NOT IN ('empresa.configurar', 'empresa.integraciones', 'sucursales.gestionar',
-                      'roles.gestionar', 'suscripcion.gestionar', 'series.gestionar')
+                      'roles.gestionar', 'suscripcion.gestionar', 'series.gestionar',
+                      'ventas.anular', 'ventas.devolucion')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)

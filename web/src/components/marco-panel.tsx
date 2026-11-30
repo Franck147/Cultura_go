@@ -13,6 +13,7 @@ import {
   Moon,
   Search,
   Settings,
+  ShieldAlert,
   Store,
   Sun,
   User,
@@ -22,12 +23,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { cambiarContextoBff, logoutBff } from "@/lib/api/cliente";
 import { cambiarSucursal, cerrarSesionLocal, establecerSesion, tienePermiso, useSesion } from "@/lib/sesion";
 import { useAlternarTema } from "@/lib/hooks";
-import { TODOS_LOS_ITEMS, esRutaActiva, type ItemMenu } from "@/lib/navegacion";
+import { TODOS_LOS_ITEMS, esRutaActiva, puedeVerRuta, type ItemMenu } from "@/lib/navegacion";
 import { CURVA } from "@/components/animacion";
 import { BuscadorGlobal } from "@/components/buscador-global";
 import { Avisos } from "@/components/formulario";
 import { MenuLateral } from "@/components/menu-lateral";
-import { Cargando, ImagenSegura } from "@/components/ui";
+import { Cargando, ImagenSegura, Vacio } from "@/components/ui";
 
 export function MarcoPanel({ children }: { children: React.ReactNode }) {
   const sesion = useSesion();
@@ -43,8 +44,27 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
   const avatarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (sesion === null) router.replace("/login");
-  }, [sesion, router]);
+    if (sesion === null) {
+      // Sesión expirada o cerrada en otra pestaña: no deben quedar datos en caché
+      queryClient.clear();
+      const siguiente = window.location.pathname + window.location.search;
+      router.replace(siguiente && siguiente !== "/" ? `/login?siguiente=${encodeURIComponent(siguiente)}` : "/login");
+    }
+  }, [sesion, router, queryClient]);
+
+  // Otro usuario o empresa: se descarta todo; otra sucursal: se recargan los datos
+  const claveUsuario = sesion ? `${sesion.perfil.usuario.id}|${sesion.perfil.empresa.id}` : null;
+  const claveSucursal = sesion?.sucursalId ?? null;
+  const anterior = useRef<{ usuario: string | null; sucursal: string | null }>({ usuario: null, sucursal: null });
+  useEffect(() => {
+    const previo = anterior.current;
+    if (previo.usuario && claveUsuario && previo.usuario !== claveUsuario) {
+      queryClient.clear();
+    } else if (previo.sucursal && claveSucursal && previo.sucursal !== claveSucursal) {
+      void queryClient.resetQueries();
+    }
+    anterior.current = { usuario: claveUsuario, sucursal: claveSucursal };
+  }, [claveUsuario, claveSucursal, queryClient]);
 
   useEffect(() => {
     const fuera = (e: MouseEvent) => {
@@ -333,7 +353,20 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 sm:pb-8">{children}</main>
+        <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 sm:pb-8">
+          {puedeVerRuta(ruta, puede) ? (
+            children
+          ) : (
+            <div className="grid min-h-[50vh] place-items-center">
+              <Vacio
+                icono={ShieldAlert}
+                titulo="Sin acceso"
+                texto="Tu rol no tiene permiso para abrir esta pantalla. Pide acceso a un administrador."
+                accion={<Link href="/inicio" className="text-sm font-medium text-marca hover:underline">Ir al inicio</Link>}
+              />
+            </div>
+          )}
+        </main>
       </div>
 
       <nav

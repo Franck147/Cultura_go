@@ -11,11 +11,14 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarX,
+  Globe2,
   PackageX,
   Receipt,
   ShoppingBag,
   TrendingUp,
   UserPlus,
+  Users,
+  Wallet,
 } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
@@ -65,6 +68,9 @@ export default function PaginaInicio() {
   const { id, cabecera, sesion } = useSucursal();
   const puede = (p: string) => tienePermiso(sesion, p);
   const sucursal = sesion?.perfil.sucursales.find((s) => s.id === id);
+  const multiSucursal = (sesion?.perfil.sucursales.length ?? 0) > 1;
+  const [consolidado, setConsolidado] = useState(false);
+  const [vistaTendencia, setVistaTendencia] = useState<"7d" | "6m">("7d");
   const [modalJornada, setModalJornada] = useState<"abrir" | "cerrar" | null>(null);
   const [modalMovimiento, setModalMovimiento] = useState<"INGRESO" | "EGRESO" | null>(null);
 
@@ -74,9 +80,15 @@ export default function PaginaInicio() {
     queryFn: () => ok(api.GET("/empresa")),
   });
   const dash = useQuery({
-    queryKey: ["dashboard", id],
+    queryKey: ["dashboard", consolidado && multiSucursal ? "TODAS" : id],
     enabled: puede("dashboard.ver"),
-    queryFn: () => ok(api.GET("/dashboard", { params: { header: cabecera } })),
+    queryFn: () =>
+      ok(
+        api.GET(
+          "/dashboard",
+          consolidado && multiSucursal ? { headers: { "X-Sin-Sucursal": "1" } } : { params: { header: cabecera } },
+        ),
+      ),
     refetchInterval: REFRESCO_MS,
   });
   const cajas = useQuery({
@@ -115,6 +127,11 @@ export default function PaginaInicio() {
       valor: Number(p.total),
     };
   });
+  const tendenciaMensual = d.tendencia_mensual.map((p) => ({
+    etiqueta: p.etiqueta.split(" ")[0] ?? p.mes,
+    detalle: p.etiqueta,
+    valor: Number(p.total),
+  }));
   const semana = tendencia.reduce((s, p) => s + p.valor, 0);
   // `tendencia` trae exactamente 7 días terminando hoy (el backend completa los días sin ventas con 0).
   const vsAyer = variacionVsAyer(tendencia.at(-1)?.valor ?? 0, tendencia.at(-2)?.valor ?? 0);
@@ -125,9 +142,31 @@ export default function PaginaInicio() {
     <PaginaAnimada>
       <Encabezado
         titulo="Inicio"
-        descripcion={`Resumen operativo en ${sucursal?.nombre ?? "la sucursal"}`}
+        descripcion={
+          d.consolidado
+            ? `Visión global consolidada (${sesion?.perfil.sucursales.length ?? 1} sedes)`
+            : `Resumen operativo en ${sucursal?.nombre ?? "la sucursal"}`
+        }
         acciones={
           <div className="flex flex-wrap items-center gap-2">
+            {multiSucursal && (
+              <div className="inline-flex rounded-lg border border-borde bg-superficie p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setConsolidado(false)}
+                  className={`rounded-md px-2.5 py-1.5 font-medium transition-colors ${!consolidado ? "bg-marca text-white" : "text-tenue hover:text-tinta"}`}
+                >
+                  Sucursal activa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConsolidado(true)}
+                  className={`rounded-md px-2.5 py-1.5 font-medium transition-colors ${consolidado ? "bg-marca text-white" : "text-tenue hover:text-tinta"}`}
+                >
+                  Todas las sucursales
+                </button>
+              </div>
+            )}
             <IndicadorActualizado
               actualizadoEn={dash.dataUpdatedAt}
               actualizando={dash.isFetching}
@@ -136,12 +175,12 @@ export default function PaginaInicio() {
                 void ultimas.refetch();
               }}
             />
-            {puede("caja.ingreso") && turnoActivo && (
+            {!d.consolidado && puede("caja.ingreso") && turnoActivo && (
               <Boton variante="secundario" onClick={() => setModalMovimiento("INGRESO")}>
                 <ArrowDownLeft className="size-4 text-emerald-600 dark:text-emerald-400" /> Ingreso
               </Boton>
             )}
-            {puede("caja.egreso") && turnoActivo && (
+            {!d.consolidado && puede("caja.egreso") && turnoActivo && (
               <Boton variante="secundario" onClick={() => setModalMovimiento("EGRESO")}>
                 <ArrowUpRight className="size-4 text-red-600 dark:text-red-400" /> Egreso
               </Boton>
@@ -173,7 +212,7 @@ export default function PaginaInicio() {
               <Insignia tono="verde">PEN · S/</Insignia>
             </div>
             <p className="truncate text-xs text-tenue">
-              {emp?.rubro ?? "Suplementos deportivos"} · {sucursal?.nombre ?? "Sucursal"}
+              {emp?.rubro ?? "Suplementos deportivos"} · {d.consolidado ? "Todas las sedes" : sucursal?.nombre ?? "Sucursal"}
             </p>
             <p className="mt-1 flex items-center gap-1.5 text-xs text-tenue">
               <Building2 className="size-3.5" aria-hidden />
@@ -183,61 +222,78 @@ export default function PaginaInicio() {
           </div>
         </div>
 
-        <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-4 text-sm lg:col-span-7 ${
-            j?.estado === "ABIERTA"
-              ? "border-emerald-200 bg-emerald-50/90 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-100"
-              : "border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100"
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            <CalendarClock
-              className={`mt-0.5 size-5 shrink-0 ${
-                j?.estado === "ABIERTA" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
-              }`}
-              aria-hidden
-            />
-            <div>
-              {j?.estado === "ABIERTA" ? (
-                <>
-                  <p className="font-semibold">Jornada abierta · {sucursal?.nombre}</p>
-                  <p className="text-xs opacity-85">
-                    Desde {fechaHora(j.abierta_en)} por {j.abierta_por.nombre} · {duracion(j.duracion_segundos)} · Inicial {soles(j.monto_inicial)}
-                  </p>
-                </>
-              ) : j ? (
-                <>
-                  <p className="font-semibold">Jornada cerrada · {sucursal?.nombre}</p>
-                  <p className="text-xs opacity-85">
-                    Cerrada a las {fechaHora(j.cerrada_en)} · {j.cantidad_ventas} ventas por {soles(j.total_ventas)}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="font-semibold">Sin jornada hoy · {sucursal?.nombre}</p>
-                  <p className="text-xs opacity-85">Ábrela para habilitar turnos y registrar ventas en caja.</p>
-                </>
+        {d.consolidado ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-marca/30 bg-marca-suave/60 px-5 py-4 text-sm text-tinta lg:col-span-7">
+            <div className="flex items-start gap-3">
+              <Globe2 className="mt-0.5 size-5 shrink-0 text-marca" aria-hidden />
+              <div>
+                <p className="font-semibold">Visión Global Consolidada</p>
+                <p className="text-xs text-tenue">
+                  Sumando ventas, ingresos del mes, cobros y alertas de reposición de todas tus sucursales permitidas.
+                </p>
+              </div>
+            </div>
+            <Link href="/reportes" className="text-xs font-semibold text-marca underline">
+              Ver reportes financieros
+            </Link>
+          </div>
+        ) : (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-4 text-sm lg:col-span-7 ${
+              j?.estado === "ABIERTA"
+                ? "border-emerald-200 bg-emerald-50/90 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-100"
+                : "border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100"
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <CalendarClock
+                className={`mt-0.5 size-5 shrink-0 ${
+                  j?.estado === "ABIERTA" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
+                }`}
+                aria-hidden
+              />
+              <div>
+                {j?.estado === "ABIERTA" ? (
+                  <>
+                    <p className="font-semibold">Jornada abierta · {sucursal?.nombre}</p>
+                    <p className="text-xs opacity-85">
+                      Desde {fechaHora(j.abierta_en)} por {j.abierta_por.nombre} · {duracion(j.duracion_segundos)} · Inicial {soles(j.monto_inicial)}
+                    </p>
+                  </>
+                ) : j ? (
+                  <>
+                    <p className="font-semibold">Jornada cerrada · {sucursal?.nombre}</p>
+                    <p className="text-xs opacity-85">
+                      Cerrada a las {fechaHora(j.cerrada_en)} · {j.cantidad_ventas} ventas por {soles(j.total_ventas)}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">Sin jornada hoy · {sucursal?.nombre}</p>
+                    <p className="text-xs opacity-85">Ábrela para habilitar turnos y registrar ventas en caja.</p>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {!j && puede("jornadas.abrir") && (
+                <Boton onClick={() => setModalJornada("abrir")}>
+                  <CalendarCheck className="size-4" /> Abrir jornada
+                </Boton>
+              )}
+              {j?.estado === "ABIERTA" && puede("jornadas.cerrar") && (
+                <Boton variante="secundario" onClick={() => setModalJornada("cerrar")}>
+                  <CalendarX className="size-4" /> Cerrar jornada
+                </Boton>
+              )}
+              {!turnoActivo && (puede("caja.ingreso") || puede("caja.egreso")) && (
+                <Link href="/caja" className="text-xs font-medium underline">
+                  Ir a Caja
+                </Link>
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {!j && puede("jornadas.abrir") && (
-              <Boton onClick={() => setModalJornada("abrir")}>
-                <CalendarCheck className="size-4" /> Abrir jornada
-              </Boton>
-            )}
-            {j?.estado === "ABIERTA" && puede("jornadas.cerrar") && (
-              <Boton variante="secundario" onClick={() => setModalJornada("cerrar")}>
-                <CalendarX className="size-4" /> Cerrar jornada
-              </Boton>
-            )}
-            {!turnoActivo && (puede("caja.ingreso") || puede("caja.egreso")) && (
-              <Link href="/caja" className="text-xs font-medium underline">
-                Ir a Caja
-              </Link>
-            )}
-          </div>
-        </div>
+        )}
       </div>
 
       <ContenedorLista className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -255,16 +311,68 @@ export default function PaginaInicio() {
           <Kpi etiqueta="Ticket promedio" icono={<Receipt className="size-4" />} valor={soles(d.ticket_promedio)} detalle={`Semana: ${soles(semana)}`} />
         </ItemLista>
         <ItemLista>
-          <Kpi etiqueta="Clientes nuevos" icono={<UserPlus className="size-4" />} valor={d.clientes_nuevos} detalle="Registrados hoy en la sucursal" />
+          <Kpi etiqueta="Clientes nuevos" icono={<UserPlus className="size-4" />} valor={d.clientes_nuevos} detalle="Registrados hoy" />
         </ItemLista>
         <ItemLista>
           <Kpi etiqueta="Sin stock" icono={<PackageX className="size-4" />} valor={d.sin_stock} detalle={`${d.reponer_pronto.length} por reponer`} />
         </ItemLista>
       </ContenedorLista>
 
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi
+          etiqueta="Ingresos del mes"
+          icono={<TrendingUp className="size-4" />}
+          valor={soles(d.resumen_mes.ingresos)}
+          serie={tendenciaMensual.map((p) => p.valor)}
+          detalle={d.consolidado ? "Consolidado del mes" : "Neto de descuentos en gastos"}
+        />
+        <Kpi
+          etiqueta="Gastos operativos (mes)"
+          icono={<Wallet className="size-4" />}
+          valor={soles(d.resumen_mes.gastos_operativos)}
+          detalle={`Descuentos: ${soles(d.resumen_mes.descuentos)}`}
+        />
+        <Kpi
+          etiqueta="Utilidad del mes"
+          icono={<Receipt className="size-4" />}
+          valor={soles(d.resumen_mes.utilidad)}
+          detalle="Ingresos − gastos operativos"
+        />
+        <Kpi
+          etiqueta="Clientes activos"
+          icono={<Users className="size-4" />}
+          valor={d.resumen_mes.clientes_activos}
+          detalle="Cartera activa de la empresa"
+        />
+      </div>
+
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
-        <Tarjeta titulo="Tendencia de ventas (7 días)" className="xl:col-span-2">
-          <Columnas datos={tendencia} titulo="Total vendido por día, últimos 7 días" />
+        <Tarjeta
+          titulo={vistaTendencia === "7d" ? "Tendencia de ventas (7 días)" : "Tendencia de ventas (6 meses)"}
+          className="xl:col-span-2"
+          acciones={
+            <div className="inline-flex rounded-lg border border-borde bg-superficie-alt p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setVistaTendencia("7d")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${vistaTendencia === "7d" ? "bg-superficie text-tinta shadow-xs" : "text-tenue hover:text-tinta"}`}
+              >
+                7 días
+              </button>
+              <button
+                type="button"
+                onClick={() => setVistaTendencia("6m")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${vistaTendencia === "6m" ? "bg-superficie text-tinta shadow-xs" : "text-tenue hover:text-tinta"}`}
+              >
+                6 meses
+              </button>
+            </div>
+          }
+        >
+          <Columnas
+            datos={vistaTendencia === "7d" ? tendencia : tendenciaMensual}
+            titulo={vistaTendencia === "7d" ? "Total vendido por día, últimos 7 días" : "Total vendido por mes, últimos 6 meses"}
+          />
         </Tarjeta>
         <Tarjeta titulo="Cómo te pagan hoy">
           {d.cobros_por_metodo.length === 0 ? (

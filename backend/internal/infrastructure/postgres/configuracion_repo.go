@@ -192,16 +192,27 @@ func (r *ContextoRepo) EliminarCuentaCobro(ctx context.Context, empresaID, id sh
 	return Traducir(err)
 }
 
+// columnasSucursal: columnas de una sucursal en el orden de destinosSucursal; la
+// localidad sale del ubigeo. Sirve en SELECT ... FROM sucursales y en RETURNING.
+const columnasSucursal = `sucursales.id, sucursales.codigo, sucursales.nombre, coalesce(sucursales.direccion, ''),
+	coalesce(sucursales.ubigeo, ''), coalesce(sucursales.telefono, ''), coalesce(sucursales.email::text, ''),
+	sucursales.es_principal, sucursales.activo,
+	coalesce((SELECT u.distrito || ' - ' || u.provincia || ' - ' || u.departamento FROM ubigeos u WHERE u.codigo = sucursales.ubigeo), '')`
+
+func destinosSucursal(s *contexto.Sucursal) []any {
+	return []any{&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo, &s.Localidad}
+}
+
 func (r *ContextoRepo) TodasSucursales(ctx context.Context, empresaID shared.ID) ([]contexto.Sucursal, error) {
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
-		`SELECT id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), coalesce(email::text, ''), es_principal, activo
+		`SELECT `+columnasSucursal+`
 		   FROM sucursales WHERE empresa_id = $1 AND deleted_at IS NULL ORDER BY es_principal DESC, codigo`, empresaID)
 	if err != nil {
 		return nil, Traducir(err)
 	}
 	out, err := pgx.CollectRows(filas, func(row pgx.CollectableRow) (contexto.Sucursal, error) {
 		var s contexto.Sucursal
-		return s, row.Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo)
+		return s, row.Scan(destinosSucursal(&s)...)
 	})
 	return out, Traducir(err)
 }
@@ -209,9 +220,9 @@ func (r *ContextoRepo) TodasSucursales(ctx context.Context, empresaID shared.ID)
 func (r *ContextoRepo) SucursalPorID(ctx context.Context, empresaID, id shared.ID) (contexto.Sucursal, error) {
 	var s contexto.Sucursal
 	err := Conexion(ctx, r.pool).QueryRow(ctx,
-		`SELECT id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), coalesce(email::text, ''), es_principal, activo
+		`SELECT `+columnasSucursal+`
 		   FROM sucursales WHERE empresa_id = $1 AND id = $2 AND deleted_at IS NULL`, empresaID, id).
-		Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo)
+		Scan(destinosSucursal(&s)...)
 	return s, Traducir(err)
 }
 
@@ -240,10 +251,10 @@ func (r *ContextoRepo) CrearSucursal(ctx context.Context, empresaID, empleadoID 
 	if err := db.QueryRow(ctx,
 		`INSERT INTO sucursales (id, empresa_id, codigo, nombre, direccion, ubigeo, telefono, email, es_principal)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		 RETURNING id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), coalesce(email::text, ''), es_principal, activo`,
+		 RETURNING `+columnasSucursal,
 		shared.NuevoID(), empresaID, cmd.Codigo, cmd.Nombre, nuloSiVacio(cmd.Direccion),
 		nuloSiVacio(cmd.Ubigeo), nuloSiVacio(cmd.Telefono), nuloSiVacio(cmd.Email), cmd.EsPrincipal).
-		Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo); err != nil {
+		Scan(destinosSucursal(&s)...); err != nil {
 		return s, Traducir(err)
 	}
 
@@ -303,9 +314,9 @@ func (r *ContextoRepo) ActualizarSucursal(ctx context.Context, empresaID, id sha
 		        es_principal = coalesce($9, es_principal),
 		        activo       = coalesce($10, activo)
 		  WHERE empresa_id = $1 AND id = $2 AND deleted_at IS NULL
-		  RETURNING id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), coalesce(email::text, ''), es_principal, activo`,
+		  RETURNING `+columnasSucursal,
 		empresaID, id, cmd.Codigo, cmd.Nombre, cmd.Direccion, cmd.Ubigeo, cmd.Telefono, cmd.Email, cmd.EsPrincipal, cmd.Activo).
-		Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo)
+		Scan(destinosSucursal(&s)...)
 	return s, Traducir(err)
 }
 
@@ -342,12 +353,18 @@ func escanearMetodoPago(f pgx.CollectableRow) (contexto.MetodoPago, error) {
 func (r *ContextoRepo) ActualizarMetodosPagoSucursal(ctx context.Context, empresaID, sucursalID shared.ID, items []contexto.SucursalMetodoItem) ([]contexto.MetodoPago, error) {
 	db := Conexion(ctx, r.pool)
 	for _, it := range items {
-		if _, err := db.Exec(ctx,
+		tag, err := db.Exec(ctx,
 			`INSERT INTO sucursal_metodos_pago (empresa_id, sucursal_id, metodo_pago_id, habilitado)
-			 VALUES ($1, $2, $3, $4)
+			 SELECT $1, $2, mp.id, $4
+			   FROM metodos_pago mp
+			  WHERE mp.id = $3 AND mp.empresa_id = $1 AND mp.deleted_at IS NULL
 			 ON CONFLICT (sucursal_id, metodo_pago_id) DO UPDATE SET habilitado = EXCLUDED.habilitado`,
-			empresaID, sucursalID, it.MetodoPagoID, it.Habilitado); err != nil {
+			empresaID, sucursalID, it.MetodoPagoID, it.Habilitado)
+		if err != nil {
 			return nil, Traducir(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, shared.NoEncontrado("El método de pago no pertenece a la empresa")
 		}
 	}
 	return r.MetodosPagoSucursal(ctx, empresaID, sucursalID)
@@ -547,10 +564,23 @@ func escanearImpresora(row pgx.CollectableRow) (contexto.Impresora, error) {
 
 func (r *ContextoRepo) CrearImpresora(ctx context.Context, empresaID, sucursalID shared.ID, cmd contexto.ImpresoraCrearCmd) (contexto.Impresora, error) {
 	db := Conexion(ctx, r.pool)
+	if cmd.DispositivoID != nil {
+		var ok bool
+		if err := db.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM dispositivos WHERE id = $1 AND empresa_id = $2 AND sucursal_id = $3)`,
+			*cmd.DispositivoID, empresaID, sucursalID).Scan(&ok); err != nil {
+			return contexto.Impresora{}, Traducir(err)
+		}
+		if !ok {
+			return contexto.Impresora{}, shared.Validacion("Dispositivo inválido",
+				shared.ErrorCampo{Campo: "dispositivo_id", Mensaje: "no pertenece a la sucursal"})
+		}
+	}
 	if cmd.EsPredeterminada && cmd.DispositivoID != nil && cmd.Activo {
 		if _, err := db.Exec(ctx,
-			`UPDATE impresoras SET es_predeterminada = false WHERE empresa_id = $1 AND dispositivo_id = $2 AND es_predeterminada`,
-			empresaID, *cmd.DispositivoID); err != nil {
+			`UPDATE impresoras SET es_predeterminada = false
+			  WHERE empresa_id = $1 AND sucursal_id = $2 AND dispositivo_id = $3 AND es_predeterminada`,
+			empresaID, sucursalID, *cmd.DispositivoID); err != nil {
 			return contexto.Impresora{}, Traducir(err)
 		}
 	}
@@ -582,6 +612,18 @@ func (r *ContextoRepo) ActualizarImpresora(ctx context.Context, empresaID, sucur
 		empresaID, sucursalID, id).Scan(&dispActual, &predActual, &actActual); err != nil {
 		return contexto.Impresora{}, Traducir(err)
 	}
+	if cmd.DispositivoID != nil {
+		var ok bool
+		if err := db.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM dispositivos WHERE id = $1 AND empresa_id = $2 AND sucursal_id = $3)`,
+			*cmd.DispositivoID, empresaID, sucursalID).Scan(&ok); err != nil {
+			return contexto.Impresora{}, Traducir(err)
+		}
+		if !ok {
+			return contexto.Impresora{}, shared.Validacion("Dispositivo inválido",
+				shared.ErrorCampo{Campo: "dispositivo_id", Mensaje: "no pertenece a la sucursal"})
+		}
+	}
 	disp := dispActual
 	if cmd.DispositivoID != nil {
 		disp = cmd.DispositivoID
@@ -596,8 +638,9 @@ func (r *ContextoRepo) ActualizarImpresora(ctx context.Context, empresaID, sucur
 	}
 	if pred && act && disp != nil {
 		if _, err := db.Exec(ctx,
-			`UPDATE impresoras SET es_predeterminada = false WHERE empresa_id = $1 AND dispositivo_id = $2 AND id <> $3 AND es_predeterminada`,
-			empresaID, *disp, id); err != nil {
+			`UPDATE impresoras SET es_predeterminada = false
+			  WHERE empresa_id = $1 AND sucursal_id = $2 AND dispositivo_id = $3 AND id <> $4 AND es_predeterminada`,
+			empresaID, sucursalID, *disp, id); err != nil {
 			return contexto.Impresora{}, Traducir(err)
 		}
 	}

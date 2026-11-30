@@ -123,6 +123,6 @@ void main() {
     expect(PaletaCultura.claro.fondo, const Color(0xFFF6F7F5));
     expect(PaletaCultura.claro.marca, const Color(0xFF0F8A5F));
     expect(PaletaCultura.oscuro.fondo, const Color(0xFF0B110D));
-    expect(PaletaCultura.oscuro.marca, const Color(0xFF16A36E));
+    expect(PaletaCultura.oscuro.marca, const Color(0xFF0F8A5F));
   });
 }

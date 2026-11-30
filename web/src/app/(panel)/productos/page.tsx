@@ -3,13 +3,14 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Package, Plus, Search } from "lucide-react";
+import { Building2, Package, Plus, Search } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, soles } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
+import { ModalStockSucursales } from "@/components/modal-stock-sucursales";
 import { Boton, Cargando, EsqueletoTabla, Encabezado, ImagenSegura, Insignia, Kpi, MensajeError, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 import { InsigniaStock } from "../inventario/insignias";
 import { EditarProducto, NuevoProducto } from "./acciones";
@@ -31,6 +32,7 @@ function ProductosContenido() {
   const [pestana, setPestana] = useState<Pestana>("productos");
   const [nuevo, setNuevo] = useState(false);
   const [editando, setEditando] = useState<Producto | null>(null);
+  const [stockProd, setStockProd] = useState<{ id: string; nombre: string } | null>(null);
   const [texto, setTexto] = useState(qInicial);
   const [busqueda, setBusqueda] = useState(qInicial);
   const [estado, setEstado] = useState<EstadoStock | "">("");
@@ -41,8 +43,8 @@ function ProductosContenido() {
     queryKey: ["productos-kpis", id],
     queryFn: () => ok(api.GET("/productos/kpis", { params: { header: cabecera } })),
   });
-  const categorias = useQuery({ queryKey: ["categorias"], queryFn: () => ok(api.GET("/categorias", { params: { query: { activo: true } } })) });
-  const marcas = useQuery({ queryKey: ["marcas"], queryFn: () => ok(api.GET("/marcas", { params: { query: { activo: true } } })) });
+  const categorias = useQuery({ queryKey: ["categorias", "activas"], queryFn: () => ok(api.GET("/categorias", { params: { query: { activo: true } } })) });
+  const marcas = useQuery({ queryKey: ["marcas", "activas"], queryFn: () => ok(api.GET("/marcas", { params: { query: { activo: true } } })) });
 
   const lista = usePaginado(["productos", id, busqueda, estado, categoriaId, marcaId], (cursor) =>
     ok(api.GET("/productos", {
@@ -100,7 +102,7 @@ function ProductosContenido() {
             <label className="min-w-52 flex-1 space-y-1 text-xs text-tenue">Buscar
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-tenue" aria-hidden />
-                <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre del producto o SKU" className={`${estiloCampo} block w-full pl-9`} />
+                <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre, código o código de barras" className={`${estiloCampo} block w-full pl-9`} />
               </div>
             </label>
             <label className="space-y-1 text-xs text-tenue">Categoría
@@ -147,6 +149,7 @@ function ProductosContenido() {
                 <thead><tr>
                   <th className={estiloTabla.th}>Producto</th><th className={estiloTabla.th}>Categoría</th><th className={estiloTabla.th}>Variantes</th>
                   <th className={`${estiloTabla.th} text-right`}>Precio</th><th className={`${estiloTabla.th} text-right`}>Stock</th><th className={estiloTabla.th}>Estado</th>
+                  <th className={estiloTabla.th}><span className="sr-only">Sucursales</span></th>
                 </tr></thead>
                 <tbody>
                   {lista.filas.map((p) => {
@@ -175,6 +178,22 @@ function ProductosContenido() {
                         <td className={estiloTabla.td}>
                           {!p.activo ? <Insignia>Inactivo</Insignia> : p.tipo === "SERVICIO" ? <Insignia tono="azul">Servicio</Insignia> : <InsigniaStock estado={principal?.stock?.estado} />}
                         </td>
+                        <td className={`${estiloTabla.td} text-right`}>
+                          {tienePermiso(sesion, "inventario.ver") && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setStockProd({ id: p.id, nombre: p.nombre });
+                              }}
+                              title="Ver y actualizar stock por sucursal"
+                              aria-label={`Ver stock por sucursal de ${p.nombre}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-borde px-2 py-1 text-xs font-medium text-tenue hover:border-marca hover:text-marca"
+                            >
+                              <Building2 className="size-3.5" aria-hidden /> Sedes
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
@@ -187,7 +206,23 @@ function ProductosContenido() {
       )}
 
       {nuevo && <NuevoProducto onCerrar={() => setNuevo(false)} />}
-      {editando && <EditarProducto key={editando.id} producto={editando} onCerrar={() => setEditando(null)} />}
+      {editando && (
+        <EditarProducto
+          key={editando.id}
+          producto={editando}
+          onCerrar={() => setEditando(null)}
+          onVerStock={
+            tienePermiso(sesion, "inventario.ver") && editando.tipo === "BIEN"
+              ? () => {
+                  const p = editando;
+                  setEditando(null);
+                  setStockProd({ id: p.id, nombre: p.nombre });
+                }
+              : undefined
+          }
+        />
+      )}
+      {stockProd && <ModalStockSucursales productoId={stockProd.id} nombreInicial={stockProd.nombre} onCerrar={() => setStockProd(null)} />}
     </PaginaAnimada>
   );
 }

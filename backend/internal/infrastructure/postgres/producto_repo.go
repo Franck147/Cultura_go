@@ -57,8 +57,14 @@ func (r *ProductoRepo) Buscar(ctx context.Context, f catalogo.FiltroProductos) (
 	filas, err := Conexion(ctx, r.pool).Query(ctx, consultaProducto+`
 		WHERE p.empresa_id = $1 AND p.deleted_at IS NULL
 		  AND ($2 = '' OR f_normalizar(p.nombre || ' ' || coalesce(p.nombre_corto, '')) LIKE '%' || f_normalizar($2) || '%'
-		       OR EXISTS (SELECT 1 FROM producto_variantes v LEFT JOIN codigos_barra cb ON cb.variante_id = v.id
-		                   WHERE v.producto_id = p.id AND v.deleted_at IS NULL AND (upper(v.codigo) = upper($2) OR cb.codigo = $2)))
+		       -- También por parte del código interno, del código de barras o del código SKU
+		       OR EXISTS (SELECT 1 FROM producto_variantes v
+		                    LEFT JOIN codigos_barra cb ON cb.variante_id = v.id
+		                    LEFT JOIN skus k ON k.id = v.sku_id
+		                   WHERE v.producto_id = p.id AND v.deleted_at IS NULL
+		                     AND (upper(v.codigo) LIKE '%' || upper(trim($2)) || '%'
+		                          OR cb.codigo LIKE '%' || trim($2) || '%'
+		                          OR upper(k.codigo) LIKE '%' || upper(trim($2)) || '%')))
 		  AND ($3::uuid IS NULL OR p.categoria_id = $3)
 		  AND ($4::uuid IS NULL OR p.marca_id = $4)
 		  AND ($5::text IS NULL OR p.tipo = $5)
@@ -260,11 +266,12 @@ func (r *ProductoRepo) IDPorCodigo(ctx context.Context, empresaID shared.ID, cod
 	err := Conexion(ctx, r.pool).QueryRow(ctx,
 		`SELECT v.producto_id, v.id
 		   FROM producto_variantes v
-		   JOIN productos p ON p.id = v.producto_id AND p.activo AND p.deleted_at IS NULL
+		   JOIN productos p ON p.id = v.producto_id AND p.activo AND p.deleted_at IS NULL AND p.linea <> 'INSUMO'
 		  WHERE v.empresa_id = $1 AND v.activo AND v.deleted_at IS NULL
 		    AND (EXISTS (SELECT 1 FROM codigos_barra cb WHERE cb.variante_id = v.id AND cb.codigo = $2)
 		         OR upper(v.codigo) = upper($2))
-		  ORDER BY (upper(v.codigo) = upper($2)) DESC
+		  ORDER BY EXISTS (SELECT 1 FROM codigos_barra cb WHERE cb.variante_id = v.id AND cb.codigo = $2) DESC,
+		           (upper(v.codigo) = upper($2)) DESC
 		  LIMIT 1`, empresaID, strings.TrimSpace(codigo)).Scan(&pid, &vid)
 	return pid, vid, Traducir(err)
 }
@@ -292,6 +299,10 @@ func (r *ProductoRepo) Guardar(ctx context.Context, p catalogo.Producto, nuevo b
 		if _, err := db.Exec(ctx,
 			`UPDATE producto_variantes SET deleted_at = now(), activo = false, es_principal = false
 			  WHERE producto_id = $1 AND id = ANY($2) AND deleted_at IS NULL`, p.ID, eliminar); err != nil {
+			return Traducir(err)
+		}
+		// Libera sus códigos de barras para que puedan usarse en otra variante
+		if _, err := db.Exec(ctx, `DELETE FROM codigos_barra WHERE variante_id = ANY($1)`, eliminar); err != nil {
 			return Traducir(err)
 		}
 	}
@@ -394,7 +405,17 @@ func (r *ProductoRepo) Eliminar(ctx context.Context, empresaID, id shared.ID) er
 		WHERE id = $1 AND empresa_id = $2 AND deleted_at IS NULL`, id, empresaID); err != nil {
 		return err
 	}
-	_, err := Conexion(ctx, r.pool).Exec(ctx, `UPDATE producto_variantes SET activo = false WHERE producto_id = $1`, id)
+	db := Conexion(ctx, r.pool)
+	// Las variantes quedan de baja (ux_variantes_codigo excluye las eliminadas) y
+	// sus códigos de barras se liberan: ux_codigos_barra no distingue bajas y, si
+	// quedaran, impedirían reutilizar el código en un producto nuevo.
+	if _, err := db.Exec(ctx,
+		`UPDATE producto_variantes SET deleted_at = now(), activo = false, es_principal = false
+		  WHERE producto_id = $1 AND deleted_at IS NULL`, id); err != nil {
+		return Traducir(err)
+	}
+	_, err := db.Exec(ctx,
+		`DELETE FROM codigos_barra WHERE variante_id IN (SELECT id FROM producto_variantes WHERE producto_id = $1)`, id)
 	return Traducir(err)
 }
 

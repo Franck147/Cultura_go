@@ -22,6 +22,7 @@ COPY --from=builder /out/api /app/api
 COPY --from=builder /out/migrate /app/migrate
 COPY database/migrations /app/database/migrations
 COPY database/seeds /app/database/seeds
+COPY backend/uploads /app/uploads-seed
 COPY backend/docker-entrypoint.sh /app/docker-entrypoint.sh
 
 RUN sed -i 's/\r$//' /app/docker-entrypoint.sh \

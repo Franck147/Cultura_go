@@ -40,12 +40,14 @@ services:
       ACCESS_TTL: ${ACCESS_TTL:-15m}
       REFRESH_TTL: ${REFRESH_TTL:-720h}
       CORS_ORIGENES: ${CORS_ORIGENES:-https://panel.culturafit.pe}
+      PROXIES_CONFIABLES: ${PROXIES_CONFIABLES:-127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://panel.culturafit.pe}
       ZONA_HORARIA: America/Lima
       TZ: America/Lima
       TIMEOUT_APAGADO: ${TIMEOUT_APAGADO:-15s}
       DNI_API_TOKEN: ${DNI_API_TOKEN:-}
       DNI_API_URL: ${DNI_API_URL:-https://api.decolecta.com/v1/reniec/dni}
+      DNI_API_PROVEEDOR: ${DNI_API_PROVEEDOR:-}
       UPLOADS_DIR: /app/uploads
       UPLOADS_BASE_URL: ${UPLOADS_BASE_URL:-}
       R2_ENDPOINT: ${R2_ENDPOINT:-}

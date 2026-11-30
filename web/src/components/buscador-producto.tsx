@@ -15,10 +15,12 @@ export type StockVariante = components["schemas"]["StockVariante"];
  * Busca variantes con su stock en la sucursal activa (GET /inventario/stock).
  * `soloConSku` oculta combos y servicios (los ajustes y transferencias son por SKU).
  */
-export function BuscadorProducto({ onElegir, soloConSku = false, placeholder = "Buscar producto o SKU…" }: {
-  onElegir: (v: StockVariante) => void; soloConSku?: boolean; placeholder?: string;
+export function BuscadorProducto({ onElegir, soloConSku = false, sucursalId, placeholder = "Buscar producto o SKU…" }: {
+  onElegir: (v: StockVariante) => void; soloConSku?: boolean; sucursalId?: string; placeholder?: string;
 }) {
-  const { id, cabecera } = useSucursal();
+  const { id } = useSucursal();
+  const sucursalEfectiva = sucursalId || id;
+  const cabeceraEfectiva = { "X-Sucursal-Id": sucursalEfectiva };
   const [texto, setTexto] = useState("");
   const [q, setQ] = useState("");
   const [abierto, setAbierto] = useState(false);
@@ -29,10 +31,10 @@ export function BuscadorProducto({ onElegir, soloConSku = false, placeholder = "
   }, [texto]);
 
   const resultados = useQuery({
-    queryKey: ["stock", id, "buscador", q],
-    enabled: q.length >= 2,
+    queryKey: ["stock", sucursalEfectiva, "buscador", q],
+    enabled: q.length >= 2 && !!sucursalEfectiva,
     gcTime: 0, // el stock cambia con cada operación: sin caché entre búsquedas
-    queryFn: () => ok(api.GET("/inventario/stock", { params: { header: cabecera, query: { q, limit: 8 } } })),
+    queryFn: () => ok(api.GET("/inventario/stock", { params: { header: cabeceraEfectiva, query: { q, limit: 8 } } })),
   });
   const filas = (resultados.data?.data ?? []).filter((v) => !soloConSku || v.sku_id);
 

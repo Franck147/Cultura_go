@@ -106,6 +106,7 @@ func (h Productos) Actualizar(c *gin.Context) {
 	cmd := app.ProductoCmd{
 		Nombre: req.Nombre, NombreCorto: req.NombreCorto, Descripcion: req.Descripcion, CategoriaID: req.CategoriaId,
 		MarcaID: req.MarcaId, Activo: req.Activo, Linea: (*domain.Linea)(req.Linea), Preparacion: req.Preparacion,
+		QuitarCategoria: req.QuitarCategoria != nil && *req.QuitarCategoria, QuitarMarca: req.QuitarMarca != nil && *req.QuitarMarca,
 		Rendimiento: k.decP("rendimiento", req.Rendimiento),
 	}
 	if req.Variantes != nil {
@@ -266,6 +267,9 @@ func aVarianteCmd(k *conv, v openapi.VarianteInput) app.VarianteCmd {
 			ps[i] = domain.PrecioSucursal{SucursalID: p.SucursalId, Precio: k.dec("precios_sucursal.precio_venta", p.PrecioVenta)}
 		}
 		cmd.PreciosSucursal = &ps
+	}
+	if v.QuitarPreciosSucursal != nil {
+		cmd.QuitarPreciosSucursal = *v.QuitarPreciosSucursal
 	}
 	if v.InventarioInicial != nil {
 		for _, ini := range *v.InventarioInicial {

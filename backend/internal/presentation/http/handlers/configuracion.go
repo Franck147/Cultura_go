@@ -3,6 +3,8 @@ package handlers
 import (
 	"io"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -211,20 +213,27 @@ func (h Contexto) CrearSucursal(c *gin.Context) {
 	responder(c, http.StatusCreated, out, err, aSucursal)
 }
 
+// correoValido: chequeo simple de formato (el alta usa format: email del contrato).
+var correoValido = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+
 func (h Contexto) ActualizarSucursal(c *gin.Context) {
 	id, ok := paramID(c, "id")
 	var req openapi.SucursalActualizar
 	if !ok || !leer(c, &req) {
 		return
 	}
-	var email *string
+	// Correo: "" lo quita; si viene con texto debe ser un correo válido
 	if req.Email != nil {
-		s := string(*req.Email)
-		email = &s
+		e := strings.TrimSpace(*req.Email)
+		if e != "" && !correoValido.MatchString(e) {
+			respuesta.Error(c, shared.Validacion("Correo no válido", shared.ErrorCampo{Campo: "email", Mensaje: "formato de correo inválido"}))
+			return
+		}
+		req.Email = &e
 	}
 	out, err := h.Svc.ActualizarSucursal(c.Request.Context(), id, contexto.SucursalActualizarCmd{
 		Codigo: req.Codigo, Nombre: req.Nombre, Direccion: req.Direccion,
-		Ubigeo: req.Ubigeo, Telefono: req.Telefono, Email: email, EsPrincipal: req.EsPrincipal, Activo: req.Activo,
+		Ubigeo: req.Ubigeo, Telefono: req.Telefono, Email: req.Email, EsPrincipal: req.EsPrincipal, Activo: req.Activo,
 	})
 	responder(c, http.StatusOK, out, err, aSucursal)
 }

@@ -90,3 +90,22 @@ func TestDevolucionValidaciones(t *testing.T) {
 		t.Errorf("venta anulada: %v", err)
 	}
 }
+
+func TestDevolucionDescuentaDescuentoCaja(t *testing.T) {
+	v := ventaDevolvible()
+	v.Total, v.TotalPagado, v.DescuentoGlobal, v.DescuentoCaja = d("100.00"), d("100.00"), d("0"), d("20.00")
+
+	exceso := Devolucion{Tipo: DevolucionTotal, MontoReembolsado: d("80.01"), Lineas: []LineaDevolucion{
+		{VentaDetalleID: v.Lineas[0].ID, Cantidad: d("2")}, {VentaDetalleID: v.Lineas[1].ID, Cantidad: d("1")},
+	}}
+	if err := v.PrepararDevolucion(&exceso); shared.Como(err).Codigo != shared.CodigoReglaNegocio {
+		t.Errorf("no debe reembolsar el descuento ya entregado en caja: %v", err)
+	}
+
+	neto := Devolucion{Tipo: DevolucionTotal, MontoReembolsado: d("80.00"), Lineas: []LineaDevolucion{
+		{VentaDetalleID: v.Lineas[0].ID, Cantidad: d("2")}, {VentaDetalleID: v.Lineas[1].ID, Cantidad: d("1")},
+	}}
+	if err := v.PrepararDevolucion(&neto); err != nil {
+		t.Errorf("reembolso neto cobrado debe aceptarse: %v", err)
+	}
+}

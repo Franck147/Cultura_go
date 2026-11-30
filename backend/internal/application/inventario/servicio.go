@@ -8,6 +8,7 @@ import (
 
 	"culturafit/backend/internal/application"
 	"culturafit/backend/internal/application/contexto"
+	"culturafit/backend/internal/domain/auth"
 	"culturafit/backend/internal/domain/catalogo"
 	domainCXP "culturafit/backend/internal/domain/cxp"
 	domain "culturafit/backend/internal/domain/inventario"
@@ -23,6 +24,7 @@ type Dependencias struct {
 	Productos  catalogo.ProductoRepositorio
 	Contexto   contexto.Consultas
 	CXP        domainCXP.Repositorio
+	Empleados  auth.EmpleadoRepositorio
 }
 
 type Servicio struct{ d Dependencias }
@@ -55,6 +57,73 @@ func (s *Servicio) Stock(ctx context.Context, f domain.FiltroStock) (application
 	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
 	items, sig, err := s.d.Inventario.Stock(ctx, f)
 	return application.Pagina[domain.StockVariante]{Items: items, Siguiente: sig}, a.Tiene(permisoVerCostos), err
+}
+
+func (s *Servicio) sucursalesPermitidas(ctx context.Context, a shared.Actor, forzarTodas bool) ([]shared.ID, error) {
+	if !forzarTodas && a.SucursalID != (shared.ID{}) {
+		return []shared.ID{a.SucursalID}, nil
+	}
+	if s.d.Empleados == nil {
+		if a.SucursalID != (shared.ID{}) {
+			return []shared.ID{a.SucursalID}, nil
+		}
+		return nil, nil
+	}
+	emp, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+	if err != nil {
+		return nil, err
+	}
+	return emp.Sucursales, nil
+}
+
+func (s *Servicio) StockGlobal(ctx context.Context, f domain.FiltroStockGlobal) (application.Pagina[domain.StockGlobalItem], bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return application.Pagina[domain.StockGlobalItem]{}, false, err
+	}
+	sucs, err := s.sucursalesPermitidas(ctx, a, false)
+	if err != nil {
+		return application.Pagina[domain.StockGlobalItem]{}, false, err
+	}
+	f.EmpresaID, f.Sucursales = a.EmpresaID, sucs
+	items, sig, err := s.d.Inventario.StockGlobal(ctx, f)
+	if err != nil {
+		return application.Pagina[domain.StockGlobalItem]{}, false, err
+	}
+	verCostos := a.Tiene(permisoVerCostos)
+	if !verCostos {
+		for i := range items {
+			items[i].ValorTotal = nil
+			for j := range items[i].PorSucursal {
+				items[i].PorSucursal[j].CostoPromedio = nil
+			}
+		}
+	}
+	return application.Pagina[domain.StockGlobalItem]{Items: items, Siguiente: sig}, verCostos, nil
+}
+
+func (s *Servicio) StockProductoSucursales(ctx context.Context, productoID shared.ID) (domain.StockProductoSucursales, bool, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return domain.StockProductoSucursales{}, false, err
+	}
+	sucs, err := s.sucursalesPermitidas(ctx, a, a.SucursalID == (shared.ID{}))
+	if err != nil {
+		return domain.StockProductoSucursales{}, false, err
+	}
+	res, err := s.d.Inventario.StockProductoSucursales(ctx, a.EmpresaID, productoID, sucs)
+	if err != nil {
+		return domain.StockProductoSucursales{}, false, err
+	}
+	verCostos := a.Tiene(permisoVerCostos)
+	if !verCostos {
+		for i := range res.Variantes {
+			for j := range res.Variantes[i].PorSucursal {
+				res.Variantes[i].PorSucursal[j].CostoPromedio = nil
+			}
+		}
+	}
+	return res, verCostos, nil
 }
 
 func (s *Servicio) ConfigurarStock(ctx context.Context, skuID shared.ID, minimo, maximo *shared.Decimal, ubicacion *string) (domain.StockConfig, error) {
@@ -143,7 +212,7 @@ func (s *Servicio) CrearAjuste(ctx context.Context, cmd AjusteCmd) (domain.Ajust
 	}
 	if cmd.ID != nil {
 		if previo, err := s.d.Inventario.Ajuste(ctx, a.EmpresaID, *cmd.ID); err == nil {
-			return previo, true, nil
+			return previo, true, enSucursal(a, previo.SucursalID)
 		}
 	}
 	aj := domain.Ajuste{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, SucursalID: a.SucursalID, Tipo: cmd.Tipo,
@@ -274,7 +343,7 @@ func (s *Servicio) CrearTransferencia(ctx context.Context, cmd TransferenciaCmd)
 	}
 	if cmd.ID != nil {
 		if previo, err := s.d.Inventario.Transferencia(ctx, a.EmpresaID, *cmd.ID); err == nil {
-			return previo, true, nil
+			return previo, true, enSucursal(a, previo.SucursalOrigenID)
 		}
 	}
 	if cmd.SucursalDestinoID == a.SucursalID {
@@ -404,7 +473,7 @@ func (s *Servicio) CrearCompra(ctx context.Context, cmd CompraCmd) (domain.Compr
 	c := cmd.Compra
 	if c.ID != (shared.ID{}) {
 		if previo, err := s.d.Inventario.Compra(ctx, a.EmpresaID, c.ID); err == nil {
-			return previo, true, nil
+			return previo, true, enSucursal(a, previo.SucursalID)
 		}
 	} else {
 		c.ID = shared.NuevoID()
@@ -572,6 +641,14 @@ func (s *Servicio) RegistrarProduccion(ctx context.Context, cmd ProduccionCmd) (
 	if err := s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		return s.d.Inventario.RegistrarProduccion(ctx, p, a.UsuarioID)
 	}); err != nil {
+		if shared.Como(err).Codigo == shared.CodigoDuplicado {
+			if previa, errEx := s.d.Inventario.Produccion(ctx, a.EmpresaID, cmd.ID); errEx == nil {
+				if errSuc := enSucursal(a, previa.SucursalID); errSuc != nil {
+					return domain.Produccion{}, false, errSuc
+				}
+				return conCostos(a, previa), true, nil
+			}
+		}
 		return domain.Produccion{}, false, err
 	}
 	p, err = s.d.Inventario.Produccion(ctx, a.EmpresaID, cmd.ID)

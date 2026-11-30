@@ -209,7 +209,9 @@ func (s *Servicio) AbrirJornada(ctx context.Context, cmd AbrirJornada) (domain.J
 		return s.d.Caja.AbrirJornada(ctx, j)
 	})
 	if esDuplicado(err) { // reenvío concurrente con el mismo id
-		if previa, ok, _ := s.jornadaExistente(ctx, a, cmd.ID); ok {
+		if previa, ok, errEx := s.jornadaExistente(ctx, a, cmd.ID); errEx != nil {
+			return domain.Jornada{}, false, errEx
+		} else if ok {
 			return previa, true, nil
 		}
 	}
@@ -337,7 +339,9 @@ func (s *Servicio) AbrirTurno(ctx context.Context, cmd AbrirTurno) (domain.Turno
 		return s.d.Caja.AbrirTurno(ctx, t)
 	})
 	if esDuplicado(err) {
-		if previo, ok, _ := s.turnoExistente(ctx, a, cmd.ID); ok {
+		if previo, ok, errEx := s.turnoExistente(ctx, a, cmd.ID); errEx != nil {
+			return domain.Turno{}, false, errEx
+		} else if ok {
 			return previo, true, nil
 		}
 	}
@@ -412,6 +416,19 @@ func (s *Servicio) CerrarTurno(ctx context.Context, cmd CerrarTurno) (domain.Tur
 		if err != nil {
 			return err
 		}
+		metodos, err := s.d.Contexto.MetodosPago(ctx, a.EmpresaID, a.SucursalID)
+		if err != nil {
+			return err
+		}
+		metodosValidos := make(map[shared.ID]bool, len(metodos))
+		for _, m := range metodos {
+			metodosValidos[m.ID] = true
+		}
+		for id := range cmd.Declarado {
+			if !metodosValidos[id] {
+				return shared.Validacion("Método de pago inexistente", campo("declarado.metodo_pago_id", id.String()))
+			}
+		}
 		if err := domain.ValidarDeclarado(rs, cmd.Declarado); err != nil {
 			return err
 		}
@@ -426,9 +443,10 @@ func (s *Servicio) CerrarTurno(ctx context.Context, cmd CerrarTurno) (domain.Tur
 // TurnoOperativo resuelve el turno en el que se registra una operación de
 // caja (venta, abono, reembolso, movimiento): el indicado o, si se omite, el
 // turno abierto de la caja del dispositivo (o de la única caja activa de la
-// sucursal). Un turno indicado debe ser de la sucursal activa y estar abierto,
-// salvo en operaciones offline (ya ocurrieron). Devuelve nil si no hay turno y
-// la empresa no exige caja abierta; si la exige → 422 CAJA_CERRADA.
+// sucursal, o en sucursales multi-caja el turno abierto propio / único abierto).
+// Si una venta offline referencia un turno que ya fue cerrado mientras estuvo
+// desconectada, se redirige al turno abierto actual de esa caja o queda sin
+// turno (nil) para no corromper el arqueo del turno cerrado.
 // Debe llamarse dentro de la transacción del caso de uso.
 func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offline bool) (*domain.Turno, error) {
 	a, err := actor(ctx)
@@ -446,8 +464,18 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 		if err := EnSucursal(a, t.SucursalID); err != nil {
 			return nil, err
 		}
-		if !t.Abierto() && !offline {
-			return nil, cajaCerrada("El turno de caja indicado ya está cerrado")
+		if !t.Abierto() {
+			if !offline {
+				return nil, cajaCerrada("El turno de caja indicado ya está cerrado")
+			}
+			nuevo, err := s.d.Caja.TurnoAbiertoDeCaja(ctx, t.CajaID)
+			if err == nil && nuevo.SucursalID == a.SucursalID {
+				return &nuevo, nil
+			}
+			if err != nil && !esNoEncontrado(err) {
+				return nil, err
+			}
+			return nil, nil
 		}
 		return &t, nil
 	}
@@ -465,6 +493,31 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 		}
 		if len(cajas) == 1 {
 			cajaID = &cajas[0]
+		} else if len(cajas) > 1 {
+			abiertos, _, err := s.d.Caja.Turnos(ctx, domain.FiltroTurnos{
+				EmpresaID:  a.EmpresaID,
+				SucursalID: a.SucursalID,
+				Estado:     "ABIERTO",
+				Limite:     50,
+			})
+			if err != nil {
+				return nil, err
+			}
+			var propios []domain.Turno
+			for _, ab := range abiertos {
+				if ab.AbiertoPorID == a.UsuarioID {
+					propios = append(propios, ab)
+				}
+			}
+			if len(propios) == 1 {
+				return &propios[0], nil
+			}
+			if len(abiertos) == 1 {
+				return &abiertos[0], nil
+			}
+			if len(abiertos) > 1 {
+				return nil, cajaCerrada("Hay varios turnos abiertos en la sucursal; abra su propio turno o indique el turno de caja")
+			}
 		}
 	}
 	if cajaID != nil {
@@ -596,7 +649,9 @@ func (s *Servicio) RegistrarMovimiento(ctx context.Context, cmd RegistrarMovimie
 		return s.d.Caja.RegistrarMovimiento(ctx, m)
 	})
 	if esDuplicado(err) {
-		if previo, ok, _ := s.movimientoExistente(ctx, a, cmd.ID); ok {
+		if previo, ok, errEx := s.movimientoExistente(ctx, a, cmd.ID); errEx != nil {
+			return domain.Movimiento{}, false, errEx
+		} else if ok {
 			return previo, true, nil
 		}
 	}

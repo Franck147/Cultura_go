@@ -539,14 +539,10 @@ func (s *Servicio) AceptarInvitacion(ctx context.Context, token, password, telef
 	}
 	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
 	hash := hex.EncodeToString(sum[:])
-	pwHash, err := s.d.Hasher.Hash(password)
-	if err != nil {
-		return SesionIniciada{}, err
-	}
 	ahora := s.d.Reloj.Ahora()
 	var usuario domain.Usuario
 	var empresaID shared.ID
-	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+	err := s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		inv, err := s.d.Invitaciones.PorTokenHash(ctx, hash)
 		if esNoEncontrado(err) {
 			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "Invitación inválida o inexistente")
@@ -560,6 +556,10 @@ func (s *Servicio) AceptarInvitacion(ctx context.Context, token, password, telef
 		u, err := s.d.Usuarios.PorEmail(ctx, inv.Email)
 		switch {
 		case esNoEncontrado(err):
+			pwHash, err := s.d.Hasher.Hash(password)
+			if err != nil {
+				return err
+			}
 			u = domain.Usuario{
 				ID: shared.NuevoID(), Email: inv.Email, PasswordHash: pwHash,
 				Nombres: inv.Nombres, Apellidos: inv.Apellidos, Telefono: telefono, Activo: true,
@@ -570,8 +570,12 @@ func (s *Servicio) AceptarInvitacion(ctx context.Context, token, password, telef
 		case err != nil:
 			return err
 		default:
-			if err := s.d.Usuarios.ActualizarPassword(ctx, u.ID, pwHash); err != nil {
-				return err
+			if !u.Activo {
+				return shared.SinPermiso(shared.CodigoSinPermiso, "Tu usuario está inactivo")
+			}
+			if !s.d.Hasher.Verificar(u.PasswordHash, password) {
+				return shared.Validacion("Esta cuenta ya existe: ingresa tu contraseña actual para aceptar la invitación",
+					shared.ErrorCampo{Campo: "password", Mensaje: "contraseña actual incorrecta"})
 			}
 		}
 		if _, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, u.ID, inv.EmpresaID); esNoEncontrado(err) {

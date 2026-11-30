@@ -25,6 +25,7 @@ type Cliente struct {
 	NumeroDocumento string
 	Nombre          string
 	Direccion       string
+	Telefono        string
 }
 
 type Linea struct {
@@ -59,43 +60,48 @@ type Pago struct {
 }
 
 type Venta struct {
-	ID              shared.ID
-	EmpresaID       shared.ID
-	SucursalID      shared.ID
-	Sucursal        string
-	CajaID          *shared.ID
-	TurnoCajaID     *shared.ID
-	JornadaID       *shared.ID
-	DispositivoID   *shared.ID
-	UsuarioID       shared.ID
-	Usuario         string
-	VendedorID      *shared.ID
-	Vendedor        string
-	Cliente         *Cliente
-	SerieID         shared.ID
-	Serie           string
-	Numero          int
-	Origen          string
-	EsOffline       bool
-	FechaEmision    time.Time
-	FechaNegocio    time.Time
-	Moneda          string
-	Subtotal        shared.Decimal
-	DescuentoItems  shared.Decimal
-	DescuentoGlobal shared.Decimal
-	Redondeo        shared.Decimal
-	Total           shared.Decimal
-	TotalPagado     shared.Decimal
-	Vuelto          shared.Decimal
-	SaldoPendiente  shared.Decimal
-	EstadoPago      string
-	Estado          Estado
-	AnuladaEn       *time.Time
-	MotivoAnulacion string
-	Observaciones   string
-	Lineas          []Linea
-	Pagos           []Pago
-	Devoluciones    []Devolucion
+	ID                shared.ID
+	EmpresaID         shared.ID
+	SucursalID        shared.ID
+	Sucursal          string
+	SucursalDireccion string
+	SucursalTelefono  string
+	SucursalEmail     string
+	SucursalLocalidad string
+	CajaID            *shared.ID
+	TurnoCajaID       *shared.ID
+	JornadaID         *shared.ID
+	DispositivoID     *shared.ID
+	UsuarioID         shared.ID
+	Usuario           string
+	VendedorID        *shared.ID
+	Vendedor          string
+	Cliente           *Cliente
+	SerieID           shared.ID
+	Serie             string
+	Numero            int
+	Origen            string
+	EsOffline         bool
+	FechaEmision      time.Time
+	FechaNegocio      time.Time
+	Moneda            string
+	Subtotal          shared.Decimal
+	DescuentoItems    shared.Decimal
+	DescuentoGlobal   shared.Decimal
+	DescuentoCaja     shared.Decimal
+	Redondeo          shared.Decimal
+	Total             shared.Decimal
+	TotalPagado       shared.Decimal
+	Vuelto            shared.Decimal
+	SaldoPendiente    shared.Decimal
+	EstadoPago        string
+	Estado            Estado
+	AnuladaEn         *time.Time
+	MotivoAnulacion   string
+	Observaciones     string
+	Lineas            []Linea
+	Pagos             []Pago
+	Devoluciones      []Devolucion
 
 	CantidadItems int // listados
 }
@@ -149,6 +155,7 @@ type Devolucion struct {
 type VarianteVenta struct {
 	ID           shared.ID
 	ProductoID   shared.ID
+	Linea        string
 	Codigo       string
 	Descripcion  string
 	UnidadMedida string
@@ -167,6 +174,9 @@ type Serie struct {
 type FiltroVentas struct {
 	EmpresaID    shared.ID
 	SucursalID   shared.ID
+	// Sucursales (si no es nil) amplía el listado a varias sucursales, p. ej.
+	// el historial de un cliente en todas las sucursales del usuario.
+	Sucursales   []shared.ID
 	Desde, Hasta *time.Time
 	Estado       *Estado
 	ClienteID    *shared.ID

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"culturafit/backend/internal/application"
 	cajaapp "culturafit/backend/internal/application/caja"
 	clientesapp "culturafit/backend/internal/application/clientes"
 	app "culturafit/backend/internal/application/sincronizacion"
@@ -18,6 +19,17 @@ import (
 	"culturafit/backend/internal/presentation/http/openapi"
 	"culturafit/backend/internal/presentation/http/respuesta"
 )
+
+func exigirPermisoSync(ctx context.Context, permiso string) error {
+	a, ok := application.ActorDesde(ctx)
+	if !ok || !a.Autenticado() {
+		return shared.NoAutenticado(shared.CodigoNoAutenticado, "Se requiere autenticación")
+	}
+	if !a.Tiene(permiso) {
+		return shared.SinPermiso(shared.CodigoSinPermiso, "Su rol no tiene el permiso "+permiso)
+	}
+	return nil
+}
 
 // Sync: protocolo offline del POS (docs/sync-offline.md).
 type Sync struct {
@@ -147,8 +159,12 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
 			}
+			if err := exigirPermisoSync(ctx, "ventas.crear"); err != nil {
+				return req.Id, err
+			}
 			k := &conv{}
 			cmd := ventaCmd(k, req)
+			cmd.DesdeSync = true
 			if err := k.error(); err != nil {
 				return req.Id, err
 			}
@@ -163,6 +179,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
 			}
+			if err := exigirPermisoSync(ctx, "ventas.anular"); err != nil {
+				return req.VentaID, err
+			}
 			_, err := ventas.Anular(ctx, req.VentaID, req.Motivo, req.Reembolsar == nil || *req.Reembolsar)
 			return req.VentaID, err
 		}},
@@ -173,6 +192,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			}
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
+			}
+			if err := exigirPermisoSync(ctx, "ventas.credito"); err != nil {
+				return req.VentaID, err
 			}
 			k := &conv{}
 			p := pagoCmd(k, req.PagoInput)
@@ -190,6 +212,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
 			}
+			if err := exigirPermisoSync(ctx, "ventas.devolucion"); err != nil {
+				return req.Id, err
+			}
 			k := &conv{}
 			cmd := devolucionCmd(k, req.DevolucionCrear)
 			if err := k.error(); err != nil {
@@ -202,6 +227,13 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			var req openapi.MovimientoCajaCrear
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
+			}
+			perm := "caja.ingreso"
+			if string(req.Tipo) == "EGRESO" {
+				perm = "caja.egreso"
+			}
+			if err := exigirPermisoSync(ctx, perm); err != nil {
+				return req.Id, err
 			}
 			k := &conv{}
 			cmd := movimientoCmd(k, req)
@@ -225,10 +257,19 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			}
 			if req.Id != nil {
 				if _, err := clientes.Obtener(ctx, *req.Id); err == nil {
+					if err := exigirPermisoSync(ctx, "clientes.editar"); err != nil {
+						return *req.Id, err
+					}
 					cmd.ID = nil
 					c, err := clientes.Actualizar(ctx, *req.Id, cmd)
 					return c.ID, err
 				}
+			}
+			if err := exigirPermisoSync(ctx, "clientes.crear"); err != nil {
+				if req.Id != nil {
+					return *req.Id, err
+				}
+				return shared.ID{}, err
 			}
 			c, _, err := clientes.Crear(ctx, cmd)
 			return c.ID, err
@@ -239,6 +280,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			var req openapi.JornadaAbrir
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
+			}
+			if err := exigirPermisoSync(ctx, "jornadas.abrir"); err != nil {
+				return req.Id, err
 			}
 			k := &conv{}
 			cmd := cajaapp.AbrirJornada{ID: req.Id, MontoInicial: k.decP("monto_inicial", req.MontoInicial), FechaOperacion: fechaP(req.FechaOperacion)}
@@ -264,6 +308,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
 			}
+			if err := exigirPermisoSync(ctx, "jornadas.cerrar"); err != nil {
+				return req.JornadaID, err
+			}
 			_, err := caja.CerrarJornada(ctx, req.JornadaID, texto(req.Observaciones))
 			return req.JornadaID, err
 		}},
@@ -271,6 +318,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			var req openapi.TurnoAbrir
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
+			}
+			if err := exigirPermisoSync(ctx, "turnos.abrir"); err != nil {
+				return req.Id, err
 			}
 			k := &conv{}
 			cmd := cajaapp.AbrirTurno{ID: req.Id, CajaID: req.CajaId, MontoInicial: k.decP("monto_inicial", req.MontoInicial)}
@@ -287,6 +337,9 @@ func AplicadoresSync(ventas *ventasapp.Servicio, caja *cajaapp.Servicio, cliente
 			}
 			if err := decodificar(d, &req); err != nil {
 				return shared.ID{}, err
+			}
+			if err := exigirPermisoSync(ctx, "turnos.cerrar"); err != nil {
+				return req.TurnoID, err
 			}
 			k := &conv{}
 			cmd := cerrarTurnoCmd(k, req.TurnoID, req.TurnoCerrar)

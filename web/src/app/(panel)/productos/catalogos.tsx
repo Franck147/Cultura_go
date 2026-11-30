@@ -18,7 +18,7 @@ const UNIDADES = ["UND", "KG", "G", "LB", "L", "ML", "SRV", "PAQ"];
 
 export function PestanaCategorias() {
   const [modal, setModal] = useState<{ item?: Categoria } | null>(null);
-  const lista = useQuery({ queryKey: ["categorias"], queryFn: () => ok(api.GET("/categorias")) });
+  const lista = useQuery({ queryKey: ["categorias", "todas"], queryFn: () => ok(api.GET("/categorias")) });
   const filas = lista.data?.data ?? [];
 
   return (
@@ -116,7 +116,7 @@ function FormCategoria({ categoria, onCerrar }: { categoria?: Categoria; onCerra
 
 export function PestanaMarcas() {
   const [modal, setModal] = useState<{ item?: Marca } | null>(null);
-  const lista = useQuery({ queryKey: ["marcas"], queryFn: () => ok(api.GET("/marcas")) });
+  const lista = useQuery({ queryKey: ["marcas", "todas"], queryFn: () => ok(api.GET("/marcas")) });
   const filas = lista.data?.data ?? [];
 
   return (

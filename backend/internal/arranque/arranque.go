@@ -91,15 +91,16 @@ func Construir(o Opciones) (*gin.Engine, error) {
 	)
 	contextoSvc.ConfigurarExtras(consultas, almacen, cifrador)
 
-	consultorDNI := consultadoc.NuevoDecolecta(
+	consultorDNI := consultadoc.NuevoConsultorDocumentos(
 		o.Config.DniAPIURL,
 		o.Config.DniAPIToken,
-		func(ctx context.Context, empresaID shared.ID) (string, string, bool, error) {
+		o.Config.DniAPIProveedor,
+		func(ctx context.Context, empresaID shared.ID) (string, string, string, bool, error) {
 			cfgMap, credMap, ok, err := contextoSvc.CredencialesProveedor(ctx, empresaID, "CONSULTA_DNI")
 			if err != nil || !ok {
-				return "", "", ok, err
+				return "", "", "", ok, err
 			}
-			return credMap["token"], strAny(cfgMap["url"]), credMap["token"] != "", nil
+			return credMap["token"], strAny(cfgMap["url"]), strAny(cfgMap["proveedor"]), credMap["token"] != "", nil
 		},
 	)
 
@@ -136,38 +137,39 @@ func Construir(o Opciones) (*gin.Engine, error) {
 		Tx: tx, Clientes: postgres.NuevoClientesRepo(p), Consultor: consultorDNI})
 	ventasRepo := postgres.NuevoVentasRepo(p)
 	ventas := ventasapp.NuevoServicio(ventasapp.Dependencias{
-		Tx: tx, Ventas: ventasRepo, Caja: caja, CajaRepo: cajaRepo, Contexto: consultas})
+		Tx: tx, Ventas: ventasRepo, Caja: caja, CajaRepo: cajaRepo, Contexto: consultas, Empleados: empleados})
 	cotizaciones := cotizacionesapp.NuevoServicio(cotizacionesapp.Dependencias{
 		Tx: tx, Cotizaciones: cotRepo, VentasRepo: ventasRepo, VentasSvc: ventas, Contexto: consultas})
 	cxp := cxpapp.NuevoServicio(cxpapp.Dependencias{
 		Tx: tx, CXP: cxpRepo, Catalogo: catalogoRepo, Caja: caja})
 
 	return httpapi.NuevoRouter(httpapi.Dependencias{
-		Caja:     caja,
-		Clientes: clientes,
-		Ventas:   ventas,
+		Caja:         caja,
+		Clientes:     clientes,
+		Ventas:       ventas,
 		Cotizaciones: cotizaciones,
-		CXP:      cxp,
-		Sync: syncapp.NuevoServicio(syncapp.Dependencias{Tx: tx, Sync: postgres.NuevoSyncRepo(p),
+		CXP:          cxp,
+		Sync: syncapp.NuevoServicio(syncapp.Dependencias{Tx: tx, Sync: postgres.NuevoSyncRepo(p), Empleados: empleados,
 			Aplicadores: handlers.AplicadoresSync(ventas, caja, clientes), Logger: o.Logger}),
 		Dashboard: dashboardapp.NuevoServicio(dashboardapp.Dependencias{
-			Dashboard: postgres.NuevoDashboardRepo(p), Caja: cajaRepo, Inventario: inventarioRepo}),
+			Dashboard: postgres.NuevoDashboardRepo(p), Caja: cajaRepo, Inventario: inventarioRepo, Empleados: empleados}),
 		Reportes: reportesapp.NuevoServicio(reportesapp.Dependencias{
 			Reportes: postgres.NuevoReportesRepo(p), Empleados: empleados}),
 		Catalogo: catalogoapp.NuevoServicio(catalogoapp.Dependencias{
-			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas, Almacen: almacen}),
+			Tx: tx, Catalogo: catalogoRepo, Productos: productos, Inventario: inventarioRepo, Contexto: consultas, Almacen: almacen, Empleados: empleados}),
 		Inventario: inventarioapp.NuevoServicio(inventarioapp.Dependencias{
-			Tx: tx, Inventario: inventarioRepo, Catalogo: catalogoRepo, Productos: productos, Contexto: consultas, CXP: cxpRepo}),
-		Logger:       o.Logger,
-		Version:      o.Config.Version,
-		Produccion:   o.Config.Produccion(),
-		CORSOrigenes: o.Config.CORSOrigenes,
-		UploadsDir:   o.Config.UploadsDir,
-		BD:           p,
-		Autenticador: auth,
-		Auth:         auth,
-		RBAC:         permisos,
-		Contexto:     contextoSvc,
+			Tx: tx, Inventario: inventarioRepo, Catalogo: catalogoRepo, Productos: productos, Contexto: consultas, CXP: cxpRepo, Empleados: empleados}),
+		Logger:            o.Logger,
+		Version:           o.Config.Version,
+		Produccion:        o.Config.Produccion(),
+		CORSOrigenes:      o.Config.CORSOrigenes,
+		ProxiesConfiables: o.Config.ProxiesConfiables,
+		UploadsDir:        o.Config.UploadsDir,
+		BD:                p,
+		Autenticador:      auth,
+		Auth:              auth,
+		RBAC:              permisos,
+		Contexto:          contextoSvc,
 	})
 }
 

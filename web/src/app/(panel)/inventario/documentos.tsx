@@ -13,7 +13,22 @@ import { cantidad, hoyLima, soles } from "@/lib/formato";
 import { BuscadorProducto, type StockVariante } from "@/components/buscador-producto";
 import { Campo, FormularioAccion, Modal, aCantidad, campo } from "@/components/formulario";
 
-const INVALIDAR = ["dashboard", "stock", "productos", "productos-kpis", "reposicion", "lotes-por-vencer", "ajustes", "transferencias", "compras"];
+const INVALIDAR = [
+  "dashboard",
+  "stock",
+  "stock-global",
+  "producto-stock-sucursales",
+  "reporte-productos-sucursales",
+  "productos",
+  "productos-kpis",
+  "postres",
+  "pos-productos",
+  "reposicion",
+  "lotes-por-vencer",
+  "ajustes",
+  "transferencias",
+  "compras",
+];
 
 type TipoAjuste = components["schemas"]["TipoAjuste"];
 type Transferencia = components["schemas"]["Transferencia"];
@@ -40,7 +55,9 @@ function etiqueta(v: StockVariante) {
 type LineaAjuste = { v: StockVariante; valor: string; lote: string; vence: string };
 
 export function NuevoAjuste({ onCerrar }: { onCerrar: () => void }) {
-  const { cabecera } = useSucursal();
+  const { id: sucursalActiva, sesion } = useSucursal();
+  const sucursales = (sesion?.perfil.sucursales ?? []).filter((s) => s.activo);
+  const [sucursalId, setSucursalId] = useState(sucursalActiva || sucursales[0]?.id || "");
   const [tipo, setTipo] = useState<TipoAjuste>("CONTEO_FISICO");
   const [motivo, setMotivo] = useState("");
   const [lineas, setLineas] = useState<LineaAjuste[]>([]);
@@ -48,7 +65,7 @@ export function NuevoAjuste({ onCerrar }: { onCerrar: () => void }) {
   const soloSalida = tipo === "MERMA" || tipo === "VENCIMIENTO" || tipo === "CONSUMO_INTERNO";
 
   const accion = useAccion(() => ok(api.POST("/inventario/ajustes", {
-    params: { header: cabecera },
+    params: { header: { "X-Sucursal-Id": sucursalId } },
     body: {
       id: uuidv7(), tipo, motivo: motivo || undefined, aplicar: true,
       detalles: lineas.map((l) => {
@@ -64,15 +81,35 @@ export function NuevoAjuste({ onCerrar }: { onCerrar: () => void }) {
   return (
     <Modal titulo="Ajuste de inventario" descripcion="Las cantidades van en la unidad base del SKU (p. ej. servicios/scoops)" onCerrar={onCerrar} ancho="max-w-3xl">
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Aplicar ajuste">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
+          {sucursales.length > 0 && (
+            <Campo etiqueta="Sucursal">
+              <select
+                value={sucursalId}
+                onChange={(e) => {
+                  setSucursalId(e.target.value);
+                  setLineas([]);
+                }}
+                className={campo}
+              >
+                {sucursales.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombre}{s.id === sucursalActiva ? " (actual)" : ""}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+          )}
           <Campo etiqueta="Tipo" ayuda={info.ayuda}>
             <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoAjuste)} className={campo}>
               {TIPOS_AJUSTE.map((t) => <option key={t.valor} value={t.valor}>{t.texto}</option>)}
             </select>
           </Campo>
-          <Campo etiqueta="Motivo (opcional)"><input maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} /></Campo>
+          <Campo etiqueta="Motivo (opcional)" className={sucursales.length > 0 ? "" : "sm:col-span-2"}>
+            <input maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
+          </Campo>
         </div>
-        <BuscadorProducto soloConSku onElegir={(v) => !lineas.some((l) => l.v.sku_id === v.sku_id) && setLineas([...lineas, { v, valor: "", lote: "", vence: "" }])} />
+        <BuscadorProducto soloConSku sucursalId={sucursalId} onElegir={(v) => !lineas.some((l) => l.v.sku_id === v.sku_id) && setLineas([...lineas, { v, valor: "", lote: "", vence: "" }])} />
         {lineas.length > 0 && (
           <div className="overflow-x-auto rounded-lg border border-borde">
             <table className="w-full text-sm">

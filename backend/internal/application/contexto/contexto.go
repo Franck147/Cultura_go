@@ -70,6 +70,8 @@ type Sucursal struct {
 	Email       string
 	EsPrincipal bool
 	Activo      bool
+	// Localidad: "Distrito - Provincia - Departamento" del ubigeo (vacía si no tiene)
+	Localidad string
 }
 
 type MetodoPago struct {

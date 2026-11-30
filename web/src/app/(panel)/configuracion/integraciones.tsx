@@ -13,11 +13,23 @@ import { Cargando, Insignia, Interruptor, MensajeError, Tarjeta } from "@/compon
 type Proveedor = components["schemas"]["ProveedorIntegracion"];
 type Integracion = components["schemas"]["Integracion"];
 
+const PROVEEDORES_DNI = {
+  APISPERU: { nombre: "apisperu (dniruc.apisperu.com)", url: "https://dniruc.apisperu.com/api/v1", token: "Token de apisperu", ejemplo: "eyJ0eXAi..." },
+  DECOLECTA: { nombre: "Decolecta", url: "https://api.decolecta.com/v1/reniec/dni", token: "Bearer Token de Decolecta", ejemplo: "sk_..." },
+} as const;
+type ProveedorDni = keyof typeof PROVEEDORES_DNI;
+
 function TarjetaDni({ integ }: { integ?: Integracion }) {
   const cfg = (integ?.configuracion ?? {}) as Record<string, unknown>;
+  const inicial: ProveedorDni =
+    cfg.proveedor === "DECOLECTA" || cfg.proveedor === "APISPERU"
+      ? cfg.proveedor
+      : String(cfg.url ?? "").includes("decolecta") ? "DECOLECTA" : "APISPERU";
   const [activo, setActivo] = useState(integ?.activo ?? false);
-  const [url, setUrl] = useState(String(cfg.url ?? "https://api.decolecta.com/v1/reniec/dni"));
+  const [proveedor, setProveedor] = useState<ProveedorDni>(inicial);
+  const [url, setUrl] = useState(String(cfg.url ?? PROVEEDORES_DNI[inicial].url));
   const [token, setToken] = useState("");
+  const p = PROVEEDORES_DNI[proveedor];
 
   const guardar = useAccion(
     () =>
@@ -26,24 +38,42 @@ function TarjetaDni({ integ }: { integ?: Integracion }) {
           params: { path: { proveedor: "CONSULTA_DNI" satisfies Proveedor } },
           body: {
             activo,
-            configuracion: url.trim() ? { url: url.trim() } : undefined,
+            configuracion: { proveedor, url: url.trim() || p.url },
             credenciales: token.trim() ? { token: token.trim() } : undefined,
           },
         }),
       ),
-    { invalidar: ["integraciones"], exito: "Integración RENIEC DNI guardada", alTerminar: () => setToken("") },
+    { invalidar: ["integraciones"], exito: "Consulta de DNI guardada", alTerminar: () => setToken("") },
   );
 
   return (
     <Tarjeta
-      titulo="Consulta RENIEC (DNI) vía Decolecta"
+      titulo="Consulta de DNI (RENIEC)"
       acciones={<Insignia tono={integ?.activo && integ?.configurado ? "verde" : "gris"}>{integ?.configurado ? (integ.activo ? "Activa" : "Inactiva") : "Sin configurar"}</Insignia>}
     >
       <FormularioAccion onEnviar={() => guardar.mutate(undefined)} onCancelar={() => {}} enviando={guardar.isPending} error={guardar.error} textoEnviar="Guardar credenciales">
-        <Interruptor activo={activo} onCambiar={setActivo} etiqueta="Habilitar consulta automática por DNI" />
-        <Campo etiqueta="Endpoint API"><input value={url} onChange={(e) => setUrl(e.target.value)} className={`${campo} font-mono text-xs`} /></Campo>
-        <Campo etiqueta={integ?.configurado ? "Nuevo Bearer Token (dejar vacío para conservar el actual)" : "Bearer Token Decolecta"}>
-          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="sk_..." className={`${campo} font-mono`} />
+        <Interruptor activo={activo} onCambiar={setActivo} etiqueta="Habilitar consulta automática por DNI" descripcion="En el punto de venta, al escribir un DNI que no está registrado se busca en RENIEC y se registra al cliente." />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo etiqueta="Proveedor">
+            <select
+              value={proveedor}
+              onChange={(e) => {
+                const nuevo = e.target.value as ProveedorDni;
+                setProveedor(nuevo);
+                setUrl(PROVEEDORES_DNI[nuevo].url);
+              }}
+              className={campo}
+            >
+              {(Object.keys(PROVEEDORES_DNI) as ProveedorDni[]).map((k) => <option key={k} value={k}>{PROVEEDORES_DNI[k].nombre}</option>)}
+            </select>
+          </Campo>
+          <Campo etiqueta="Endpoint API"><input value={url} onChange={(e) => setUrl(e.target.value)} className={`${campo} font-mono text-xs`} /></Campo>
+        </div>
+        <Campo
+          etiqueta={integ?.configurado ? `Nuevo ${p.token.charAt(0).toLowerCase()}${p.token.slice(1)} (vacío para conservar el actual)` : p.token}
+          ayuda={proveedor === "APISPERU" ? "Pega solo el token que te enviaron por correo, sin la URL." : undefined}
+        >
+          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={p.ejemplo} autoComplete="off" className={`${campo} font-mono`} />
         </Campo>
       </FormularioAccion>
     </Tarjeta>

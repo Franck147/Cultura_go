@@ -85,6 +85,12 @@ func (h Clientes) Actualizar(c *gin.Context) {
 	responder(c, http.StatusOK, r, err, aCliente)
 }
 
+func (h Clientes) Eliminar(c *gin.Context) {
+	if id, ok := paramID(c, "id"); ok {
+		sinContenido(c, h.Svc.Eliminar(c.Request.Context(), id))
+	}
+}
+
 func (h Clientes) Kpis(c *gin.Context) {
 	k, err := h.Svc.Kpis(c.Request.Context())
 	responder(c, http.StatusOK, k, err, func(x domain.Kpis) openapi.ClientesKpis {

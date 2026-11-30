@@ -8,9 +8,9 @@ import '../estado/sesion.dart';
 import '../estado/ventas.dart';
 import '../nucleo/dinero.dart';
 import '../nucleo/ticket_pdf.dart';
-import 'caja.dart';
 import 'componentes.dart';
 import 'tema.dart';
+import '../nucleo/fechas.dart';
 
 final _fmtFechaHora = DateFormat('dd/MM/yyyy HH:mm', 'es_PE');
 final _fmtApi = DateFormat('yyyy-MM-dd');
@@ -25,8 +25,8 @@ class PantallaVentas extends ConsumerStatefulWidget {
 
 class _PantallaVentasState extends ConsumerState<PantallaVentas> {
   final _buscar = TextEditingController();
-  DateTime _desde = DateTime.now().subtract(const Duration(days: 6));
-  DateTime _hasta = DateTime.now();
+  DateTime _desde = ahoraLima().subtract(const Duration(days: 6));
+  DateTime _hasta = ahoraLima();
   String _estado = '';
   String _q = '';
   bool _cargando = true;
@@ -34,6 +34,35 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
   List<Map<String, dynamic>> _ventas = const [];
   Map<String, dynamic>? _resumen;
   String? _sucursalCargada;
+  String? _siguiente; // cursor de la próxima página del historial
+  bool _cargandoMas = false;
+
+  Map<String, dynamic> get _filtro => {
+        'desde': _fmtApi.format(_desde),
+        'hasta': _fmtApi.format(_hasta),
+        // «Al crédito»: ventas con saldo pendiente (la API filtra con con_saldo)
+        if (_estado == 'CREDITO') 'con_saldo': true else if (_estado.isNotEmpty) 'estado': _estado,
+        if (_q.isNotEmpty) 'q': _q,
+        'limit': 40,
+      };
+
+  Future<void> _cargarMas() async {
+    final cursor = _siguiente;
+    if (cursor == null || _cargandoMas) return;
+    setState(() => _cargandoMas = true);
+    try {
+      final r = await ref.read(apiProvider).get('/ventas', query: {..._filtro, 'cursor': cursor});
+      if (!mounted) return;
+      setState(() {
+        _ventas = [..._ventas, ...(r['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>()];
+        _siguiente = r['next_cursor'] as String?;
+      });
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    } finally {
+      if (mounted) setState(() => _cargandoMas = false);
+    }
+  }
 
   @override
   void initState() {
@@ -59,18 +88,13 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
     try {
       final res = await Future.wait([
         api.get('/ventas/resumen', query: {'desde': dStr, 'hasta': hStr}),
-        api.get('/ventas', query: {
-          'desde': dStr,
-          'hasta': hStr,
-          if (_estado.isNotEmpty) 'estado': _estado,
-          if (_q.isNotEmpty) 'q': _q,
-          'limit': 40,
-        }),
+        api.get('/ventas', query: _filtro),
       ]);
       if (!mounted) return;
       setState(() {
         _resumen = res[0];
         _ventas = (res[1]['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+        _siguiente = res[1]['next_cursor'] as String?;
         _cargando = false;
       });
     } on ErrorApi catch (e) {
@@ -108,7 +132,7 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
           children: [
             EncabezadoSeccion(
               titulo: 'Ventas',
-              descripcion: 'Historial de tickets, abonos al crédito, devoluciones y anulaciones',
+              descripcion: 'Historial de tickets, devoluciones y anulaciones',
               acciones: [
                 if (s.puede('ventas.crear'))
                   FilledButton.icon(
@@ -181,6 +205,7 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                           DropdownMenuItem(value: '', child: Text('Todos')),
                           DropdownMenuItem(value: 'COMPLETADA', child: Text('Completadas')),
                           DropdownMenuItem(value: 'ANULADA', child: Text('Anuladas')),
+                          DropdownMenuItem(value: 'CREDITO', child: Text('Al crédito (con saldo)')),
                         ],
                         onChanged: (v) {
                           setState(() => _estado = v ?? '');
@@ -222,8 +247,9 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                         final est = '${v['estado'] ?? ''}';
                         final estPago = '${v['estado_pago'] ?? ''}';
                         final saldo = Dinero.leer(v['saldo_pendiente']) ?? 0;
-                        final esParcial = saldo > 0 || estPago == 'PARCIAL';
-                        final esCredito = estPago == 'CREDITO';
+                        // Estados de pago reales: PAGADO, PARCIAL (abonó algo) y PENDIENTE (crédito sin abonos)
+                        final esParcial = estPago == 'PARCIAL';
+                        final esCredito = estPago == 'PENDIENTE' || (saldo > 0 && !esParcial);
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           onTap: () async {
@@ -252,7 +278,7 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                             ),
                           ]),
                           subtitle: Text([
-                            if (fec != null) _fmtFechaHora.format(fec.toLocal()),
+                            if (fec != null) _fmtFechaHora.format(fec.enLima),
                             '${v['cliente_nombre'] ?? 'Público general'}',
                             '${v['cantidad_items'] ?? 0} ítem(s)',
                           ].join(' · ')),
@@ -264,6 +290,16 @@ class _PantallaVentasState extends ConsumerState<PantallaVentas> {
                       }),
                       Divider(height: 1, color: p.borde),
                     ],
+                  if (!_cargando && _siguiente != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Center(
+                        child: OutlinedButton(
+                          onPressed: _cargandoMas ? null : _cargarMas,
+                          child: Text(_cargandoMas ? 'Cargando…' : 'Cargar más ventas'),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -286,6 +322,7 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
   Map<String, dynamic>? _venta;
   bool _cargando = true;
   bool _huboCambio = false;
+  int _anchoMm = 80;
 
   @override
   void initState() {
@@ -296,8 +333,20 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
   Future<void> _cargar() async {
     setState(() => _cargando = true);
     try {
+      final sesion = ref.read(sesionActivaProvider);
       final v = await ref.read(apiProvider).get('/ventas/${widget.ventaId}');
-      if (mounted) setState(() { _venta = v; _cargando = false; });
+      final imp = await ref.read(baseLocalProvider).impresoraPredeterminada(
+            dispositivoId: sesion.dispositivoId,
+            sucursalId: sesion.sucursalId,
+          );
+      final impAncho = imp?['ancho_papel_mm'] as int?;
+      if (mounted) {
+        setState(() {
+          _venta = v;
+          if (impAncho == 58 || impAncho == 80) _anchoMm = impAncho!;
+          _cargando = false;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _cargando = false);
@@ -312,34 +361,45 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
     final montoCtrl = TextEditingController(text: '${v['saldo_pendiente'] ?? ''}');
     final refCtrl = TextEditingController();
     var mSel = metodos.first;
+    var enviando = false;
+    // Un id por abono: si se reintenta (doble toque, red lenta) la API no lo duplica
+    final idAbono = const Uuid().v7();
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, setSt) => AlertDialog(
-          title: Text('Registrar abono · ${v['numero_completo']}'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
+        builder: (c, setSt) => DialogoCultura(
+          maxAncho: 500,
+          titulo: 'Registrar abono · ${v['numero_completo']}',
+          cuerpo: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: mSel.id,
               decoration: const InputDecoration(labelText: 'Método de pago'),
               items: [for (final m in metodos) DropdownMenuItem(value: m.id, child: Text(m.nombre))],
               onChanged: (id) => setSt(() => mSel = metodos.firstWhere((m) => m.id == id)),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             TextField(controller: montoCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Monto S/')),
             if (!mSel.esEfectivo) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'Referencia / operación')),
             ],
           ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          acciones: [
+            TextButton(onPressed: enviando ? null : () => Navigator.pop(c, false), child: const Text('Cancelar')),
             FilledButton(
-              onPressed: () async {
+              onPressed: enviando
+                  ? null
+                  : () async {
+                final mon = Dinero.leer(montoCtrl.text);
+                if (mon == null || mon <= 0) {
+                  avisar(c, 'Ingresa un monto válido', error: true);
+                  return;
+                }
+                setSt(() => enviando = true);
                 try {
-                  final mon = Dinero.leer(montoCtrl.text);
-                  if (mon == null || mon <= 0) return;
                   await ref.read(apiProvider).post('/ventas/${widget.ventaId}/pagos', {
-                    'id': const Uuid().v7(),
+                    'id': idAbono,
                     'metodo_pago_id': mSel.id,
                     'monto': Dinero.api(mon),
                     if (mSel.esEfectivo) 'monto_recibido': Dinero.api(mon),
@@ -348,9 +408,11 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
                   if (c.mounted) Navigator.pop(c, true);
                 } catch (e) {
                   if (c.mounted) avisarError(c, e);
+                } finally {
+                  if (c.mounted) setSt(() => enviando = false);
                 }
               },
-              child: const Text('Registrar'),
+              child: Text(enviando ? 'Registrando…' : 'Registrar'),
             ),
           ],
         ),
@@ -366,26 +428,42 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
 
   Future<void> _anular() async {
     final motivo = TextEditingController();
+    var enviando = false;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Anular venta'),
-        content: TextField(controller: motivo, decoration: const InputDecoration(labelText: 'Motivo de anulación')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () async {
-              if (motivo.text.trim().length < 3) return;
-              try {
-                await ref.read(apiProvider).post('/ventas/${widget.ventaId}/anular', {'motivo': motivo.text.trim(), 'reembolsar': true});
-                if (c.mounted) Navigator.pop(c, true);
-              } catch (e) {
-                if (c.mounted) avisarError(c, e);
-              }
-            },
-            child: const Text('Confirmar anulación'),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSt) => DialogoCultura(
+          maxAncho: 480,
+          titulo: 'Anular venta',
+          cuerpo: TextField(
+            controller: motivo,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'Motivo de anulación'),
           ),
-        ],
+          acciones: [
+            TextButton(onPressed: enviando ? null : () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      if (motivo.text.trim().length < 3) {
+                        avisar(c, 'Ingresa un motivo de al menos 3 caracteres', error: true);
+                        return;
+                      }
+                      setSt(() => enviando = true);
+                      try {
+                        await ref.read(apiProvider).post('/ventas/${widget.ventaId}/anular', {'motivo': motivo.text.trim(), 'reembolsar': true});
+                        if (c.mounted) Navigator.pop(c, true);
+                      } catch (e) {
+                        if (c.mounted) avisarError(c, e);
+                      } finally {
+                        if (c.mounted) setSt(() => enviando = false);
+                      }
+                    },
+              child: Text(enviando ? 'Anulando…' : 'Confirmar anulación'),
+            ),
+          ],
+        ),
       ),
     );
     motivo.dispose();
@@ -402,32 +480,52 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
     final v = _venta;
     final saldo = Dinero.leer(v?['saldo_pendiente']) ?? 0;
 
-    return AlertDialog(
-      title: Text('${v?['numero_completo'] ?? 'Venta'}'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 520),
-        child: _cargando || v == null
-            ? const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()))
-            : SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      if (sesion.puede('ventas.reimprimir'))
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            try {
-                              final imp = await ref.read(baseLocalProvider).impresoraPredeterminada();
-                              final msg = await imprimirTicketSegunImpresora(v, impresora: imp, empresa: sesion.empresa);
-                              if (context.mounted) avisar(context, msg);
-                            } catch (e) {
-                              if (context.mounted) avisarError(context, e);
-                            }
-                          },
-                          icon: const Icon(Icons.print_outlined, size: 17),
-                          label: const Text('Imprimir'),
-                        ),
+    return DialogoCultura(
+      maxAncho: 600,
+      titulo: '${v?['numero_completo'] ?? 'Detalle de venta'}',
+      alCerrar: () => Navigator.pop(context, _huboCambio),
+      cuerpo: _cargando || v == null
+          ? const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (sesion.puede('ventas.reimprimir')) ...[
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 58, label: Text('58 mm')),
+                        ButtonSegment(value: 80, label: Text('80 mm')),
+                      ],
+                      selected: {_anchoMm},
+                      onSelectionChanged: (s) => setState(() => _anchoMm = s.first),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final db = ref.read(baseLocalProvider);
+                          final imp = await db.impresoraPredeterminada(
+                            dispositivoId: sesion.dispositivoId,
+                            sucursalId: sesion.sucursalId,
+                          );
+                          final cfg = await db.configuracion();
+                          final notaPie = (v['nota_pie'] ?? cfg?['ticket_nota_pie'] ?? cfg?['nota_pie_ticket'])?.toString();
+                          final msg = await imprimirTicketSegunImpresora(
+                            v,
+                            impresora: imp,
+                            empresa: sesion.empresa,
+                            notaPie: notaPie,
+                            anchoMm: _anchoMm,
+                          );
+                          if (context.mounted) avisar(context, msg);
+                        } catch (e) {
+                          if (context.mounted) avisarError(context, e);
+                        }
+                      },
+                      icon: const Icon(Icons.print_outlined, size: 17),
+                      label: const Text('Imprimir'),
+                    ),
+                  ],
                       OutlinedButton.icon(
                         onPressed: () => abrirWhatsAppTicket(v, empresa: sesion.empresa),
                         icon: Icon(Icons.chat_outlined, size: 17, color: p.verdeTexto),
@@ -438,12 +536,6 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
                           onPressed: () => _abonar(v),
                           icon: const Icon(Icons.payments_outlined, size: 17),
                           label: const Text('Abonar'),
-                        ),
-                      if (v['estado'] == 'COMPLETADA' && sesion.puede('caja.egreso'))
-                        OutlinedButton.icon(
-                          onPressed: () => abrirDialogoDescuentoGastos(context, Map<String, dynamic>.from(v)),
-                          icon: const Icon(Icons.percent, size: 17),
-                          label: const Text('Descuento en gastos'),
                         ),
                       if (v['estado'] == 'COMPLETADA' && sesion.puede('ventas.anular'))
                         OutlinedButton(onPressed: _anular, child: Text('Anular', style: TextStyle(color: p.rojoTexto))),
@@ -474,9 +566,9 @@ class _DetalleVentaDialogState extends ConsumerState<_DetalleVentaDialog> {
                     ],
                   ],
                 ),
-              ),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, _huboCambio), child: const Text('Cerrar'))],
+      acciones: [
+        TextButton(onPressed: () => Navigator.pop(context, _huboCambio), child: const Text('Cerrar')),
+      ],
     );
   }
 }

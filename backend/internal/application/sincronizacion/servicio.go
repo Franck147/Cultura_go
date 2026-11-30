@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"culturafit/backend/internal/application"
+	"culturafit/backend/internal/domain/auth"
 	"culturafit/backend/internal/domain/shared"
 	domain "culturafit/backend/internal/domain/sincronizacion"
 )
@@ -27,6 +28,7 @@ type Aplicador interface {
 type Dependencias struct {
 	Tx          application.TxManager
 	Sync        domain.Repositorio
+	Empleados   auth.EmpleadoRepositorio
 	Aplicadores []Aplicador
 	Reloj       application.Reloj
 	Logger      *slog.Logger
@@ -99,12 +101,23 @@ func (s *Servicio) Pull(ctx context.Context, cursor int64, limite int) (Pagina, 
 		limite = 1000
 	}
 	limite = min(max(limite, 100), 5000)
+	todasSucursales := false
+	if s.d.Empleados != nil {
+		emp, err := s.d.Empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+		if err != nil {
+			return Pagina{}, err
+		}
+		todasSucursales = emp.TodasSucursales
+	}
 	ahora := s.d.Reloj.Ahora()
-	filas, err := s.d.Sync.Pull(ctx, a.EmpresaID, a.SucursalID, cursor, limite+1)
+	filas, err := s.d.Sync.Pull(ctx, a.EmpresaID, a.SucursalID, todasSucursales, cursor, limite+1)
 	if err != nil {
 		return Pagina{}, err
 	}
 	pagina, nuevo, hayMas := domain.CortarPagina(filas, limite, cursor, ahora.Add(-domain.VentanaSegura))
+	if !a.Tiene("productos.ver_costos") {
+		sanitizarCostosPull(pagina)
+	}
 	if a.DispositivoID != (shared.ID{}) {
 		if err := s.d.Sync.MarcarPull(ctx, a.DispositivoID, nuevo, ahora); err != nil {
 			return Pagina{}, err
@@ -134,11 +147,11 @@ func (s *Servicio) Push(ctx context.Context, lote Lote) ([]domain.Resultado, tim
 	if a.DispositivoID != (shared.ID{}) && a.DispositivoID != lote.DispositivoID {
 		return nil, recibido, shared.SinPermiso(shared.CodigoSinPermiso, "El lote pertenece a otro dispositivo que el de la sesión")
 	}
-	if ok, err := s.d.Sync.DispositivoDeEmpresa(ctx, a.EmpresaID, lote.DispositivoID); err != nil {
+	if ok, err := s.d.Sync.DispositivoDeEmpresa(ctx, a.EmpresaID, a.SucursalID, lote.DispositivoID); err != nil {
 		return nil, recibido, err
 	} else if !ok {
-		return nil, recibido, shared.Validacion("Dispositivo no registrado en la empresa",
-			shared.ErrorCampo{Campo: "dispositivo_id", Mensaje: "registre el equipo con POST /dispositivos"})
+		return nil, recibido, shared.Validacion("Dispositivo no registrado en la sucursal activa",
+			shared.ErrorCampo{Campo: "dispositivo_id", Mensaje: "registre el equipo en esta sucursal con POST /dispositivos"})
 	}
 	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		return s.d.Sync.RegistrarLote(ctx, domain.Lote{ID: lote.ID, EmpresaID: a.EmpresaID, DispositivoID: lote.DispositivoID,
@@ -233,4 +246,33 @@ func (s *Servicio) aplicar(ctx context.Context, a shared.Actor, lote Lote, op do
 		s.d.Logger.Error("no se pudo registrar la operación de sync", "operacion", op.ID, "error", err)
 	}
 	return r
+}
+
+func sanitizarCostosPull(filas []domain.Fila) {
+	for i := range filas {
+		f := &filas[i]
+		if len(f.Datos) == 0 {
+			continue
+		}
+		var campo string
+		switch f.Tabla {
+		case "producto_variantes":
+			campo = "costo_referencial"
+		case "stock":
+			campo = "costo_promedio"
+		default:
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal(f.Datos, &m); err != nil {
+			continue
+		}
+		if _, ok := m[campo]; !ok {
+			continue
+		}
+		delete(m, campo)
+		if b, err := json.Marshal(m); err == nil {
+			f.Datos = b
+		}
+	}
 }

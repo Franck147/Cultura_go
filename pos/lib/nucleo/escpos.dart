@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'fechas.dart';
 
 class GeneradorEscPos {
   GeneradorEscPos({this.anchoMm = 80});
@@ -37,11 +38,19 @@ class GeneradorEscPos {
 
     final sucursalMap = venta['sucursal'] is Map ? venta['sucursal'] as Map : null;
     final sucursal = (sucursalMap?['nombre'] ?? venta['sucursal_nombre'] ?? '').toString().trim();
+    final sucDir = (sucursalMap?['direccion'] ?? '').toString().trim();
+    final sucTel = (sucursalMap?['telefono'] ?? '').toString().trim();
+    final sucLocalidad = (sucursalMap?['localidad'] ?? '').toString().trim();
+    final sucEmail = (sucursalMap?['email'] ?? '').toString().trim();
     if (sucursal.isNotEmpty) _linea(buf, sucursal);
+    if (sucDir.isNotEmpty) _linea(buf, sucDir);
+    if (sucLocalidad.isNotEmpty) _linea(buf, sucLocalidad);
+    if (sucTel.isNotEmpty) _linea(buf, 'Tel: $sucTel');
+    if (sucEmail.isNotEmpty) _linea(buf, sucEmail);
 
     final numero = (venta['numero_completo'] ?? venta['numero'] ?? venta['numero_ticket'] ?? 'TICKET').toString();
-    final tipo = (venta['tipo_comprobante'] ?? 'TICKET').toString();
-    _linea(buf, '$tipo #$numero');
+    final ventaId = (venta['id'] ?? numero).toString();
+    _linea(buf, 'NOTA DE VENTA #$numero');
 
     final fecha = _fmtFecha(venta['fecha_emision'] ?? venta['creado_en'] ?? venta['fecha']);
     if (fecha.isNotEmpty) _linea(buf, fecha);
@@ -51,16 +60,20 @@ class GeneradorEscPos {
 
     final cliMap = venta['cliente'] is Map ? venta['cliente'] as Map : null;
     final cliente = (cliMap?['nombre'] ?? venta['cliente_nombre'] ?? (venta['cliente'] is String ? venta['cliente'] : '') ?? '').toString().trim();
+    final cliDoc = (cliMap?['numero_documento'] ?? '').toString().trim();
     if (cliente.isNotEmpty) {
       _linea(buf, 'Cliente: $cliente');
+      if (cliDoc.isNotEmpty) _linea(buf, 'DNI/Doc: $cliDoc');
       _separador(buf);
     }
 
     final rawItems = (venta['lineas'] as List?) ?? (venta['items'] as List?);
     final items = rawItems?.whereType<Map>().toList() ?? const <Map>[];
+    var totalArt = 0.0;
     for (final it in items) {
       final nombre = (it['descripcion'] ?? it['producto_nombre'] ?? it['nombre'] ?? 'Producto').toString();
       final cant = _num(it['cantidad'] ?? 1);
+      totalArt += cant;
       final cantTxt = cant % 1 == 0 ? cant.toInt().toString() : cant.toStringAsFixed(2);
       final sub = _num(it['total'] ?? it['subtotal'] ?? (_num(it['precio_unitario']) * cant));
       final pu = _num(it['precio_unitario']) > 0 ? _num(it['precio_unitario']) : (cant > 0 ? sub / cant : 0);
@@ -69,8 +82,13 @@ class GeneradorEscPos {
     }
 
     _separador(buf);
+    final artTxt = totalArt % 1 == 0 ? totalArt.toInt().toString() : totalArt.toStringAsFixed(2);
+    _fila(buf, 'Articulos:', artTxt);
 
-    final descuento = _num(venta['descuento_total'] ?? venta['descuento']);
+    final descDirecto = _num(venta['descuento_total'] ?? venta['descuento']);
+    final descuento = descDirecto > 0
+        ? descDirecto
+        : _num(venta['descuento_items']) + _num(venta['descuento_global']);
     if (descuento > 0) {
       _fila(buf, 'Descuento:', '-S/ ${descuento.toStringAsFixed(2)}');
     }
@@ -87,26 +105,55 @@ class GeneradorEscPos {
         final metodo = (p['metodo'] ?? p['metodo_nombre'] ?? p['nombre'] ?? 'Pago').toString();
         final monto = _num(p['monto']);
         _fila(buf, metodo, 'S/ ${monto.toStringAsFixed(2)}');
+        if ('${p['tipo'] ?? ''}'.toUpperCase() == 'EFECTIVO' && _num(p['monto_recibido']) > 0) {
+          _fila(buf, '  Pago con:', 'S/ ${_num(p['monto_recibido']).toStringAsFixed(2)}');
+        }
       }
       final vuelto = _num(venta['vuelto']);
       if (vuelto > 0) {
         _fila(buf, 'Vuelto:', 'S/ ${vuelto.toStringAsFixed(2)}');
       }
-      final saldo = _num(venta['saldo_pendiente']);
-      if (saldo > 0) {
-        _fila(buf, 'Saldo pendiente:', 'S/ ${saldo.toStringAsFixed(2)}');
+    }
+    final saldo = _num(venta['saldo_pendiente']);
+    if (saldo > 0) {
+      if (pagos.isEmpty) {
+        _separador(buf);
+        _fila(buf, 'Pago:', 'A CREDITO');
       }
+      _fila(buf, 'Saldo pendiente:', 'S/ ${saldo.toStringAsFixed(2)}');
     }
 
     _separador(buf);
     buf.add(_cmdCentro);
     _linea(buf, notaPie?.trim().isNotEmpty == true ? notaPie!.trim() : 'Gracias por su compra');
-    _linea(buf, '');
+    _qr(buf, 'CULTURAFIT:$ventaId:$numero');
+    _linea(buf, 'N° $numero');
     _linea(buf, '');
     _linea(buf, '');
 
     if (cortarPapel) buf.add(_cmdCorteParcial);
     return buf.toBytes();
+  }
+
+  /// Imprime un QR nativo ESC/POS (GS ( k, modelo 2, tamaño 5, nivel M).
+  void _qr(BytesBuilder buf, String contenido) {
+    final datos = contenido.codeUnits.where((c) => c >= 32 && c <= 126).toList();
+    if (datos.isEmpty) return;
+    final len = datos.length + 3;
+    final pL = len & 0xFF;
+    final pH = (len >> 8) & 0xFF;
+    // Seleccionar modelo 2
+    buf.add([0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]);
+    // Tamaño de módulo (5)
+    buf.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x05]);
+    // Nivel de corrección M (49)
+    buf.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]);
+    // Almacenar datos
+    buf.add([0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30]);
+    buf.add(datos);
+    // Imprimir QR
+    buf.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]);
+    buf.addByte(0x0A);
   }
 
   Uint8List construirPrueba({String empresa = 'Cultura Fit', String nombreImpresora = 'Impresora'}) {
@@ -214,6 +261,10 @@ class GeneradorEscPos {
       'ª': 'a',
       '–': '-',
       '—': '-',
+      '·': '-',
+      '•': '-',
+      '¡': '!',
+      '¿': '?',
     };
     final sb = StringBuffer();
     for (final rune in entrada.runes) {
@@ -231,7 +282,7 @@ class GeneradorEscPos {
   static String _fmtFecha(dynamic raw) {
     final s = raw?.toString() ?? '';
     if (s.isEmpty) return '';
-    final dt = DateTime.tryParse(s)?.toLocal();
+    final dt = DateTime.tryParse(s)?.enLima;
     if (dt == null) return s.length > 19 ? s.substring(0, 19) : s;
     String p2(int n) => n.toString().padLeft(2, '0');
     return '${p2(dt.day)}/${p2(dt.month)}/${dt.year} ${p2(dt.hour)}:${p2(dt.minute)}';

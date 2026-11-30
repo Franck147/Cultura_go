@@ -103,7 +103,7 @@ export function PanelLateral({
   return (
     <AnimatePresence>
       {abierto && (
-        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={titulo}>
+        <div className="fixed inset-0 z-50 flex justify-end print:hidden" role="dialog" aria-modal="true" aria-label={titulo}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

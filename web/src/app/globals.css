@@ -23,8 +23,8 @@
   --borde: #24332b;
   --tinta: #eef3ef;
   --tenue: #95a59c;
-  --marca: #16a36e;
-  --marca-oscuro: #0f8a5f;
+  --marca: #0f8a5f;
+  --marca-oscuro: #0a6b4a;
   --marca-suave: #122d22;
   --barra: #080d0a;
 }
@@ -55,11 +55,15 @@ body {
 }
 
 @media print {
+  @page {
+    margin: 6mm;
+  }
   body {
     background: #ffffff !important;
     color: #000000 !important;
   }
-  .ocultar-impresion {
+  .ocultar-impresion,
+  .print\:hidden {
     display: none !important;
   }
   .solo-impresion {
@@ -70,5 +74,11 @@ body {
     margin: 0 auto;
     font-size: 11px;
     line-height: 1.35;
+  }
+  .ticket-58mm {
+    width: 54mm;
+    margin: 0 auto;
+    font-size: 10px;
+    line-height: 1.3;
   }
 }

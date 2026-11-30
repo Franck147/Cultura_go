@@ -80,6 +80,10 @@ class SyncNotifier extends Notifier<EstadoSync> {
       await enviarPendientes(sesion.dispositivoId);
       await _pull(sesion.sucursalId);
       await ref.read(cajaProvider.notifier).refrescar();
+      // Datos de sucursales editados en otro equipo (encabezado y ticket offline)
+      try {
+        await ref.read(sesionProvider.notifier).refrescarPerfil();
+      } catch (_) {}
       state = state.copiar(
           sincronizando: false,
           enLinea: true,
@@ -95,10 +99,18 @@ class SyncNotifier extends Notifier<EstadoSync> {
 
   /// Envía la cola en lotes de hasta 500. Se detiene si un lote no avanza
   /// (todo OMITIDA): se reintentará en la próxima sincronización.
+  ///
+  /// - Lo que depende de una operación rechazada/descartada no se envía (queda
+  ///   en conflicto local para resolverlo en Sincronizar) y no frena la cola.
+  /// - Cada alta de cliente cierra su lote: si el servidor le asigna otro id
+  ///   (el documento ya existía), las ventas siguientes se corrigen antes de enviarse.
   Future<void> enviarPendientes(String dispositivoId) async {
-    for (var vuelta = 0; vuelta < 20; vuelta++) {
-      final ops = await _db.porEnviar();
-      if (ops.isEmpty) return;
+    for (var vuelta = 0; vuelta < 50; vuelta++) {
+      await _db.bloquearDependientes();
+      final pendientes = await _db.porEnviar();
+      if (pendientes.isEmpty) return;
+      final corte = pendientes.indexWhere((o) => o.tipo == 'cliente.guardar');
+      final ops = corte >= 0 ? pendientes.sublist(0, corte + 1) : pendientes;
       final r = await _api.post('/sync/push', {
         'lote_id': const Uuid().v7(),
         'dispositivo_id': dispositivoId,
@@ -126,7 +138,9 @@ class SyncNotifier extends Notifier<EstadoSync> {
         final op = porId[id];
         if (op != null) await _efectos(op, estado, x['entidad_id'] as String?);
       }
-      if (!avance || ops.length < 500) return;
+      if (!avance) return;
+      // Lote completo sin corte y menor al máximo: no queda nada más por enviar
+      if (ops.length == pendientes.length && pendientes.length < 500) return;
     }
   }
 
@@ -146,6 +160,12 @@ class SyncNotifier extends Notifier<EstadoSync> {
         }
       case 'turno.abrir':
         if (EstadoOperacion.exitosa(estado)) await ref.read(cajaProvider.notifier).turnoConfirmado(datos['id'] as String);
+      case 'cliente.guardar':
+        // Ya existía un cliente con ese documento: el servidor devuelve su id
+        final local = '${datos['id'] ?? ''}';
+        if (EstadoOperacion.exitosa(estado) && entidadId != null && local.isNotEmpty && entidadId != local) {
+          await _db.reasignarCliente(local, entidadId);
+        }
     }
   }
 

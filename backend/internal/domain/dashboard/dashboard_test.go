@@ -21,3 +21,21 @@ func TestCompletarTendencia(t *testing.T) {
 		t.Errorf("valores: %+v", r)
 	}
 }
+
+func TestCompletarTendenciaMensual(t *testing.T) {
+	hoy := time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)
+	puntos := []PuntoMensual{
+		{Mes: "2026-03", Total: decimal.NewFromInt(450)},
+		{Mes: "2025-11", Total: decimal.NewFromInt(210)},
+	}
+	r := CompletarTendenciaMensual(puntos, hoy, 6)
+	if len(r) != 6 || r[0].Mes != "2025-10" || r[5].Mes != "2026-03" {
+		t.Fatalf("meses: %+v", r)
+	}
+	if r[0].Etiqueta != "Oct 2025" || r[5].Etiqueta != "Mar 2026" {
+		t.Errorf("etiquetas: %+v", r)
+	}
+	if !r[5].Total.Equal(decimal.NewFromInt(450)) || !r[1].Total.Equal(decimal.NewFromInt(210)) || !r[2].Total.IsZero() {
+		t.Errorf("valores: %+v", r)
+	}
+}

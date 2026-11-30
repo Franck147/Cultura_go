@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,6 +162,11 @@ func TestSyncPull(t *testing.T) {
 			t.Fatalf("el stock replicado es solo el de la sucursal activa y lleva version_sync como texto: %s", s)
 		}
 	}
+	for _, e := range p.Cambios["empleados"] {
+		if strings.Contains(string(e), "pin_hash") {
+			t.Fatalf("pull no debe exponer pin_hash: %s", e)
+		}
+	}
 
 	// Un cambio nuevo llega en el siguiente pull, sin mover el cursor hasta salir de la ventana
 	r = k.llamar(t, http.MethodPost, "/marcas", map[string]any{"nombre": "Marca Sync E2E"})
@@ -307,4 +313,13 @@ func TestSyncPush(t *testing.T) {
 			t.Errorf("cerrar un turno ya cerrado: %+v", x)
 		}
 	}
+
+	// Seguridad RBAC en sync/push: un usuario sin permiso ventas.anular recibe SIN_PERMISO.
+	// El cajero demo opera en la Sucursal 1 con su propio POS; el permiso se valida
+	// por operación antes de buscar la venta.
+	cajero := loginCajeroPOS(t)
+	kc := como(cajero, sucursalPorCodigo(t, admin.Perfil, "S01"))
+	anularSinPermiso := op(1, "venta.anular", map[string]any{"venta_id": nuevoID(), "motivo": "Intento sin permiso"})
+	resPerm := push(t, kc, nuevoID(), cajero.Dispositivo.Id.String(), []map[string]any{anularSinPermiso})
+	esperarEstado(t, resPerm, anularSinPermiso, "RECHAZADA", "SIN_PERMISO")
 }

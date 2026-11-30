@@ -73,9 +73,19 @@ export function RegistrarAbono({ venta, onCerrar }: { venta: Venta; onCerrar: ()
 }
 
 export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () => void }) {
-  const { cabecera } = useSucursal();
+  const { id: sucursalId, cabecera } = useSucursal();
   const [motivo, setMotivo] = useState("");
   const [reembolsar, setReembolsar] = useState(Number(venta.total_pagado) > 0);
+  const descuentos = useQuery({
+    queryKey: ["movimientos", "venta", sucursalId, venta.id],
+    enabled: Number(venta.total_pagado) > 0,
+    queryFn: () => ok(api.GET("/movimientos-caja", { params: { header: cabecera, query: { venta_id: venta.id, limit: 50 } } })),
+  });
+  const descuentoCaja = (descuentos.data?.data ?? [])
+    .filter((m) => m.estado === "REGISTRADO")
+    .reduce((s, m) => s + Number(m.monto), 0);
+  const netoReembolso = Math.max(0, Number(venta.total_pagado) - descuentoCaja);
+
   const accion = useAccion(
     () => ok(api.POST("/ventas/{id}/anular", {
       params: { path: { id: venta.id }, header: cabecera },
@@ -92,7 +102,10 @@ export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () =>
         {Number(venta.total_pagado) > 0 && (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={reembolsar} onChange={(e) => setReembolsar(e.target.checked)} className="mt-0.5 size-4 accent-marca" />
-            <span>Devolver al cliente lo cobrado ({soles(venta.total_pagado)}) como egreso del turno abierto, por el mismo método de pago.</span>
+            <span>
+              Devolver al cliente lo cobrado ({soles(netoReembolso)}
+              {descuentoCaja > 0 ? `, descontando ${soles(descuentoCaja)} de descuento en caja` : ""}) como egreso del turno abierto.
+            </span>
           </label>
         )}
       </FormularioAccion>
@@ -109,7 +122,14 @@ export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () 
   const [reembolso, setReembolso] = useState<string | null>(null);
 
   const metodos = useQuery({ queryKey: ["metodos-pago", sucursalId], queryFn: () => ok(api.GET("/metodos-pago", { params: { header: cabecera } })) });
-  const efectivo = metodos.data?.data.find((m) => m.tipo === "EFECTIVO");
+  const descuentos = useQuery({
+    queryKey: ["movimientos", "venta", sucursalId, venta.id],
+    queryFn: () => ok(api.GET("/movimientos-caja", { params: { header: cabecera, query: { venta_id: venta.id, limit: 50 } } })),
+  });
+  const habilitados = (metodos.data?.data ?? []).filter((m) => m.habilitado);
+  const efectivo = habilitados.find((m) => m.tipo === "EFECTIVO");
+  // Sin efectivo habilitado en la sucursal, el reembolso sale por el primer método disponible
+  const metodoReembolso = metodoId || efectivo?.id || habilitados[0]?.id;
 
   const pendiente = (l: Venta["lineas"][number]) => Number(l.cantidad) - Number(l.cantidad_devuelta ?? 0);
   const lineas = venta.lineas.filter((l) => pendiente(l) > 0);
@@ -120,27 +140,36 @@ export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () 
   const factor = suma > 0 ? Number(venta.total) / suma : 0;
   const devuelto = venta.devoluciones.filter((d) => d.estado === "REGISTRADA").reduce((s, d) => s + Number(d.total), 0);
   const yaReembolsado = venta.devoluciones.filter((d) => d.estado === "REGISTRADA").reduce((s, d) => s + Number(d.monto_reembolsado), 0);
+  const descuentoCaja = (descuentos.data?.data ?? [])
+    .filter((m) => m.estado === "REGISTRADO")
+    .reduce((s, m) => s + Number(m.monto), 0);
   let total = elegidas.reduce((s, l) => s + Math.round(Number(l.total) * (Number(cantidades[l.id]) / Number(l.cantidad)) * factor * 100) / 100, 0);
   if (todo) total = Number(venta.total) - devuelto;
   const estimado = Math.max(0, Math.round(total * 100) / 100);
   const saldo = Number(venta.saldo_pendiente ?? 0);
-  const maxReembolsable = Math.max(0, Number(venta.total_pagado) - yaReembolsado);
+  const maxReembolsable = Math.max(0, Math.round((Number(venta.total_pagado) - descuentoCaja - yaReembolsado) * 100) / 100);
   const sugerido = Math.max(0, Math.min(maxReembolsable, Math.round((estimado - saldo) * 100) / 100));
 
   const montoReembolso = reembolso ?? sugerido.toFixed(2);
 
   const accion = useAccion(
-    () => ok(api.POST("/ventas/{id}/devoluciones", {
-      params: { path: { id: venta.id }, header: cabecera },
-      body: {
-        id: uuidv7(),
-        tipo: todo ? "DEVOLUCION_TOTAL" : "DEVOLUCION_PARCIAL",
-        motivo,
-        reintegra_stock: reintegra,
-        lineas: elegidas.map((l) => ({ venta_detalle_id: l.id, cantidad: aCantidad(cantidades[l.id]) })),
-        reembolso: Number(montoReembolso) > 0 ? { metodo_pago_id: metodoId || efectivo!.id, monto: aDinero(montoReembolso) } : undefined,
-      },
-    })),
+    async () => {
+      const conReembolso = Number(montoReembolso) > 0;
+      if (conReembolso && !metodoReembolso) {
+        throw new Error("No hay métodos de pago habilitados en la sucursal para registrar el reembolso");
+      }
+      return ok(api.POST("/ventas/{id}/devoluciones", {
+        params: { path: { id: venta.id }, header: cabecera },
+        body: {
+          id: uuidv7(),
+          tipo: todo ? "DEVOLUCION_TOTAL" : "DEVOLUCION_PARCIAL",
+          motivo,
+          reintegra_stock: reintegra,
+          lineas: elegidas.map((l) => ({ venta_detalle_id: l.id, cantidad: aCantidad(cantidades[l.id]) })),
+          reembolso: conReembolso && metodoReembolso ? { metodo_pago_id: metodoReembolso, monto: aDinero(montoReembolso) } : undefined,
+        },
+      }));
+    },
     { invalidar: INVALIDAR, exito: (d) => `Devolución de ${soles(d.total)} registrada`, alTerminar: onCerrar },
   );
 
@@ -169,12 +198,16 @@ export function DevolverVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () 
           Reingresar los productos al stock
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Campo etiqueta="Reembolso al cliente (S/)" ayuda="0 si no se devuelve dinero">
+          <Campo
+            etiqueta="Reembolso al cliente (S/)"
+            ayuda={descuentoCaja > 0 ? `0 si no se devuelve dinero · Máx. neto ${soles(maxReembolsable)} (descuento caja ${soles(descuentoCaja)})` : "0 si no se devuelve dinero"}
+          >
             <input inputMode="decimal" value={montoReembolso} onChange={(e) => setReembolso(e.target.value)} className={campo} />
           </Campo>
           <Campo etiqueta="Método del reembolso">
-            <select value={metodoId} onChange={(e) => setMetodoId(e.target.value)} className={campo}>
-              {(metodos.data?.data ?? []).filter((m) => m.habilitado).map((m) => <option key={m.id} value={m.tipo === "EFECTIVO" ? "" : m.id}>{m.nombre}</option>)}
+            <select value={metodoReembolso ?? ""} onChange={(e) => setMetodoId(e.target.value)} className={campo} disabled={habilitados.length === 0}>
+              {habilitados.length === 0 && <option value="">Sin métodos habilitados</option>}
+              {habilitados.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
             </select>
           </Campo>
         </div>

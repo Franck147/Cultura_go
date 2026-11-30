@@ -7,6 +7,7 @@ import '../estado/sesion.dart';
 import '../nucleo/dinero.dart';
 import 'componentes.dart';
 import 'tema.dart';
+import '../nucleo/fechas.dart';
 
 final _fmtFecha = DateFormat('dd/MM/yyyy', 'es_PE');
 final _fmtFechaHora = DateFormat('dd/MM/yyyy HH:mm', 'es_PE');
@@ -309,7 +310,7 @@ class _PantallaCuentasPorPagarState extends ConsumerState<PantallaCuentasPorPaga
                               title: Text('${(c['proveedor'] as Map?)?['nombre'] ?? 'Proveedor'} · ${c['concepto'] ?? ''}'),
                               subtitle: Text(
                                 '${c['documento_referencia'] ?? 'Sin doc.'}'
-                                '${c['fecha_vencimiento'] != null ? ' · Vence ${DateTime.tryParse('${c['fecha_vencimiento']}') != null ? _fmtFecha.format(DateTime.parse('${c['fecha_vencimiento']}').toLocal()) : c['fecha_vencimiento']}' : ''}',
+                                '${c['fecha_vencimiento'] != null ? ' · Vence ${DateTime.tryParse('${c['fecha_vencimiento']}') != null ? _fmtFecha.format(DateTime.parse('${c['fecha_vencimiento']}').enLima) : c['fecha_vencimiento']}' : ''}',
                               ),
                               trailing: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -531,7 +532,7 @@ class _DialogoDetalleCxpState extends ConsumerState<_DialogoDetalleCxp> {
                           contentPadding: EdgeInsets.zero,
                           title: Text('${pg['metodo'] ?? ''} ${pg['referencia'] != null ? '· ${pg['referencia']}' : ''}'),
                           subtitle: Text(
-                            '${DateTime.tryParse('${pg['fecha'] ?? ''}') != null ? _fmtFechaHora.format(DateTime.parse('${pg['fecha']}').toLocal()) : ''} · ${pg['usuario'] ?? ''}',
+                            '${DateTime.tryParse('${pg['fecha'] ?? ''}') != null ? _fmtFechaHora.format(DateTime.parse('${pg['fecha']}').enLima) : ''} · ${pg['usuario'] ?? ''}',
                           ),
                           trailing: Text(Dinero.mostrar(Dinero.leer(pg['monto']) ?? 0), style: const TextStyle(fontWeight: FontWeight.w600)),
                         ),

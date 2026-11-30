@@ -4,7 +4,6 @@ import {
   CakeSlice,
   CupSoda,
   FileSpreadsheet,
-  FileText,
   LayoutDashboard,
   Package,
   PackageOpen,
@@ -51,7 +50,6 @@ export const MENU_SECCIONES: SeccionMenu[] = [
     etiqueta: "Comercial & clientes",
     items: [
       { href: "/clientes", etiqueta: "Clientes", icono: Users, visible: (puede) => puede("clientes.ver") },
-      { href: "/cotizaciones", etiqueta: "Cotizaciones", icono: FileText, visible: (puede) => puede("cotizaciones.ver") },
     ],
   },
   {
@@ -115,4 +113,22 @@ export const TODOS_LOS_ITEMS: ItemMenu[] = MENU_SECCIONES.flatMap((s) => s.items
 
 export function esRutaActiva(ruta: string, href: string) {
   return ruta === href || ruta.startsWith(href + "/");
+}
+
+/** Pantallas fuera del menú con su propio permiso (tienen prioridad sobre la sección padre). */
+const RUTAS_EXTRA: { href: string; visible: (puede: Puede) => boolean }[] = [
+  { href: "/reportes/productos-sucursales", visible: (puede) => puede("inventario.ver") },
+  { href: "/perfil", visible: () => true },
+];
+
+/**
+ * ¿El rol puede abrir esta ruta? Usa el permiso del ítem de menú (o de la
+ * pantalla extra) más específico que la contiene; las rutas que no son del
+ * menú quedan permitidas y la API sigue validando cada petición.
+ */
+export function puedeVerRuta(ruta: string, puede: Puede) {
+  const candidatos = [...RUTAS_EXTRA, ...TODOS_LOS_ITEMS].filter((i) => esRutaActiva(ruta, i.href));
+  if (candidatos.length === 0) return true;
+  const masEspecifico = candidatos.reduce((a, b) => (b.href.length > a.href.length ? b : a));
+  return masEspecifico.visible(puede);
 }

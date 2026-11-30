@@ -4,12 +4,24 @@ import {
   COOKIE_ACCESS,
   COOKIE_REFRESH,
   fijarCookiesSesion,
+  ipCliente,
   limpiarCookiesSesion,
+  rechazarOrigenAjeno,
   refrescarTokensBackend,
 } from "@/lib/bff";
 
+// Rutas que entregan o invalidan tokens: solo se usan por /api/auth/* (cookies
+// httpOnly). Por el proxy genérico expondrían los tokens al JavaScript del
+// navegador. El resto de /auth (me, password, recuperar-clave…) sí pasa.
+const RUTAS_BLOQUEADAS = new Set(["auth/login", "auth/refresh", "auth/logout", "auth/contexto", "auth/aceptar-invitacion"]);
+
 async function reenviar(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
+  if (RUTAS_BLOQUEADAS.has(path.join("/").replace(/\/+$/, ""))) {
+    return NextResponse.json({ code: "NO_ENCONTRADO", detail: "Ruta no disponible" }, { status: 404 });
+  }
+  const rechazo = rechazarOrigenAjeno(req);
+  if (rechazo) return rechazo;
   const search = req.nextUrl.search;
   const destino = `${API_INTERNA}/${path.join("/")}${search}`;
 
@@ -27,6 +39,7 @@ async function reenviar(req: NextRequest, context: { params: Promise<{ path: str
     if (accept) h.set("accept", accept);
     const suc = req.headers.get("x-sucursal-id");
     if (suc) h.set("x-sucursal-id", suc);
+    for (const [k, v] of Object.entries(ipCliente(req))) h.set(k, v);
     if (tok) h.set("authorization", `Bearer ${tok}`);
     return fetch(destino, {
       method: req.method,
@@ -50,9 +63,7 @@ async function reenviar(req: NextRequest, context: { params: Promise<{ path: str
     renovados = await refrescarTokensBackend(refresh);
     if (renovados) {
       access = renovados.access_token;
-      if (req.method === "GET") {
-        upstream = await enviarConToken(access);
-      }
+      upstream = await enviarConToken(access);
     }
   }
 

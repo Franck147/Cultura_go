@@ -43,6 +43,106 @@ func (h Inventario) Stock(c *gin.Context) {
 		})})
 }
 
+func mapStockPorSucursal(xs []domain.StockSucursal, verCostos bool) []openapi.StockPorSucursalItem {
+	out := make([]openapi.StockPorSucursalItem, len(xs))
+	for i, s := range xs {
+		item := openapi.StockPorSucursalItem{
+			SucursalId:  s.SucursalID,
+			Sucursal:    s.Sucursal,
+			Disponible:  decimalTxt(s.Disponible),
+			StockMinimo: cantidad(s.StockMinimo),
+			EstadoStock: openapi.EstadoStock(s.Estado),
+			Ubicacion:   opcional(s.Ubicacion),
+			PrecioVenta: dineroP(s.PrecioVenta),
+		}
+		if verCostos {
+			item.CostoPromedio = decimalP(s.CostoPromedio)
+		}
+		out[i] = item
+	}
+	return out
+}
+
+func (h Inventario) StockGlobal(c *gin.Context) {
+	f := domain.FiltroStockGlobal{
+		Texto:       c.Query("q"),
+		CategoriaID: queryID(c, "categoria_id"),
+		MarcaID:     queryID(c, "marca_id"),
+		Limite:      queryEntero(c, "limit", 50),
+		Cursor:      c.Query("cursor"),
+	}
+	if e := queryTexto(c, "estado_stock"); e != nil {
+		estado := domain.EstadoStock(*e)
+		f.Estado = &estado
+	}
+	if b := queryBool(c, "solo_con_stock"); b != nil {
+		f.SoloConStock = *b
+	}
+	p, verCostos, err := h.Svc.StockGlobal(c.Request.Context(), f)
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.PaginaStockGlobal{
+		NextCursor: siguiente(p.Siguiente),
+		Data: mapear(p.Items, func(it domain.StockGlobalItem) openapi.StockGlobalItem {
+			r := openapi.StockGlobalItem{
+				VarianteId:       it.VarianteID,
+				ProductoId:       it.ProductoID,
+				SkuId:            it.SkuID,
+				Sku:              opcional(it.Sku),
+				Producto:         it.Producto,
+				Variante:         opcional(it.Variante),
+				Categoria:        opcional(it.Categoria),
+				Marca:            opcional(it.Marca),
+				Codigo:           opcional(it.Codigo),
+				CodigosBarra:     &it.CodigosBarra,
+				Linea:            &it.Linea,
+				Tipo:             &it.Tipo,
+				PrecioVenta:      dineroP(&it.PrecioVenta),
+				ImagenUrl:        opcional(it.ImagenURL),
+				UnidadMedida:     it.UnidadMedida,
+				TotalDisponible:  decimalTxt(it.TotalDisponible),
+				StockMinimoTotal: cantidad(it.StockMinimoTotal),
+				EstadoGlobal:     openapi.EstadoStock(it.EstadoGlobal),
+				PorSucursal:      mapStockPorSucursal(it.PorSucursal, verCostos),
+			}
+			if verCostos {
+				r.ValorTotal = dineroP(it.ValorTotal)
+			}
+			return r
+		}),
+	})
+}
+
+func (h Inventario) StockProductoSucursales(c *gin.Context) {
+	id, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
+	res, verCostos, err := h.Svc.StockProductoSucursales(c.Request.Context(), id)
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.StockProductoSucursales{
+		ProductoId: res.ProductoID,
+		Producto:   res.Producto,
+		ImagenUrl:  opcional(res.ImagenURL),
+		Variantes: mapear(res.Variantes, func(v domain.StockVarianteSucursales) openapi.StockVarianteSucursales {
+			return openapi.StockVarianteSucursales{
+				VarianteId:      v.VarianteID,
+				Variante:        opcional(v.Variante),
+				SkuId:           v.SkuID,
+				Sku:             opcional(v.Sku),
+				TotalDisponible: decimalTxt(v.TotalDisponible),
+				EstadoGlobal:    openapi.EstadoStock(v.EstadoGlobal),
+				PorSucursal:     mapStockPorSucursal(v.PorSucursal, verCostos),
+			}
+		}),
+	})
+}
+
 func (h Inventario) ConfigurarStock(c *gin.Context) {
 	sku, ok := paramID(c, "sku_id")
 	var req openapi.StockConfig

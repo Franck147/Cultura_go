@@ -16,11 +16,15 @@ import (
 
 const urlDecolectaDefecto = "https://api.decolecta.com/v1/reniec/dni"
 
-type ProveedorEmpresaFunc func(ctx context.Context, empresaID shared.ID) (token, endpoint string, ok bool, err error)
+// ProveedorEmpresaFunc lee la integración CONSULTA_DNI de la empresa: token,
+// endpoint y proveedor (DECOLECTA o APISPERU; vacío = deducir de la URL).
+type ProveedorEmpresaFunc func(ctx context.Context, empresaID shared.ID) (token, endpoint, proveedor string, ok bool, err error)
 
+// Decolecta consulta el DNI en RENIEC a través de Decolecta o de apisperu.
 type Decolecta struct {
 	URLBase          string
 	Token            string
+	Proveedor        string // por defecto (variable DNI_API_PROVEEDOR); vacío = deducir de la URL
 	Cliente          *http.Client
 	ProveedorEmpresa ProveedorEmpresaFunc
 }
@@ -28,12 +32,21 @@ type Decolecta struct {
 var _ clientes.Consultor = (*Decolecta)(nil)
 
 func NuevoDecolecta(urlBase, token string, proveedor ProveedorEmpresaFunc) *Decolecta {
+	return NuevoConsultorDocumentos(urlBase, token, "", proveedor)
+}
+
+// NuevoConsultorDocumentos crea el consultor con un proveedor por defecto.
+func NuevoConsultorDocumentos(urlBase, token, proveedorDefecto string, proveedor ProveedorEmpresaFunc) *Decolecta {
+	if strings.TrimSpace(urlBase) == "" && proveedorDe(proveedorDefecto, "") == ProveedorApisperu {
+		urlBase = urlApisperuDefecto
+	}
 	if strings.TrimSpace(urlBase) == "" {
 		urlBase = urlDecolectaDefecto
 	}
 	return &Decolecta{
 		URLBase:          strings.TrimRight(urlBase, "/"),
 		Token:            strings.TrimSpace(token),
+		Proveedor:        proveedorDefecto,
 		Cliente:          &http.Client{Timeout: 8 * time.Second},
 		ProveedorEmpresa: proveedor,
 	}
@@ -45,23 +58,28 @@ func (d *Decolecta) Consultar(ctx context.Context, tipo, numero string) (cliente
 			shared.ErrorCampo{Campo: "tipo", Mensaje: "debe ser DNI"})
 	}
 
-	token, endpoint := d.Token, d.URLBase
+	token, endpoint, proveedor := d.Token, d.URLBase, d.Proveedor
 	if d.ProveedorEmpresa != nil {
 		if actor, ok := application.ActorDesde(ctx); ok && actor.EmpresaID != (shared.ID{}) {
-			t, u, encontrado, err := d.ProveedorEmpresa(ctx, actor.EmpresaID)
+			t, u, p, encontrado, err := d.ProveedorEmpresa(ctx, actor.EmpresaID)
 			if err != nil {
 				return clientes.ConsultaDocumento{}, nil, err
 			}
 			if encontrado && strings.TrimSpace(t) != "" {
 				token = strings.TrimSpace(t)
-				if strings.TrimSpace(u) != "" {
-					endpoint = strings.TrimRight(strings.TrimSpace(u), "/")
+				proveedor = p
+				endpoint = strings.TrimRight(strings.TrimSpace(u), "/")
+				if endpoint == "" && proveedorDe(p, "") != ProveedorApisperu {
+					endpoint = urlDecolectaDefecto
 				}
 			}
 		}
 	}
 	if token == "" {
-		return clientes.ConsultaDocumento{}, nil, shared.ServicioExterno("La consulta de DNI no está configurada: falta token de Decolecta")
+		return clientes.ConsultaDocumento{}, nil, shared.ServicioExterno("La consulta de DNI no está configurada: agrega el token en Configuración → Integraciones")
+	}
+	if proveedorDe(proveedor, endpoint) == ProveedorApisperu {
+		return d.consultarApisperu(ctx, endpoint, token, numero)
 	}
 
 	u, err := url.Parse(endpoint)
@@ -79,11 +97,7 @@ func (d *Decolecta) Consultar(ctx context.Context, tipo, numero string) (cliente
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 
-	hc := d.Cliente
-	if hc == nil {
-		hc = &http.Client{Timeout: 8 * time.Second}
-	}
-	resp, err := hc.Do(req)
+	resp, err := d.cliente().Do(req)
 	if err != nil {
 		return clientes.ConsultaDocumento{}, nil, shared.ServicioExterno("Error de conexión al consultar RENIEC")
 	}
@@ -158,6 +172,13 @@ func parsearDecolecta(numero string, crudo []byte) (clientes.ConsultaDocumento, 
 		Fuente:            "RENIEC",
 		Proveedor:         "decolecta",
 	}, true
+}
+
+func (d *Decolecta) cliente() *http.Client {
+	if d.Cliente != nil {
+		return d.Cliente
+	}
+	return &http.Client{Timeout: 8 * time.Second}
 }
 
 func primeroNoVacio(vs ...string) string {

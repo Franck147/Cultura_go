@@ -897,6 +897,25 @@ export interface paths {
         patch: operations["actualizarProducto"];
         trace?: never;
     };
+    "/productos/{id}/stock-sucursales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Stock detallado de cada variante del producto en todas las sucursales permitidas */
+        get: operations["stockProductoSucursales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/productos/{id}/imagenes": {
         parameters: {
             query?: never;
@@ -995,6 +1014,23 @@ export interface paths {
         };
         /** Stock disponible por variante en la sucursal */
         get: operations["listarStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventario/stock-global": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inventario consolidado con el desglose exacto en cada sucursal permitida */
+        get: operations["listarStockGlobal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1423,10 +1459,30 @@ export interface paths {
         get: operations["obtenerCliente"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Elimina el cliente (borrado lógico; su historial de ventas se conserva) */
+        delete: operations["eliminarCliente"];
         options?: never;
         head?: never;
         patch: operations["actualizarCliente"];
+        trace?: never;
+    };
+    "/clientes/{id}/compras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Compras del cliente en todas las sucursales permitidas al usuario (más recientes primero) */
+        get: operations["comprasCliente"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/consultas/dni/{numero}": {
@@ -1684,7 +1740,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Widgets de Inicio para la sucursal y fecha de negocio */
+        /** Widgets de Inicio para la sucursal o consolidado multi-sucursal y fecha de negocio */
         get: operations["obtenerDashboard"];
         put?: never;
         post?: never;
@@ -1862,6 +1918,141 @@ export interface paths {
             cookie?: never;
         };
         get: operations["reporteCompras"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/resumen-financiero": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reporteResumenFinanciero"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/bitacora-movimientos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bitácora unificada y clasificada de todos los movimientos (ventas, caja, inventario, compras, producción) */
+        get: operations["reporteBitacoraMovimientos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/movimientos-inventario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Movimientos globales de Kardex de todos los productos en el período */
+        get: operations["reporteMovimientosInventario"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/movimientos-caja": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Movimientos de caja (ingresos, egresos, gastos operativos y descuentos) */
+        get: operations["reporteMovimientosCaja"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/devoluciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Devoluciones parciales, totales y anulaciones registradas */
+        get: operations["reporteDevoluciones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/ajustes-transferencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ajustes de inventario, mermas, conteos y transferencias entre sucursales */
+        get: operations["reporteAjustesTransferencias"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/producciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Producciones por lote de postres y consumo de insumos */
+        get: operations["reporteProducciones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reportes/cuentas-por-pagar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cuentas por pagar a proveedores y estado de pagos */
+        get: operations["reporteCuentasPorPagar"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2067,6 +2258,16 @@ export interface components {
         Referencia: {
             id: components["schemas"]["Uuid"];
             nombre: string;
+        };
+        /** @description Datos de la sucursal impresos en el comprobante (siempre los vigentes) */
+        SucursalTicket: {
+            id: components["schemas"]["Uuid"];
+            nombre: string;
+            direccion?: string | null;
+            /** @description Distrito - Provincia - Departamento */
+            localidad?: string | null;
+            telefono?: string | null;
+            email?: string | null;
         };
         /**
          * @description Tipo de documento (1 DNI, 6 RUC, 4 CE, 7 pasaporte, 0 sin documento)
@@ -2410,6 +2611,8 @@ export interface components {
             ubigeo?: string | null;
             telefono?: string | null;
             email?: string | null;
+            /** @description Distrito - Provincia - Departamento del ubigeo (para mostrar y para el ticket) */
+            localidad?: string | null;
             es_principal: boolean;
             activo: boolean;
         };
@@ -2424,13 +2627,14 @@ export interface components {
             /** @default false */
             es_principal: boolean;
         };
+        /** @description Campos omitidos no cambian; dirección, ubigeo, teléfono o correo vacíos ("") se quitan. */
         SucursalActualizar: {
             codigo?: string;
             nombre?: string;
             direccion?: string;
             ubigeo?: string;
             telefono?: string;
-            /** Format: email */
+            /** @description Correo de la sucursal; vacío para quitarlo */
             email?: string;
             es_principal?: boolean;
             activo?: boolean;
@@ -2807,10 +3011,13 @@ export interface components {
                 variante_id: components["schemas"]["Uuid"];
                 cantidad: components["schemas"]["Cantidad"];
             }[];
+            /** @description Al crear, los precios por sucursal de la variante. Al editar se combinan con los existentes: los listados se agregan o actualizan y el resto se conserva (use quitar_precios_sucursal para quitarlos). */
             precios_sucursal?: {
                 sucursal_id: components["schemas"]["Uuid"];
                 precio_venta: components["schemas"]["Dinero"];
             }[];
+            /** @description Sucursales cuyo precio especial se elimina (vuelven al precio de venta general) */
+            quitar_precios_sucursal?: components["schemas"]["Uuid"][];
             inventario_inicial?: components["schemas"]["InventarioInicial"][];
             es_principal?: boolean;
             activo?: boolean;
@@ -2852,8 +3059,12 @@ export interface components {
             rendimiento?: components["schemas"]["Cantidad"];
             categoria_id?: components["schemas"]["Uuid"];
             marca_id?: components["schemas"]["Uuid"];
+            /** @description Deja el producto sin categoría */
+            quitar_categoria?: boolean;
+            /** @description Deja el producto sin marca */
+            quitar_marca?: boolean;
             activo?: boolean;
-            /** @description Con id se actualiza; sin id se crea. Las omitidas no cambian. */
+            /** @description Con id se actualiza; sin id se crea. Las omitidas no cambian. En las de texto opcional (nombre_corto, descripcion, codigo, nombre) una cadena vacía borra el valor. */
             variantes?: components["schemas"]["VarianteInput"][];
             variantes_eliminar?: components["schemas"]["Uuid"][];
         };
@@ -2945,6 +3156,61 @@ export interface components {
             stock_maximo?: components["schemas"]["Cantidad"];
             ubicacion?: string;
         };
+        StockPorSucursalItem: {
+            sucursal_id: components["schemas"]["Uuid"];
+            sucursal: string;
+            disponible: components["schemas"]["Decimal"];
+            stock_minimo: components["schemas"]["Cantidad"];
+            estado_stock: components["schemas"]["EstadoStock"];
+            ubicacion?: string | null;
+            costo_promedio?: components["schemas"]["Decimal"];
+            /** @description Precio vigente en esa sucursal (el especial de la sede o el general) */
+            precio_venta?: components["schemas"]["Dinero"];
+        };
+        StockGlobalItem: {
+            variante_id: components["schemas"]["Uuid"];
+            producto_id: components["schemas"]["Uuid"];
+            sku_id?: components["schemas"]["Uuid"];
+            sku?: string | null;
+            producto: string;
+            variante?: string | null;
+            categoria?: string | null;
+            marca?: string | null;
+            /** @description Código interno de la variante */
+            codigo?: string | null;
+            codigos_barra?: string[];
+            /** @description GENERAL, BATIDO, POSTRE o INSUMO */
+            linea?: string;
+            /** @description BIEN, SERVICIO o COMBO */
+            tipo?: string;
+            precio_venta?: components["schemas"]["Dinero"];
+            imagen_url?: string | null;
+            unidad_medida: string;
+            total_disponible: components["schemas"]["Decimal"];
+            stock_minimo_total: components["schemas"]["Cantidad"];
+            estado_global: components["schemas"]["EstadoStock"];
+            valor_total?: components["schemas"]["Dinero"];
+            por_sucursal: components["schemas"]["StockPorSucursalItem"][];
+        };
+        PaginaStockGlobal: {
+            data: components["schemas"]["StockGlobalItem"][];
+            next_cursor?: string | null;
+        };
+        StockVarianteSucursales: {
+            variante_id: components["schemas"]["Uuid"];
+            variante?: string | null;
+            sku_id?: components["schemas"]["Uuid"];
+            sku?: string | null;
+            total_disponible: components["schemas"]["Decimal"];
+            estado_global: components["schemas"]["EstadoStock"];
+            por_sucursal: components["schemas"]["StockPorSucursalItem"][];
+        };
+        StockProductoSucursales: {
+            producto_id: components["schemas"]["Uuid"];
+            producto: string;
+            imagen_url?: string | null;
+            variantes: components["schemas"]["StockVarianteSucursales"][];
+        };
         /** @description Los campos de costo solo se incluyen con el permiso productos.ver_costos */
         MovimientoKardex: {
             id: components["schemas"]["Uuid"];
@@ -2962,7 +3228,7 @@ export interface components {
             saldo_costo_promedio?: components["schemas"]["Decimal"];
             saldo_valorizado?: components["schemas"]["Decimal"];
             /** @enum {string|null} */
-            documento_tipo?: "VENTA" | "DEVOLUCION" | "COMPRA" | "TRANSFERENCIA" | "AJUSTE" | null;
+            documento_tipo?: "VENTA" | "DEVOLUCION" | "COMPRA" | "TRANSFERENCIA" | "AJUSTE" | "PRODUCCION" | null;
             /** @example T001-123 */
             documento?: string | null;
             usuario?: string | null;
@@ -3268,7 +3534,7 @@ export interface components {
             es_offline: boolean;
             fecha_emision: components["schemas"]["FechaHora"];
             fecha_negocio: components["schemas"]["Fecha"];
-            sucursal: components["schemas"]["Referencia"];
+            sucursal: components["schemas"]["SucursalTicket"];
             caja_id?: components["schemas"]["Uuid"];
             turno_caja_id?: components["schemas"]["Uuid"];
             usuario: components["schemas"]["Referencia"];
@@ -3278,6 +3544,7 @@ export interface components {
                 tipo_documento?: components["schemas"]["TipoDocumentoIdentidad"];
                 numero_documento?: string | null;
                 nombre?: string;
+                telefono?: string | null;
             } | null;
             moneda: string;
             subtotal: components["schemas"]["Dinero"];
@@ -3306,6 +3573,8 @@ export interface components {
             usuario: string;
             cantidad_items: number;
             es_offline?: boolean;
+            sucursal_id?: components["schemas"]["Uuid"];
+            sucursal?: string;
         };
         VentasResumen: {
             cantidad_ventas: number;
@@ -3567,11 +3836,19 @@ export interface components {
         };
         Dashboard: {
             fecha: components["schemas"]["Fecha"];
-            sucursal_id: components["schemas"]["Uuid"];
+            sucursal_id?: components["schemas"]["Uuid"];
+            consolidado: boolean;
             jornada?: components["schemas"]["Jornada"];
             total_vendido: components["schemas"]["Dinero"];
             cantidad_ventas: number;
             ticket_promedio: components["schemas"]["Dinero"];
+            resumen_mes: {
+                ingresos: components["schemas"]["Dinero"];
+                gastos_operativos: components["schemas"]["Dinero"];
+                descuentos: components["schemas"]["Dinero"];
+                utilidad: components["schemas"]["Dinero"];
+                clientes_activos: number;
+            };
             cobros_por_metodo: {
                 metodo: string;
                 tipo: components["schemas"]["TipoMetodoPago"];
@@ -3581,6 +3858,12 @@ export interface components {
             /** @description Últimos 7 días de negocio */
             tendencia: {
                 fecha: components["schemas"]["Fecha"];
+                total: components["schemas"]["Dinero"];
+            }[];
+            /** @description Últimos 6 meses de negocio */
+            tendencia_mensual: {
+                mes: string;
+                etiqueta: string;
                 total: components["schemas"]["Dinero"];
             }[];
             top_productos: {
@@ -4028,6 +4311,222 @@ export interface components {
             hasta: components["schemas"]["Fecha"];
             total_compras: components["schemas"]["Dinero"];
             items: components["schemas"]["ReporteCompraItem"][];
+        };
+        ReporteFinancieroTendenciaItem: {
+            fecha: components["schemas"]["Fecha"];
+            total: components["schemas"]["Dinero"];
+        };
+        ReporteFinancieroCajeroItem: {
+            usuario_id: components["schemas"]["Uuid"];
+            nombre: string;
+            email: string;
+            rol: string;
+            cantidad_ventas: number;
+            total_recaudado: components["schemas"]["Dinero"];
+            ticket_promedio: components["schemas"]["Dinero"];
+            efectivo: components["schemas"]["Dinero"];
+            tarjeta: components["schemas"]["Dinero"];
+            yape_plin: components["schemas"]["Dinero"];
+            transferencia: components["schemas"]["Dinero"];
+            otros: components["schemas"]["Dinero"];
+            participacion_porc: number;
+        };
+        ReporteFinancieroTicketItem: {
+            id: components["schemas"]["Uuid"];
+            numero_completo: string;
+            fecha_emision: components["schemas"]["FechaHora"];
+            sucursal: string;
+            cajero: string;
+            rol_cajero: string;
+            cliente: string;
+            documento_cliente: string;
+            metodo_pago: string;
+            subtotal: components["schemas"]["Dinero"];
+            descuento: components["schemas"]["Dinero"];
+            total: components["schemas"]["Dinero"];
+            cantidad_articulos: components["schemas"]["Cantidad"];
+            detalle_productos: string;
+        };
+        ReporteResumenFinanciero: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            ventas_brutas: components["schemas"]["Dinero"];
+            total_descuentos: components["schemas"]["Dinero"];
+            ventas_netas: components["schemas"]["Dinero"];
+            cantidad_ventas: number;
+            ticket_promedio: components["schemas"]["Dinero"];
+            gastos_operativos: components["schemas"]["Dinero"];
+            gastos_descuentos: components["schemas"]["Dinero"];
+            total_gastos: components["schemas"]["Dinero"];
+            utilidad_neta: components["schemas"]["Dinero"];
+            margen_rentabilidad: number;
+            clientes_activos: number;
+            tendencia_diaria: components["schemas"]["ReporteFinancieroTendenciaItem"][];
+            por_metodo: components["schemas"]["ReporteVentaMetodoItem"][];
+            por_cajero: components["schemas"]["ReporteFinancieroCajeroItem"][];
+            /** @description En JSON, los 500 más recientes; el CSV (?formato=csv) incluye todos los del período */
+            tickets: components["schemas"]["ReporteFinancieroTicketItem"][];
+            /** @description true si el período tiene más tickets que los listados (descargue el CSV para verlos todos) */
+            tickets_truncados?: boolean;
+        };
+        ReporteBitacoraResumenItem: {
+            categoria: string;
+            cantidad: number;
+            monto_total: components["schemas"]["Dinero"];
+        };
+        ReporteBitacoraItem: {
+            id: components["schemas"]["Uuid"];
+            fecha: components["schemas"]["FechaHora"];
+            sucursal: string;
+            categoria: string;
+            subtipo: string;
+            referencia: string;
+            descripcion: string;
+            usuario: string;
+            monto?: components["schemas"]["Dinero"];
+            cantidad?: components["schemas"]["Decimal"];
+            estado: string;
+        };
+        ReporteBitacoraMovimientos: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_registros: number;
+            resumen_categorias: components["schemas"]["ReporteBitacoraResumenItem"][];
+            items: components["schemas"]["ReporteBitacoraItem"][];
+        };
+        ReporteMovimientoInventarioItem: {
+            id: components["schemas"]["Uuid"];
+            fecha: components["schemas"]["FechaHora"];
+            sucursal: string;
+            sku: string;
+            producto: string;
+            lote?: string | null;
+            tipo: string;
+            entrada?: components["schemas"]["Cantidad"];
+            salida?: components["schemas"]["Cantidad"];
+            saldo_cantidad: components["schemas"]["Decimal"];
+            costo_unitario?: components["schemas"]["Decimal"];
+            costo_total?: components["schemas"]["Decimal"];
+            documento_tipo?: string | null;
+            documento?: string | null;
+            usuario?: string | null;
+            observacion?: string | null;
+        };
+        ReporteMovimientosInventario: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_entradas: components["schemas"]["Decimal"];
+            total_salidas: components["schemas"]["Decimal"];
+            total_valorizado?: components["schemas"]["Dinero"];
+            items: components["schemas"]["ReporteMovimientoInventarioItem"][];
+        };
+        ReporteConceptoCajaItem: {
+            concepto: string;
+            tipo: components["schemas"]["TipoMovimientoCaja"];
+            operaciones: number;
+            total: components["schemas"]["Dinero"];
+        };
+        ReporteMovimientoCajaItem: {
+            id: components["schemas"]["Uuid"];
+            fecha: components["schemas"]["FechaHora"];
+            sucursal: string;
+            tipo: components["schemas"]["TipoMovimientoCaja"];
+            concepto: string;
+            metodo_pago: string;
+            monto: components["schemas"]["Dinero"];
+            estado: string;
+            descripcion?: string | null;
+            documento_ref?: string | null;
+            usuario: string;
+        };
+        ReporteMovimientosCaja: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_ingresos: components["schemas"]["Dinero"];
+            total_egresos: components["schemas"]["Dinero"];
+            neto: components["schemas"]["Dinero"];
+            por_concepto: components["schemas"]["ReporteConceptoCajaItem"][];
+            items: components["schemas"]["ReporteMovimientoCajaItem"][];
+        };
+        ReporteDevolucionItem: {
+            id: components["schemas"]["Uuid"];
+            fecha: components["schemas"]["FechaHora"];
+            sucursal: string;
+            tipo: string;
+            numero_venta: string;
+            cliente: string;
+            motivo: string;
+            reintegra_stock: boolean;
+            total: components["schemas"]["Dinero"];
+            monto_reembolsado: components["schemas"]["Dinero"];
+            usuario: string;
+        };
+        ReporteDevoluciones: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_devuelto: components["schemas"]["Dinero"];
+            total_reembolsado: components["schemas"]["Dinero"];
+            cantidad: number;
+            items: components["schemas"]["ReporteDevolucionItem"][];
+        };
+        ReporteAjusteTransferenciaItem: {
+            id: components["schemas"]["Uuid"];
+            clase: string;
+            fecha: components["schemas"]["FechaHora"];
+            sucursal_origen: string;
+            sucursal_destino?: string | null;
+            numero: number;
+            subtipo: string;
+            estado: string;
+            usuario: string;
+            motivo?: string | null;
+            cantidad_lineas: number;
+        };
+        ReporteAjustesTransferencias: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_ajustes: number;
+            total_transferencias: number;
+            items: components["schemas"]["ReporteAjusteTransferenciaItem"][];
+        };
+        ReporteProduccionItem: {
+            id: components["schemas"]["Uuid"];
+            fecha: components["schemas"]["FechaHora"];
+            sucursal: string;
+            producto: string;
+            cantidad: components["schemas"]["Decimal"];
+            costo_unitario?: components["schemas"]["Decimal"];
+            costo_total?: components["schemas"]["Dinero"];
+            usuario: string;
+            observacion?: string | null;
+        };
+        ReporteProducciones: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_tandas: number;
+            total_unidades: components["schemas"]["Decimal"];
+            costo_total?: components["schemas"]["Dinero"];
+            items: components["schemas"]["ReporteProduccionItem"][];
+        };
+        ReporteCuentaPorPagarItem: {
+            id: components["schemas"]["Uuid"];
+            sucursal: string;
+            proveedor: string;
+            documento?: string | null;
+            fecha_emision: components["schemas"]["Fecha"];
+            fecha_vencimiento: components["schemas"]["Fecha"];
+            estado: string;
+            monto_total: components["schemas"]["Dinero"];
+            monto_pagado: components["schemas"]["Dinero"];
+            saldo: components["schemas"]["Dinero"];
+        };
+        ReporteCuentasPorPagar: {
+            desde: components["schemas"]["Fecha"];
+            hasta: components["schemas"]["Fecha"];
+            total_facturado: components["schemas"]["Dinero"];
+            total_pagado: components["schemas"]["Dinero"];
+            saldo_pendiente: components["schemas"]["Dinero"];
+            items: components["schemas"]["ReporteCuentaPorPagarItem"][];
         };
         RecuperarClaveRequest: {
             /** Format: email */
@@ -6369,6 +6868,33 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    stockProductoSucursales: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stock multi-sucursal del producto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockProductoSucursales"];
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
+            default: components["responses"]["Error"];
+        };
+    };
     agregarImagenProducto: {
         parameters: {
             query?: never;
@@ -6568,6 +7094,40 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listarStockGlobal: {
+        parameters: {
+            query?: {
+                /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
+                q?: components["parameters"]["Busqueda"];
+                categoria_id?: components["schemas"]["Uuid"];
+                marca_id?: components["schemas"]["Uuid"];
+                estado_stock?: components["schemas"]["EstadoStock"];
+                solo_con_stock?: boolean;
+                limit?: components["parameters"]["Limite"];
+                /** @description Valor opaco `next_cursor` de la página anterior */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stock multi-sucursal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaStockGlobal"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     configurarStock: {
         parameters: {
             query?: never;
@@ -6761,7 +7321,10 @@ export interface operations {
     obtenerAjuste: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -6872,7 +7435,10 @@ export interface operations {
     obtenerTransferencia: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -7018,7 +7584,10 @@ export interface operations {
     obtenerCompra: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -7210,7 +7779,10 @@ export interface operations {
     obtenerVenta: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -7446,6 +8018,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    eliminarCliente: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cliente eliminado */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NoEncontrado"];
+            422: components["responses"]["ReglaNegocio"];
+            default: components["responses"]["Error"];
+        };
+    };
     actualizarCliente: {
         parameters: {
             query?: never;
@@ -7472,6 +8067,34 @@ export interface operations {
             };
             404: components["responses"]["NoEncontrado"];
             409: components["responses"]["Conflicto"];
+            default: components["responses"]["Error"];
+        };
+    };
+    comprasCliente: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limite"];
+                /** @description Valor opaco `next_cursor` de la página anterior */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ventas del cliente */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaVentas"];
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
             default: components["responses"]["Error"];
         };
     };
@@ -7813,7 +8436,10 @@ export interface operations {
     obtenerTurno: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -7837,7 +8463,10 @@ export interface operations {
     resumenTurno: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -8023,9 +8652,9 @@ export interface operations {
             query?: {
                 fecha?: components["schemas"]["Fecha"];
             };
-            header: {
-                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
-                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
             };
             path?: never;
             cookie?: never;
@@ -8377,6 +9006,285 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    reporteResumenFinanciero: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                usuario_id?: components["schemas"]["Uuid"];
+                metodo_pago_id?: components["schemas"]["Uuid"];
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumen financiero integral, rendimiento por cajero y detalle de tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteResumenFinanciero"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteBitacoraMovimientos: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                categoria?: "TODOS" | "VENTAS" | "CAJA" | "INVENTARIO" | "COMPRAS" | "PRODUCCION";
+                usuario_id?: components["schemas"]["Uuid"];
+                /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
+                q?: components["parameters"]["Busqueda"];
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bitácora unificada de movimientos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteBitacoraMovimientos"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteMovimientosInventario: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                tipo?: string;
+                sku_id?: components["schemas"]["Uuid"];
+                usuario_id?: components["schemas"]["Uuid"];
+                /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
+                q?: components["parameters"]["Busqueda"];
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Movimientos de inventario */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteMovimientosInventario"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteMovimientosCaja: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                tipo?: "INGRESO" | "EGRESO";
+                concepto_id?: components["schemas"]["Uuid"];
+                metodo_pago_id?: components["schemas"]["Uuid"];
+                usuario_id?: components["schemas"]["Uuid"];
+                estado?: "REGISTRADO" | "ANULADO";
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Movimientos de caja */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteMovimientosCaja"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteDevoluciones: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                tipo?: "DEVOLUCION_PARCIAL" | "DEVOLUCION_TOTAL" | "ANULACION";
+                usuario_id?: components["schemas"]["Uuid"];
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Devoluciones y anulaciones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteDevoluciones"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteAjustesTransferencias: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                clase?: "TODOS" | "AJUSTES" | "TRANSFERENCIAS";
+                subtipo?: string;
+                estado?: string;
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ajustes y transferencias */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteAjustesTransferencias"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteProducciones: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                usuario_id?: components["schemas"]["Uuid"];
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Producciones registradas */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteProducciones"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reporteCuentasPorPagar: {
+        parameters: {
+            query?: {
+                /** @description Fecha de negocio inicial (incluida) */
+                desde?: components["parameters"]["Desde"];
+                /** @description Fecha de negocio final (incluida) */
+                hasta?: components["parameters"]["Hasta"];
+                estado?: components["schemas"]["EstadoCuentaPorPagar"];
+                proveedor_id?: components["schemas"]["Uuid"];
+                limit?: number;
+                formato?: components["parameters"]["FormatoReporte"];
+            };
+            header?: {
+                /** @description Sucursal a consultar; si se omite consolida las sucursales permitidas */
+                "X-Sucursal-Id"?: components["parameters"]["SucursalOpcional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cuentas por pagar */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteCuentasPorPagar"];
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     syncEstado: {
         parameters: {
             query?: never;
@@ -8524,7 +9432,10 @@ export interface operations {
     obtenerCotizacion: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -8674,7 +9585,10 @@ export interface operations {
     obtenerCuentaPorPagar: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
             path: {
                 id: components["parameters"]["Id"];
             };

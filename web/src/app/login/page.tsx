@@ -25,7 +25,7 @@ export default function Login() {
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    if (sesion) router.replace("/inicio");
+    if (sesion) router.replace(destinoTrasLogin());
   }, [sesion, router]);
 
   async function entrar(e: React.FormEvent) {
@@ -35,7 +35,7 @@ export default function Login() {
     try {
       const r = await loginBff(email, password);
       establecerSesion(r.perfil, r.empresas);
-      router.replace("/inicio");
+      router.replace(destinoTrasLogin());
     } catch (err) {
       setError(err instanceof ErrorApi && err.status === 400 ? new ErrorApi(400, err.codigo, "Revise el correo y la contraseña (mínimo 8 caracteres)") : err);
     } finally {
@@ -124,4 +124,11 @@ export default function Login() {
       </section>
     </main>
   );
+}
+
+/** Ruta interna a la que volver tras iniciar sesión (?siguiente=…); nunca otro sitio. */
+function destinoTrasLogin() {
+  if (typeof window === "undefined") return "/inicio";
+  const s = new URLSearchParams(window.location.search).get("siguiente") ?? "";
+  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") && !s.startsWith("/login") ? s : "/inicio";
 }

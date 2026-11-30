@@ -86,7 +86,7 @@ function DetalleCxpModal({ id, onCerrar }: { id: string; onCerrar: () => void })
   const { id: sucId, cabecera, sesion } = useSucursal();
   const qc = useQueryClient();
   const puedeGestionar = tienePermiso(sesion, "cxp.gestionar");
-  const det = useQuery({ queryKey: ["cxp-det", id], queryFn: () => ok(api.GET("/cuentas-por-pagar/{id}", { params: { path: { id } } })) });
+  const det = useQuery({ queryKey: ["cxp-det", id], queryFn: () => ok(api.GET("/cuentas-por-pagar/{id}", { params: { path: { id }, header: cabecera } })) });
   const metodos = useQuery({ queryKey: ["metodos-sucursal", sucId], enabled: puedeGestionar && !!sucId, queryFn: () => ok(api.GET("/sucursales/{id}/metodos-pago", { params: { path: { id: sucId } } })) });
 
   const [pagarAbierto, setPagarAbierto] = useState(false);
@@ -112,7 +112,7 @@ function DetalleCxpModal({ id, onCerrar }: { id: string; onCerrar: () => void })
         }),
       ),
     {
-      invalidar: ["cxp", "caja", "dashboard", "compras"],
+      invalidar: ["cxp", "cajas", "dashboard", "compras"],
       exito: "Abono registrado",
       alTerminar: () => {
         void qc.invalidateQueries({ queryKey: ["cxp-det", id] });

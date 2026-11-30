@@ -28,7 +28,7 @@ func TestClientes(t *testing.T) {
 	r := kc.llamar(t, http.MethodPost, "/clientes", nuevo)
 	esperar(t, r, http.StatusCreated)
 	rosa := clienteDe(t, r)
-	if rosa.NombreRazonSocial != "Rosa Quispe" || dineroDe(rosa.Email) != "rosa@correo.pe" || rosa.FuenteDatos != "MANUAL" ||
+	if rosa.NombreRazonSocial != "ROSA QUISPE" || dineroDe(rosa.Email) != "rosa@correo.pe" || rosa.FuenteDatos != "MANUAL" ||
 		rosa.Metricas == nil || *rosa.Metricas.Compras != 0 {
 		t.Errorf("cliente creado: %+v", rosa)
 	}
@@ -51,7 +51,7 @@ func TestClientes(t *testing.T) {
 	esperarError(t, kc.llamar(t, http.MethodPatch, "/clientes/"+id, map[string]any{"telefono": "900000000"}), http.StatusForbidden, "SIN_PERMISO")
 	r = ka.llamar(t, http.MethodPatch, "/clientes/"+id, map[string]any{"telefono": "955444333", "limite_credito": "300.00", "notas": "Prefiere Yape"})
 	esperar(t, r, http.StatusOK)
-	if c := clienteDe(t, r); c.NombreRazonSocial != "Rosa Quispe" || dineroDe(c.Telefono) != "955444333" || dineroDe(c.LimiteCredito) != "300.00" {
+	if c := clienteDe(t, r); c.NombreRazonSocial != "ROSA QUISPE" || dineroDe(c.Telefono) != "955444333" || dineroDe(c.LimiteCredito) != "300.00" {
 		t.Errorf("edición parcial: %+v", c)
 	}
 	esperarError(t, ka.llamar(t, http.MethodPatch, "/clientes/"+id, map[string]any{"numero_documento": "12345678"}), http.StatusConflict, "DUPLICADO")

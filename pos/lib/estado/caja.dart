@@ -43,7 +43,7 @@ class TurnoLocal {
   factory TurnoLocal.deApi(Map<String, dynamic> t) => TurnoLocal(
         id: t['id'] as String,
         jornadaId: t['jornada_id'] as String?,
-        abiertoEn: DateTime.parse(t['abierto_en'] as String).toLocal(),
+        abiertoEn: DateTime.parse(t['abierto_en'] as String),
         montoInicial: Dinero.leer(t['monto_inicial']) ?? 0,
       );
 }
@@ -64,6 +64,7 @@ class CajaNotifier extends AsyncNotifier<TurnoLocal?> {
 
   @override
   Future<TurnoLocal?> build() async {
+    ref.watch(sesionProvider.select((s) => s.value?.sucursalId));
     final j = await _db.ajusteJson('turno');
     return j == null ? null : TurnoLocal.fromJson(j);
   }

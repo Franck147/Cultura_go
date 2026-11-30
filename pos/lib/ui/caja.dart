@@ -12,6 +12,7 @@ import '../estado/ventas.dart';
 import '../nucleo/dinero.dart';
 import 'componentes.dart';
 import 'tema.dart';
+import '../nucleo/fechas.dart';
 
 final _hora = DateFormat('HH:mm', 'es_PE');
 
@@ -109,44 +110,40 @@ class _DialogoDescuentoState extends ConsumerState<_DialogoDescuento> {
   Widget build(BuildContext context) {
     final p = context.paleta;
     final pago = _pagoPrincipal;
-    return AlertDialog(
-      title: Text('Descuento en ticket ${widget.detalle['numero_completo'] ?? ''}'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('El ticket queda con su precio de lista; el descuento se registra en Gastos enlazado a esta venta.',
-                  style: TextStyle(fontSize: 13, color: p.tenue)),
-              const SizedBox(height: 12),
-              if (_cargado && _conceptoId == null)
-                const BannerAviso(texto: 'Sincroniza para cargar el concepto «Descuento a cliente».')
-              else ...[
-                Text('Total ${Dinero.mostrar(Dinero.leer('${widget.detalle['total']}') ?? 0)} · sale de ${pago?['metodo'] ?? 'Efectivo'}',
-                    style: TextStyle(fontWeight: FontWeight.w600, color: p.tinta)),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _monto,
-                  autofocus: true,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Monto del descuento', prefixText: 'S/ '),
-                ),
-                const SizedBox(height: 12),
-                TextField(controller: _motivo, decoration: const InputDecoration(labelText: 'Motivo')),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  for (final m in _motivosDescuento)
-                    ActionChip(label: Text(m), onPressed: () => setState(() => _motivo.text = m)),
-                ]),
-              ],
-            ],
-          ),
-        ),
+    return DialogoCultura(
+      maxAncho: 520,
+      titulo: 'Descuento en ticket ${widget.detalle['numero_completo'] ?? ''}',
+      cuerpo: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('El ticket queda con su precio de lista; el descuento se registra en Gastos enlazado a esta venta.',
+              style: TextStyle(fontSize: 13, color: p.tenue)),
+          const SizedBox(height: 12),
+          if (_cargado && _conceptoId == null)
+            const BannerAviso(texto: 'Sincroniza para cargar el concepto «Descuento a cliente».')
+          else ...[
+            Text('Total ${Dinero.mostrar(Dinero.leer('${widget.detalle['total']}') ?? 0)} · sale de ${pago?['metodo'] ?? 'Efectivo'}',
+                style: TextStyle(fontWeight: FontWeight.w600, color: p.tinta)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _monto,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Monto del descuento', prefixText: 'S/ '),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: _motivo, decoration: const InputDecoration(labelText: 'Motivo')),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final m in _motivosDescuento)
+                ActionChip(label: Text(m), onPressed: () => setState(() => _motivo.text = m)),
+            ]),
+          ],
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+      acciones: [
+        TextButton(onPressed: _enviando ? null : () => Navigator.pop(context, false), child: const Text('Cancelar')),
         FilledButton(onPressed: _enviando || _conceptoId == null ? null : _guardar, child: const Text('Registrar descuento')),
       ],
     );
@@ -215,18 +212,19 @@ class PantallaCaja extends ConsumerWidget {
       final obs = TextEditingController();
       final ok = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Cerrar jornada'),
-          content: Column(
+        builder: (c) => DialogoCultura(
+          maxAncho: 480,
+          titulo: 'Cerrar jornada',
+          cuerpo: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Ventas hoy: ${actual['cantidad_ventas'] ?? 0} · S/ ${actual['total_ventas'] ?? '0.00'}'),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(controller: obs, decoration: const InputDecoration(labelText: 'Observaciones (opcional)')),
             ],
           ),
-          actions: [
+          acciones: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
             FilledButton(
               onPressed: () async {
@@ -339,7 +337,7 @@ class _TurnoAbierto extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Desde las ${_hora.format(turno.abiertoEn)} · Inicial ${Dinero.mostrar(turno.montoInicial)}',
+              Text('Desde las ${_hora.format(turno.abiertoEn.enLima)} · Inicial ${Dinero.mostrar(turno.montoInicial)}',
                   style: TextStyle(fontSize: 13, color: p.tenue)),
               const SizedBox(height: 14),
               Row(
@@ -368,7 +366,7 @@ class _TurnoAbierto extends ConsumerWidget {
                     ),
                   if (sesion.puede('turnos.cerrar'))
                     FilledButton.icon(
-                      onPressed: () => _cerrar(context, ref, ventas),
+                      onPressed: () => _cerrar(context, ref),
                       icon: const Icon(Icons.lock_outline, size: 17),
                       label: const Text('Cerrar turno'),
                     ),
@@ -410,12 +408,8 @@ class _TurnoAbierto extends ConsumerWidget {
 
   String _metodos(VentaLocal v) => (jsonDecode(v.pagos) as List<dynamic>).map((p) => (p as Map)['nombre']).join(' + ');
 
-  Future<void> _cerrar(BuildContext context, WidgetRef ref, List<VentaLocal> ventas) async {
+  Future<void> _cerrar(BuildContext context, WidgetRef ref) async {
     final metodos = await ref.read(metodosPagoProvider.future);
-    final usados = <String>{
-      for (final v in ventas.where((v) => v.estado != 'RECHAZADA'))
-        for (final p in jsonDecode(v.pagos) as List<dynamic>) (p as Map)['metodo_pago_id'] as String,
-    };
     if (!context.mounted) return;
     final resultado = await showModalBottomSheet<CierreTurno>(
       context: context,
@@ -424,8 +418,8 @@ class _TurnoAbierto extends ConsumerWidget {
       showDragHandle: true,
       builder: (_) => _HojaCierre(
         metodos: [
-          ...metodos.where((m) => m.esEfectivo).take(1),
-          ...metodos.where((m) => !m.esEfectivo && usados.contains(m.id)),
+          ...metodos.where((m) => m.esEfectivo),
+          ...metodos.where((m) => !m.esEfectivo),
         ],
       ),
     );
@@ -524,38 +518,40 @@ class _DialogoMovimientoState extends ConsumerState<_DialogoMovimiento> {
   @override
   Widget build(BuildContext context) {
     final sesion = ref.watch(sesionActivaProvider);
-    return AlertDialog(
-      title: const Text('Movimiento de caja'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SegmentedButton<String>(
-                segments: [
-                  const ButtonSegment(value: 'INGRESO', label: Text('Ingreso')),
-                  ButtonSegment(value: 'EGRESO', label: const Text('Egreso'), enabled: sesion.puede('caja.egreso')),
-                ],
-                selected: {_tipo},
-                onSelectionChanged: (v) {
-                  setState(() => _tipo = v.first);
-                  _cargar();
-                },
-              ),
-              const SizedBox(height: 12),
-              if (_conceptos.isEmpty)
-                const BannerAviso(texto: 'Sincroniza para cargar conceptos de caja.')
-              else
-                DropdownButtonFormField<String>(
-                  initialValue: _conceptoId,
-                  decoration: const InputDecoration(labelText: 'Concepto'),
-                  items: [for (final c in _conceptos) DropdownMenuItem(value: c.id, child: Text(c.nombre))],
-                  onChanged: (v) => setState(() => _conceptoId = v),
-                ),
-              const SizedBox(height: 12),
+    return DialogoCultura(
+      maxAncho: 560,
+      titulo: 'Movimiento de caja',
+      cuerpo: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<String>(
+            segments: [
+              const ButtonSegment(value: 'INGRESO', label: Text('Ingreso')),
+              ButtonSegment(value: 'EGRESO', label: const Text('Egreso'), enabled: sesion.puede('caja.egreso')),
+            ],
+            selected: {_tipo},
+            onSelectionChanged: (v) {
+              setState(() => _tipo = v.first);
+              _cargar();
+            },
+          ),
+          const SizedBox(height: 12),
+          if (_conceptos.isEmpty)
+            const BannerAviso(texto: 'Sincroniza para cargar conceptos de caja.')
+          else
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _conceptoId,
+              decoration: const InputDecoration(labelText: 'Concepto'),
+              items: [for (final c in _conceptos) DropdownMenuItem(value: c.id, child: Text(c.nombre))],
+              onChanged: (v) => setState(() => _conceptoId = v),
+            ),
+          const SizedBox(height: 12),
+          FilaResponsiva(
+            hijos: [
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: _metodoId,
                 decoration: const InputDecoration(labelText: 'Método'),
                 items: [
@@ -564,22 +560,24 @@ class _DialogoMovimientoState extends ConsumerState<_DialogoMovimiento> {
                 ],
                 onChanged: (v) => setState(() => _metodoId = v ?? ''),
               ),
-              const SizedBox(height: 12),
               TextField(
                 controller: _monto,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Monto', prefixText: 'S/ '),
               ),
-              const SizedBox(height: 12),
+            ],
+          ),
+          const SizedBox(height: 12),
+          FilaResponsiva(
+            hijos: [
               TextField(controller: _desc, decoration: const InputDecoration(labelText: 'Descripción (opcional)')),
-              const SizedBox(height: 12),
               TextField(controller: _doc, decoration: const InputDecoration(labelText: 'N.º comprobante')),
             ],
           ),
-        ),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+      acciones: [
+        TextButton(onPressed: _enviando ? null : () => Navigator.pop(context, false), child: const Text('Cancelar')),
         FilledButton(onPressed: _enviando || _conceptos.isEmpty ? null : _guardar, child: const Text('Registrar')),
       ],
     );

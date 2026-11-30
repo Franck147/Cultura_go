@@ -8,6 +8,13 @@
       "port": 3000
     },
     {
+      "name": "api-pruebas",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-ExecutionPolicy", "Bypass", "-File", "C:/Users/PC/AppData/Local/Temp/claude/31b8e29b96fac06e/6fb48ea9-d71e-4ccd-adce-7350f434831c/scratchpad/api-pruebas.ps1"],
+      "port": 8080,
+      "url": "http://localhost:8080"
+    },
+    {
       "name": "pos-web",
       "runtimeExecutable": "powershell",
       "runtimeArgs": ["-ExecutionPolicy", "Bypass", "-File", "pos/scripts/web.ps1"],

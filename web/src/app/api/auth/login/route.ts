@@ -1,13 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { API_INTERNA, fijarCookiesSesion } from "@/lib/bff";
+import { API_INTERNA, fijarCookiesSesion, ipCliente, rechazarOrigenAjeno } from "@/lib/bff";
 
 export async function POST(req: NextRequest) {
+  const rechazo = rechazarOrigenAjeno(req);
+  if (rechazo) return rechazo;
   const body = await req.text();
   let upstream: Response;
   try {
     upstream = await fetch(`${API_INTERNA}/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ipCliente(req) },
       body,
       cache: "no-store",
     });

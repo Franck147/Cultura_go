@@ -97,7 +97,7 @@ func (s *Servicio) Crear(ctx context.Context, cmd CrearCmd) (domain.CuentaPorPag
 		Observaciones: strings.TrimSpace(cmd.Observaciones), UsuarioID: a.UsuarioID,
 	}
 	if c.FechaEmision.IsZero() {
-		c.FechaEmision = s.d.Reloj.Ahora()
+		c.FechaEmision = shared.FechaNegocio(s.d.Reloj.Ahora())
 	}
 	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		if _, err := s.d.Catalogo.ProveedorPorID(ctx, a.EmpresaID, cmd.ProveedorID); err != nil {
@@ -105,6 +105,15 @@ func (s *Servicio) Crear(ctx context.Context, cmd CrearCmd) (domain.CuentaPorPag
 				return shared.Validacion("Proveedor inexistente", shared.ErrorCampo{Campo: "proveedor_id", Mensaje: "no pertenece a la empresa"})
 			}
 			return err
+		}
+		if cmd.CompraID != nil {
+			ok, err := s.d.CXP.CompraEnSucursal(ctx, a.EmpresaID, a.SucursalID, *cmd.CompraID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return shared.Validacion("Compra inexistente", shared.ErrorCampo{Campo: "compra_id", Mensaje: "no pertenece a la sucursal activa"})
+			}
 		}
 		return s.d.CXP.Crear(ctx, c)
 	})
@@ -136,6 +145,13 @@ func (s *Servicio) RegistrarPago(ctx context.Context, id shared.ID, cmd Registra
 		if cmd.Monto.GreaterThan(c.SaldoPendiente) {
 			return shared.ReglaNegocio(shared.CodigoReglaNegocio, fmt.Sprintf(
 				"El pago (%s) supera el saldo pendiente (%s)", cmd.Monto.StringFixed(2), c.SaldoPendiente.StringFixed(2)))
+		}
+		okMetodo, err := s.d.CXP.MetodoPagoEnSucursal(ctx, a.EmpresaID, c.SucursalID, cmd.MetodoPagoID)
+		if err != nil {
+			return err
+		}
+		if !okMetodo {
+			return shared.Validacion("Método de pago inválido", shared.ErrorCampo{Campo: "metodo_pago_id", Mensaje: "no está habilitado en la sucursal"})
 		}
 		p := domain.Pago{
 			ID: shared.NuevoID(), CuentaPorPagarID: c.ID, SucursalID: c.SucursalID,

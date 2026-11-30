@@ -43,8 +43,8 @@ func TestValidarDeclarado(t *testing.T) {
 	if err := ValidarDeclarado(rs, map[shared.ID]shared.Decimal{yape: d("30")}); shared.Como(err).Codigo != shared.CodigoReglaNegocio {
 		t.Errorf("el efectivo es obligatorio: %v", err)
 	}
-	if err := ValidarDeclarado(rs, map[shared.ID]shared.Decimal{efectivo: d("120"), plin: d("5")}); shared.Como(err).Codigo != shared.CodigoReglaNegocio {
-		t.Errorf("un método sin movimientos no admite monto: %v", err)
+	if err := ValidarDeclarado(rs, map[shared.ID]shared.Decimal{efectivo: d("120"), plin: d("5")}); err != nil {
+		t.Errorf("un método sin movimientos admite sobrante declarado (> 0): %v", err)
 	}
 	if err := ValidarDeclarado(rs, map[shared.ID]shared.Decimal{efectivo: d("-1")}); shared.Como(err).Tipo != shared.TipoValidacion {
 		t.Errorf("monto negativo: %v", err)

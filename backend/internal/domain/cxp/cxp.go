@@ -81,4 +81,6 @@ type Repositorio interface {
 	Resumen(ctx context.Context, empresaID, sucursalID shared.ID) (ResumenKPI, error)
 	RegistrarPago(ctx context.Context, empresaID shared.ID, p Pago) error
 	Anular(ctx context.Context, empresaID, id, usuarioID shared.ID, motivo string) error
+	CompraEnSucursal(ctx context.Context, empresaID, sucursalID, compraID shared.ID) (bool, error)
+	MetodoPagoEnSucursal(ctx context.Context, empresaID, sucursalID, metodoID shared.ID) (bool, error)
 }

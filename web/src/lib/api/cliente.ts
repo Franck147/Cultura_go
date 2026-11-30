@@ -43,7 +43,7 @@ const autenticacion: Middleware = {
       request.headers.delete("X-Sucursal-Id");
     }
     const s = obtenerSesion();
-    if (s?.sucursalId && !sinSucursal) {
+    if (s?.sucursalId && !sinSucursal && !request.headers.get("X-Sucursal-Id")) {
       request.headers.set("X-Sucursal-Id", s.sucursalId);
     }
     return request;

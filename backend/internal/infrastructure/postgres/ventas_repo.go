@@ -130,36 +130,42 @@ func (r *VentasRepo) AplicarInventarioDevolucion(ctx context.Context, id shared.
 
 // ---------------------------------------------------------------- Lectura
 
-const consultaVenta = `SELECT v.id, v.empresa_id, v.sucursal_id, s.nombre, v.caja_id, v.turno_caja_id, v.jornada_id, v.dispositivo_id,
+const consultaVenta = `SELECT v.id, v.empresa_id, v.sucursal_id, s.nombre, coalesce(s.direccion, ''), coalesce(s.telefono, ''),
+	coalesce(s.email::text, ''),
+	coalesce((SELECT ub.distrito || ' - ' || ub.provincia || ' - ' || ub.departamento FROM ubigeos ub WHERE ub.codigo = s.ubigeo), ''),
+	v.caja_id, v.turno_caja_id, v.jornada_id, v.dispositivo_id,
 	v.usuario_id, trim(u.nombres || ' ' || coalesce(u.apellidos, '')),
 	v.vendedor_id, coalesce(trim(ve.nombres || ' ' || coalesce(ve.apellidos, '')), ''),
-	v.cliente_id, coalesce(v.cliente_tipo_documento, ''), coalesce(v.cliente_numero_documento, ''), coalesce(v.cliente_nombre, ''),
+	v.cliente_id, coalesce(v.cliente_tipo_documento, ''), coalesce(v.cliente_numero_documento, ''), coalesce(v.cliente_nombre, ''), coalesce(cl.telefono, ''),
 	v.serie_id, coalesce(v.serie, ''), coalesce(v.numero, 0), v.origen,
 	v.es_offline, v.fecha_emision, v.fecha_negocio, v.moneda, v.subtotal,
 	v.descuento_items, v.descuento_global, v.redondeo, v.total, v.total_pagado, v.vuelto, v.saldo_pendiente,
 	v.estado_pago, v.estado, v.anulada_en, coalesce(v.motivo_anulacion, ''), coalesce(v.observaciones, ''),
-	(SELECT count(*) FROM venta_detalles d WHERE d.venta_id = v.id)::int
+	(SELECT count(*) FROM venta_detalles d WHERE d.venta_id = v.id)::int,
+	coalesce((SELECT sum(mc.monto) FROM movimientos_caja mc WHERE mc.venta_id = v.id AND mc.estado = 'REGISTRADO'), 0)
 	FROM ventas v
 	JOIN sucursales s ON s.id = v.sucursal_id
 	JOIN usuarios u ON u.id = v.usuario_id
-	LEFT JOIN usuarios ve ON ve.id = v.vendedor_id`
+	LEFT JOIN usuarios ve ON ve.id = v.vendedor_id
+	LEFT JOIN clientes cl ON cl.id = v.cliente_id`
 
 func escanearVenta(f escaner) (ventas.Venta, error) {
 	var v ventas.Venta
 	var clienteID, serieID *shared.ID
-	var cliTipo, cliNumero, cliNombre, estado string
-	err := f.Scan(&v.ID, &v.EmpresaID, &v.SucursalID, &v.Sucursal, &v.CajaID, &v.TurnoCajaID, &v.JornadaID, &v.DispositivoID,
-		&v.UsuarioID, &v.Usuario, &v.VendedorID, &v.Vendedor, &clienteID, &cliTipo, &cliNumero, &cliNombre,
+	var cliTipo, cliNumero, cliNombre, cliTel, estado string
+	err := f.Scan(&v.ID, &v.EmpresaID, &v.SucursalID, &v.Sucursal, &v.SucursalDireccion, &v.SucursalTelefono, &v.SucursalEmail, &v.SucursalLocalidad,
+		&v.CajaID, &v.TurnoCajaID, &v.JornadaID, &v.DispositivoID,
+		&v.UsuarioID, &v.Usuario, &v.VendedorID, &v.Vendedor, &clienteID, &cliTipo, &cliNumero, &cliNombre, &cliTel,
 		&serieID, &v.Serie, &v.Numero, &v.Origen,
 		&v.EsOffline, &v.FechaEmision, &v.FechaNegocio, &v.Moneda, &v.Subtotal,
 		&v.DescuentoItems, &v.DescuentoGlobal, &v.Redondeo, &v.Total, &v.TotalPagado, &v.Vuelto, &v.SaldoPendiente,
-		&v.EstadoPago, &estado, &v.AnuladaEn, &v.MotivoAnulacion, &v.Observaciones, &v.CantidadItems)
+		&v.EstadoPago, &estado, &v.AnuladaEn, &v.MotivoAnulacion, &v.Observaciones, &v.CantidadItems, &v.DescuentoCaja)
 	v.Estado = ventas.Estado(estado)
 	if serieID != nil {
 		v.SerieID = *serieID
 	}
 	if clienteID != nil || cliNombre != "" || cliNumero != "" {
-		v.Cliente = &ventas.Cliente{ID: clienteID, TipoDocumento: cliTipo, NumeroDocumento: cliNumero, Nombre: cliNombre}
+		v.Cliente = &ventas.Cliente{ID: clienteID, TipoDocumento: cliTipo, NumeroDocumento: cliNumero, Nombre: cliNombre, Telefono: cliTel}
 	}
 	return v, err
 }
@@ -284,8 +290,23 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 		e := string(*f.Estado)
 		estado = &e
 	}
+	// Una sucursal concreta o un conjunto de ellas; sin ninguna no se lista nada.
+	var sucursal *shared.ID
+	if f.SucursalID != (shared.ID{}) {
+		sucursal = &f.SucursalID
+	}
+	var sucursales []shared.ID
+	if f.Sucursales != nil {
+		sucursales = f.Sucursales
+		if len(sucursales) == 0 {
+			return []ventas.Venta{}, "", nil
+		}
+	}
+	if sucursal == nil && sucursales == nil {
+		return []ventas.Venta{}, "", nil
+	}
 	filas, err := Conexion(ctx, r.pool).Query(ctx, consultaVenta+`
-		WHERE v.empresa_id = $1 AND v.sucursal_id = $2 AND v.estado <> 'BORRADOR'
+		WHERE v.empresa_id = $1 AND ($2::uuid IS NULL OR v.sucursal_id = $2::uuid) AND ($13::uuid[] IS NULL OR v.sucursal_id = ANY($13::uuid[])) AND v.estado <> 'BORRADOR'
 		  AND ($3::date IS NULL OR v.fecha_negocio >= $3::date)
 		  AND ($4::date IS NULL OR v.fecha_negocio <= $4::date)
 		  AND ($5::text IS NULL OR v.estado = $5::text)
@@ -298,7 +319,7 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 		                         LIKE '%' || f_normalizar($9::text) || '%')
 		  AND ($10::timestamptz IS NULL OR (v.fecha_emision, v.id) < ($10::timestamptz, $11::uuid))
 		ORDER BY v.fecha_emision DESC, v.id DESC LIMIT $12`,
-		f.EmpresaID, f.SucursalID, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, fechaCursor, idCursor, limite+1)
+		f.EmpresaID, sucursal, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, fechaCursor, idCursor, limite+1, sucursales)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -377,7 +398,7 @@ func (r *VentasRepo) Variantes(ctx context.Context, empresaID, sucursalID shared
 		return res, nil
 	}
 	err := recorrer(ctx, Conexion(ctx, r.pool),
-		`SELECT v.id, v.producto_id, coalesce(v.codigo, ''), p.nombre || coalesce(' ' || nullif(v.nombre, ''), ''),
+		`SELECT v.id, v.producto_id, p.linea, coalesce(v.codigo, ''), p.nombre || coalesce(' ' || nullif(v.nombre, ''), ''),
 		        p.unidad_medida, coalesce(ps.precio_venta, v.precio_venta), v.activo AND p.activo
 		   FROM producto_variantes v
 		   JOIN productos p ON p.id = v.producto_id
@@ -385,7 +406,7 @@ func (r *VentasRepo) Variantes(ctx context.Context, empresaID, sucursalID shared
 		  WHERE v.empresa_id = $1 AND v.id = ANY($3) AND v.deleted_at IS NULL AND p.deleted_at IS NULL`,
 		[]any{empresaID, sucursalID, ids}, func(f pgx.Rows) error {
 			var x ventas.VarianteVenta
-			if err := f.Scan(&x.ID, &x.ProductoID, &x.Codigo, &x.Descripcion, &x.UnidadMedida,
+			if err := f.Scan(&x.ID, &x.ProductoID, &x.Linea, &x.Codigo, &x.Descripcion, &x.UnidadMedida,
 				&x.PrecioLista, &x.Activa); err != nil {
 				return err
 			}

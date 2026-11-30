@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,8 @@ import 'package:uuid/uuid.dart';
 
 import '../datos/api.dart';
 import '../datos/base_local.dart';
+import 'sincronizacion.dart';
+import 'ventas.dart';
 
 final baseLocalProvider = Provider<BaseLocal>((ref) {
   final db = BaseLocal();
@@ -172,6 +176,9 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
 
   @override
   Future<Sesion?> build() async {
+    _api.sesionVencida = () {
+      cerrar(llamarApi: false);
+    };
     _api.servidor = await _db.ajuste('servidor') ?? servidorPorDefecto();
     await _api.cargarTokens();
     final j = await _db.ajusteJson('sesion');
@@ -214,6 +221,21 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     );
   }
 
+  /// Dueño de los datos locales (cola offline, réplica): sobrevive al cierre de
+  /// sesión para detectar el cambio de cuenta o de sucursal en el equipo.
+  Future<({String email, String empresa, String sucursalId})?> _propietario() async {
+    final p = await _db.ajusteJson('propietario') ?? await _db.ajusteJson('sesion');
+    if (p == null) return null;
+    return (email: '${p['email'] ?? ''}'.toLowerCase(), empresa: '${p['empresa'] ?? ''}', sucursalId: '${p['sucursal_id'] ?? ''}');
+  }
+
+  ErrorApi _errorPendientes(int n, String quien) => ErrorApi(
+        status: 409,
+        codigo: 'PENDIENTES',
+        mensaje: 'Hay $n operación(es) sin sincronizar de $quien. Inicia sesión con esa cuenta y sincroniza (o resuélvelas en '
+            'Sincronizar) antes de usar otra cuenta o sucursal en este equipo.',
+      );
+
   Future<void> iniciar({required String email, required String password, required String servidor}) async {
     _api.servidor = servidor.trim();
     await _db.guardarAjuste('servidor', _api.servidor);
@@ -221,6 +243,12 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     if (identificador == null) {
       identificador = 'pos-${const Uuid().v7()}';
       await _db.guardarAjuste('identificador', identificador);
+    }
+    // Otra cuenta con operaciones de la anterior sin enviar: se bloquea antes de iniciar sesión
+    final dueno = await _propietario();
+    final sinResolver = await _db.operacionesSinResolver();
+    if (dueno != null && dueno.email.isNotEmpty && dueno.email != email.trim().toLowerCase() && sinResolver > 0) {
+      throw _errorPendientes(sinResolver, 'la cuenta ${dueno.email}');
     }
     final r = await _api.post('/auth/login', {
       'email': email.trim(),
@@ -251,22 +279,27 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
       empresas: empresas,
     );
 
-    final previa = await _db.ajusteJson('sesion');
-    if (previa != null && (previa['sucursal_id'] != s.sucursalId || previa['empresa'] != s.empresa)) {
-      final pendientes = await _db.porEnviar(limite: 1);
-      if (pendientes.isNotEmpty) {
-        throw const ErrorApi(
-          status: 409,
-          codigo: 'PENDIENTES',
-          mensaje: 'Hay operaciones sin sincronizar de la sesión anterior. Sincroniza antes de cambiar de sucursal.',
-        );
+    final otroDueno = dueno != null &&
+        (dueno.email != s.email.toLowerCase() || dueno.empresa != s.empresa || dueno.sucursalId != s.sucursalId);
+    if (otroDueno) {
+      if (sinResolver > 0) {
+        // La sesión recién abierta no se usará: se revoca en el servidor
+        try {
+          final tokens = r['tokens'] as Map<String, dynamic>;
+          await _api.usarTokens(tokens);
+          await _api.post('/auth/logout', const {});
+        } catch (_) {}
+        await _api.olvidarTokens();
+        throw _errorPendientes(sinResolver, 'otra cuenta o sucursal (${dueno.email} · ${dueno.empresa})');
       }
+      // Datos de otra cuenta, empresa o sucursal: se vacía la base local
       await _db.vaciar();
       await _db.guardarAjuste('servidor', _api.servidor);
       await _db.guardarAjuste('identificador', identificador);
     }
 
     await _api.usarTokens(r['tokens'] as Map<String, dynamic>);
+    await _db.guardarAjusteJson('propietario', {'email': s.email.toLowerCase(), 'empresa': s.empresa, 'sucursal_id': s.sucursalId});
     _api.sucursalId = s.sucursalId;
     await _db.guardarAjusteJson('sesion', s.toJson());
     await ref.read(temaProvider.notifier).definir(s.modoOscuro, sincronizarApi: false);
@@ -276,16 +309,23 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
   Future<void> cambiarSucursal(String sucursalId) async {
     final actual = state.value;
     if (actual == null || actual.sucursalId == sucursalId) return;
-    final pendientes = await _db.porEnviar(limite: 1);
-    if (pendientes.isNotEmpty) {
-      throw const ErrorApi(
+    final sinResolver = await _db.operacionesSinResolver();
+    if (sinResolver > 0) {
+      throw ErrorApi(
         status: 409,
         codigo: 'PENDIENTES',
-        mensaje: 'Sincroniza las operaciones pendientes antes de cambiar de sucursal.',
+        mensaje: 'Hay $sinResolver operación(es) sin sincronizar o rechazadas: resuélvelas en Sincronizar antes de cambiar de sucursal.',
       );
     }
+    final sucursalAnterior = actual.sucursalId;
     _api.sucursalId = sucursalId;
-    final cajas = await _api.get('/cajas');
+    final Map<String, dynamic> cajas;
+    try {
+      cajas = await _api.get('/cajas');
+    } catch (e) {
+      _api.sucursalId = sucursalAnterior;
+      rethrow;
+    }
     final listaCajas = (cajas['data'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
     final caja = listaCajas.firstWhere((c) => c['activo'] != false, orElse: () => {'id': actual.cajaId});
     final suc = actual.sucursales.firstWhere((x) => x['id'] == sucursalId, orElse: () => {'nombre': 'Sucursal'});
@@ -296,6 +336,7 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     );
     await _db.borrarAjuste('turno');
     await _db.guardarAjuste('cursor', '0');
+    await _db.guardarAjusteJson('propietario', {'email': nueva.email.toLowerCase(), 'empresa': nueva.empresa, 'sucursal_id': nueva.sucursalId});
     await _db.guardarAjusteJson('sesion', nueva.toJson());
     state = AsyncData(nueva);
   }
@@ -328,11 +369,21 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
       cajaId: actual.cajaId,
       empresas: actual.empresas,
     );
+    // Sin cambios no se reconstruye la app (se llama en cada sincronización)
+    if (jsonEncode(nueva.toJson()) == jsonEncode(actual.toJson())) return;
     await _db.guardarAjusteJson('sesion', nueva.toJson());
     state = AsyncData(nueva);
   }
 
-  Future<void> cerrar() async {
+  Future<void> cerrar({bool llamarApi = true}) async {
+    // Sin sesión no se sincroniza (también cuando vence sola) ni quedan datos en memoria
+    ref.read(syncProvider.notifier).detener();
+    ref.invalidate(carritoProvider);
+    if (llamarApi && _api.tieneTokens) {
+      try {
+        await _api.post('/auth/logout', const {});
+      } catch (_) {}
+    }
     await _api.olvidarTokens();
     await _db.borrarAjuste('sesion');
     state = const AsyncData(null);

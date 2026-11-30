@@ -1450,6 +1450,24 @@ paths:
         default: { $ref: '#/components/responses/Error' }
         '204': { description: Producto desactivado y oculto del POS }
         '404': { $ref: '#/components/responses/NoEncontrado' }
+  /productos/{id}/stock-sucursales:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catalogo]
+      operationId: stockProductoSucursales
+      summary: Stock detallado de cada variante del producto en todas las sucursales permitidas
+      x-permiso: productos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Stock multi-sucursal del producto
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockProductoSucursales' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
   /productos/{id}/imagenes:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -1595,6 +1613,36 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PaginaStock' }
+  /inventario/stock-global:
+    get:
+      tags: [Inventario]
+      operationId: listarStockGlobal
+      summary: Inventario consolidado con el desglose exacto en cada sucursal permitida
+      x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Busqueda'
+        - name: categoria_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: marca_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: estado_stock
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoStock' }
+        - name: solo_con_stock
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Stock multi-sucursal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaStockGlobal' }
   /inventario/stock/{sku_id}:
     patch:
       tags: [Inventario]
@@ -1739,6 +1787,8 @@ paths:
       tags: [Inventario]
       operationId: obtenerAjuste
       x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -1814,6 +1864,8 @@ paths:
       tags: [Inventario]
       operationId: obtenerTransferencia
       x-permiso: inventario.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -1911,6 +1963,8 @@ paths:
       tags: [Compras]
       operationId: obtenerCompra
       x-permiso: compras.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -2050,6 +2104,8 @@ paths:
       tags: [Ventas]
       operationId: obtenerVenta
       x-permiso: ventas.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -2224,6 +2280,35 @@ paths:
               schema: { $ref: '#/components/schemas/Cliente' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
         '409': { $ref: '#/components/responses/Conflicto' }
+    delete:
+      tags: [Clientes]
+      operationId: eliminarCliente
+      summary: Elimina el cliente (borrado lógico; su historial de ventas se conserva)
+      x-permiso: clientes.editar
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '204': { description: Cliente eliminado }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/ReglaNegocio' }
+  /clientes/{id}/compras:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Clientes]
+      operationId: comprasCliente
+      summary: Compras del cliente en todas las sucursales permitidas al usuario (más recientes primero)
+      x-permiso: clientes.ver
+      parameters:
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ventas del cliente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaVentas' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
   /consultas/dni/{numero}:
     get:
       tags: [Clientes]
@@ -2457,6 +2542,8 @@ paths:
       tags: [Caja]
       operationId: obtenerTurno
       x-permiso: turnos.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -2476,6 +2563,8 @@ paths:
         Cierre ciego: con el turno abierto solo lo consulta quien supervisa la caja (permiso `jornadas.cerrar`);
         el cajero ve el esperado y la diferencia al cerrar.
       x-permiso: turnos.cerrar
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -2608,10 +2697,10 @@ paths:
     get:
       tags: [Dashboard]
       operationId: obtenerDashboard
-      summary: Widgets de Inicio para la sucursal y fecha de negocio
+      summary: Widgets de Inicio para la sucursal o consolidado multi-sucursal y fecha de negocio
       x-permiso: dashboard.ver
       parameters:
-        - $ref: '#/components/parameters/SucursalActiva'
+        - $ref: '#/components/parameters/SucursalOpcional'
         - name: fecha
           in: query
           schema: { $ref: '#/components/schemas/Fecha' }
@@ -2839,6 +2928,248 @@ paths:
               schema: { $ref: '#/components/schemas/ReporteCompras' }
             text/csv:
               schema: { type: string }
+  /reportes/resumen-financiero:
+    get:
+      tags: [Reportes]
+      operationId: reporteResumenFinanciero
+      x-permiso: reportes.financieros
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: metodo_pago_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Resumen financiero integral, rendimiento por cajero y detalle de tickets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteResumenFinanciero' }
+            text/csv:
+              schema: { type: string }
+  /reportes/bitacora-movimientos:
+    get:
+      tags: [Reportes]
+      operationId: reporteBitacoraMovimientos
+      summary: Bitácora unificada y clasificada de todos los movimientos (ventas, caja, inventario, compras, producción)
+      x-permiso: reportes.operativos
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: categoria
+          in: query
+          schema: { type: string, enum: [TODOS, VENTAS, CAJA, INVENTARIO, COMPRAS, PRODUCCION] }
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - $ref: '#/components/parameters/Busqueda'
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Bitácora unificada de movimientos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteBitacoraMovimientos' }
+            text/csv:
+              schema: { type: string }
+  /reportes/movimientos-inventario:
+    get:
+      tags: [Reportes]
+      operationId: reporteMovimientosInventario
+      summary: Movimientos globales de Kardex de todos los productos en el período
+      x-permiso: reportes.operativos
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: tipo
+          in: query
+          schema: { type: string, maxLength: 30 }
+        - name: sku_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - $ref: '#/components/parameters/Busqueda'
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Movimientos de inventario
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteMovimientosInventario' }
+            text/csv:
+              schema: { type: string }
+  /reportes/movimientos-caja:
+    get:
+      tags: [Reportes]
+      operationId: reporteMovimientosCaja
+      summary: Movimientos de caja (ingresos, egresos, gastos operativos y descuentos)
+      x-permiso: reportes.financieros
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: tipo
+          in: query
+          schema: { type: string, enum: [INGRESO, EGRESO] }
+        - name: concepto_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: metodo_pago_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: estado
+          in: query
+          schema: { type: string, enum: [REGISTRADO, ANULADO] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Movimientos de caja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteMovimientosCaja' }
+            text/csv:
+              schema: { type: string }
+  /reportes/devoluciones:
+    get:
+      tags: [Reportes]
+      operationId: reporteDevoluciones
+      summary: Devoluciones parciales, totales y anulaciones registradas
+      x-permiso: reportes.financieros
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: tipo
+          in: query
+          schema: { type: string, enum: [DEVOLUCION_PARCIAL, DEVOLUCION_TOTAL, ANULACION] }
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Devoluciones y anulaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteDevoluciones' }
+            text/csv:
+              schema: { type: string }
+  /reportes/ajustes-transferencias:
+    get:
+      tags: [Reportes]
+      operationId: reporteAjustesTransferencias
+      summary: Ajustes de inventario, mermas, conteos y transferencias entre sucursales
+      x-permiso: reportes.operativos
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: clase
+          in: query
+          schema: { type: string, enum: [TODOS, AJUSTES, TRANSFERENCIAS] }
+        - name: subtipo
+          in: query
+          schema: { type: string, maxLength: 30 }
+        - name: estado
+          in: query
+          schema: { type: string, maxLength: 30 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Ajustes y transferencias
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteAjustesTransferencias' }
+            text/csv:
+              schema: { type: string }
+  /reportes/producciones:
+    get:
+      tags: [Reportes]
+      operationId: reporteProducciones
+      summary: Producciones por lote de postres y consumo de insumos
+      x-permiso: reportes.operativos
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: usuario_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Producciones registradas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteProducciones' }
+            text/csv:
+              schema: { type: string }
+  /reportes/cuentas-por-pagar:
+    get:
+      tags: [Reportes]
+      operationId: reporteCuentasPorPagar
+      summary: Cuentas por pagar a proveedores y estado de pagos
+      x-permiso: reportes.financieros
+      parameters:
+        - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoCuentaPorPagar' }
+        - name: proveedor_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        - $ref: '#/components/parameters/FormatoReporte'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Cuentas por pagar
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteCuentasPorPagar' }
+            text/csv:
+              schema: { type: string }
 
   # ---------------------------------------------------------------- Sync
   /sync/estado:
@@ -2946,6 +3277,8 @@ paths:
       tags: [Cotizaciones]
       operationId: obtenerCotizacion
       x-permiso: cotizaciones.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -3051,6 +3384,8 @@ paths:
       tags: [CuentasPorPagar]
       operationId: obtenerCuentaPorPagar
       x-permiso: cxp.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
       responses:
         default: { $ref: '#/components/responses/Error' }
         '200':
@@ -3236,6 +3571,17 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         nombre: { type: string }
+    SucursalTicket:
+      type: object
+      description: Datos de la sucursal impresos en el comprobante (siempre los vigentes)
+      required: [id, nombre]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+        direccion: { type: string, nullable: true }
+        localidad: { type: string, nullable: true, description: Distrito - Provincia - Departamento }
+        telefono: { type: string, nullable: true }
+        email: { type: string, nullable: true }
     TipoDocumentoIdentidad:
       type: string
       enum: ['0', '1', '4', '6', '7', 'A']
@@ -3633,6 +3979,10 @@ components:
         ubigeo: { type: string, nullable: true }
         telefono: { type: string, nullable: true }
         email: { type: string, nullable: true }
+        localidad:
+          type: string
+          nullable: true
+          description: Distrito - Provincia - Departamento del ubigeo (para mostrar y para el ticket)
         es_principal: { type: boolean }
         activo: { type: boolean }
     SucursalCrear:
@@ -3648,13 +3998,14 @@ components:
         es_principal: { type: boolean, default: false }
     SucursalActualizar:
       type: object
+      description: Campos omitidos no cambian; dirección, ubigeo, teléfono o correo vacíos ("") se quitan.
       properties:
         codigo: { type: string, pattern: '^[A-Z0-9]{1,10}$' }
         nombre: { type: string, minLength: 2, maxLength: 100 }
         direccion: { type: string, maxLength: 300 }
-        ubigeo: { type: string, pattern: '^[0-9]{6}$' }
+        ubigeo: { type: string, pattern: '^([0-9]{6})?$' }
         telefono: { type: string, maxLength: 20 }
-        email: { type: string, format: email }
+        email: { type: string, maxLength: 254, description: Correo de la sucursal; vacío para quitarlo }
         es_principal: { type: boolean }
         activo: { type: boolean }
     SucursalMetodosPagoInput:
@@ -4113,12 +4464,19 @@ components:
               cantidad: { $ref: '#/components/schemas/Cantidad' }
         precios_sucursal:
           type: array
+          description: >
+            Al crear, los precios por sucursal de la variante. Al editar se combinan con los existentes:
+            los listados se agregan o actualizan y el resto se conserva (use quitar_precios_sucursal para quitarlos).
           items:
             type: object
             required: [sucursal_id, precio_venta]
             properties:
               sucursal_id: { $ref: '#/components/schemas/Uuid' }
               precio_venta: { $ref: '#/components/schemas/Dinero' }
+        quitar_precios_sucursal:
+          type: array
+          description: Sucursales cuyo precio especial se elimina (vuelven al precio de venta general)
+          items: { $ref: '#/components/schemas/Uuid' }
         inventario_inicial:
           type: array
           items: { $ref: '#/components/schemas/InventarioInicial' }
@@ -4176,10 +4534,14 @@ components:
         rendimiento: { $ref: '#/components/schemas/Cantidad' }
         categoria_id: { $ref: '#/components/schemas/Uuid' }
         marca_id: { $ref: '#/components/schemas/Uuid' }
+        quitar_categoria: { type: boolean, description: Deja el producto sin categoría }
+        quitar_marca: { type: boolean, description: Deja el producto sin marca }
         activo: { type: boolean }
         variantes:
           type: array
-          description: Con id se actualiza; sin id se crea. Las omitidas no cambian.
+          description: >
+            Con id se actualiza; sin id se crea. Las omitidas no cambian. En las de texto opcional
+            (nombre_corto, descripcion, codigo, nombre) una cadena vacía borra el valor.
           items: { $ref: '#/components/schemas/VarianteInput' }
         variantes_eliminar:
           type: array
@@ -4296,6 +4658,77 @@ components:
         stock_minimo: { $ref: '#/components/schemas/Cantidad' }
         stock_maximo: { $ref: '#/components/schemas/Cantidad' }
         ubicacion: { type: string, maxLength: 40 }
+    StockPorSucursalItem:
+      type: object
+      required: [sucursal_id, sucursal, disponible, stock_minimo, estado_stock]
+      properties:
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        sucursal: { type: string }
+        disponible: { $ref: '#/components/schemas/Decimal' }
+        stock_minimo: { $ref: '#/components/schemas/Cantidad' }
+        estado_stock: { $ref: '#/components/schemas/EstadoStock' }
+        ubicacion: { type: string, nullable: true }
+        costo_promedio: { $ref: '#/components/schemas/Decimal' }
+        precio_venta:
+          allOf: [{ $ref: '#/components/schemas/Dinero' }]
+          description: Precio vigente en esa sucursal (el especial de la sede o el general)
+    StockGlobalItem:
+      type: object
+      required: [variante_id, producto_id, producto, unidad_medida, total_disponible, stock_minimo_total, estado_global, por_sucursal]
+      properties:
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        producto_id: { $ref: '#/components/schemas/Uuid' }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string, nullable: true }
+        producto: { type: string }
+        variante: { type: string, nullable: true }
+        categoria: { type: string, nullable: true }
+        marca: { type: string, nullable: true }
+        codigo: { type: string, nullable: true, description: Código interno de la variante }
+        codigos_barra: { type: array, items: { type: string } }
+        linea: { type: string, description: 'GENERAL, BATIDO, POSTRE o INSUMO' }
+        tipo: { type: string, description: 'BIEN, SERVICIO o COMBO' }
+        precio_venta: { $ref: '#/components/schemas/Dinero' }
+        imagen_url: { type: string, nullable: true }
+        unidad_medida: { type: string }
+        total_disponible: { $ref: '#/components/schemas/Decimal' }
+        stock_minimo_total: { $ref: '#/components/schemas/Cantidad' }
+        estado_global: { $ref: '#/components/schemas/EstadoStock' }
+        valor_total: { $ref: '#/components/schemas/Dinero' }
+        por_sucursal:
+          type: array
+          items: { $ref: '#/components/schemas/StockPorSucursalItem' }
+    PaginaStockGlobal:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/StockGlobalItem' }
+        next_cursor: { type: string, nullable: true }
+    StockVarianteSucursales:
+      type: object
+      required: [variante_id, total_disponible, estado_global, por_sucursal]
+      properties:
+        variante_id: { $ref: '#/components/schemas/Uuid' }
+        variante: { type: string, nullable: true }
+        sku_id: { $ref: '#/components/schemas/Uuid' }
+        sku: { type: string, nullable: true }
+        total_disponible: { $ref: '#/components/schemas/Decimal' }
+        estado_global: { $ref: '#/components/schemas/EstadoStock' }
+        por_sucursal:
+          type: array
+          items: { $ref: '#/components/schemas/StockPorSucursalItem' }
+    StockProductoSucursales:
+      type: object
+      required: [producto_id, producto, variantes]
+      properties:
+        producto_id: { $ref: '#/components/schemas/Uuid' }
+        producto: { type: string }
+        imagen_url: { type: string, nullable: true }
+        variantes:
+          type: array
+          items: { $ref: '#/components/schemas/StockVarianteSucursales' }
     MovimientoKardex:
       type: object
       description: Los campos de costo solo se incluyen con el permiso productos.ver_costos
@@ -4318,7 +4751,7 @@ components:
         saldo_cantidad: { $ref: '#/components/schemas/Decimal' }
         saldo_costo_promedio: { $ref: '#/components/schemas/Decimal' }
         saldo_valorizado: { $ref: '#/components/schemas/Decimal' }
-        documento_tipo: { type: string, nullable: true, enum: [VENTA, DEVOLUCION, COMPRA, TRANSFERENCIA, AJUSTE, null] }
+        documento_tipo: { type: string, nullable: true, enum: [VENTA, DEVOLUCION, COMPRA, TRANSFERENCIA, AJUSTE, PRODUCCION, null] }
         documento: { type: string, nullable: true, example: T001-123 }
         usuario: { type: string, nullable: true }
         observacion: { type: string, nullable: true }
@@ -4677,7 +5110,7 @@ components:
         es_offline: { type: boolean }
         fecha_emision: { $ref: '#/components/schemas/FechaHora' }
         fecha_negocio: { $ref: '#/components/schemas/Fecha' }
-        sucursal: { $ref: '#/components/schemas/Referencia' }
+        sucursal: { $ref: '#/components/schemas/SucursalTicket' }
         caja_id: { $ref: '#/components/schemas/Uuid' }
         turno_caja_id: { $ref: '#/components/schemas/Uuid' }
         usuario: { $ref: '#/components/schemas/Referencia' }
@@ -4690,6 +5123,7 @@ components:
             tipo_documento: { $ref: '#/components/schemas/TipoDocumentoIdentidad' }
             numero_documento: { type: string, nullable: true }
             nombre: { type: string }
+            telefono: { type: string, nullable: true }
         moneda: { type: string }
         subtotal: { $ref: '#/components/schemas/Dinero' }
         descuento_items: { $ref: '#/components/schemas/Dinero' }
@@ -4725,6 +5159,8 @@ components:
         usuario: { type: string }
         cantidad_items: { type: integer }
         es_offline: { type: boolean }
+        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        sucursal: { type: string }
     VentasResumen:
       type: object
       required: [cantidad_ventas, ingresos, ticket_promedio, productos_vendidos, devoluciones, ventas_netas]
@@ -5049,15 +5485,25 @@ components:
     # ------------------------------------------------------------ Dashboard
     Dashboard:
       type: object
-      required: [fecha, sucursal_id, total_vendido, cantidad_ventas, ticket_promedio, cobros_por_metodo, tendencia,
-                 top_productos, reponer_pronto, sin_stock, clientes_nuevos]
+      required: [fecha, consolidado, total_vendido, cantidad_ventas, ticket_promedio, cobros_por_metodo, tendencia,
+                 tendencia_mensual, resumen_mes, top_productos, reponer_pronto, sin_stock, clientes_nuevos]
       properties:
         fecha: { $ref: '#/components/schemas/Fecha' }
-        sucursal_id: { $ref: '#/components/schemas/Uuid' }
+        sucursal_id: { $ref: '#/components/schemas/Uuid', nullable: true }
+        consolidado: { type: boolean }
         jornada: { $ref: '#/components/schemas/Jornada' }
         total_vendido: { $ref: '#/components/schemas/Dinero' }
         cantidad_ventas: { type: integer }
         ticket_promedio: { $ref: '#/components/schemas/Dinero' }
+        resumen_mes:
+          type: object
+          required: [ingresos, gastos_operativos, descuentos, utilidad, clientes_activos]
+          properties:
+            ingresos: { $ref: '#/components/schemas/Dinero' }
+            gastos_operativos: { $ref: '#/components/schemas/Dinero' }
+            descuentos: { $ref: '#/components/schemas/Dinero' }
+            utilidad: { $ref: '#/components/schemas/Dinero' }
+            clientes_activos: { type: integer }
         cobros_por_metodo:
           type: array
           items:
@@ -5076,6 +5522,16 @@ components:
             required: [fecha, total]
             properties:
               fecha: { $ref: '#/components/schemas/Fecha' }
+              total: { $ref: '#/components/schemas/Dinero' }
+        tendencia_mensual:
+          type: array
+          description: Últimos 6 meses de negocio
+          items:
+            type: object
+            required: [mes, etiqueta, total]
+            properties:
+              mes: { type: string }
+              etiqueta: { type: string }
               total: { $ref: '#/components/schemas/Dinero' }
         top_productos:
           type: array
@@ -5680,6 +6136,293 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/ReporteCompraItem' }
+    ReporteFinancieroTendenciaItem:
+      type: object
+      required: [fecha, total]
+      properties:
+        fecha: { $ref: '#/components/schemas/Fecha' }
+        total: { $ref: '#/components/schemas/Dinero' }
+    ReporteFinancieroCajeroItem:
+      type: object
+      required: [usuario_id, nombre, email, rol, cantidad_ventas, total_recaudado, ticket_promedio,
+                 efectivo, tarjeta, yape_plin, transferencia, otros, participacion_porc]
+      properties:
+        usuario_id: { $ref: '#/components/schemas/Uuid' }
+        nombre: { type: string }
+        email: { type: string }
+        rol: { type: string }
+        cantidad_ventas: { type: integer }
+        total_recaudado: { $ref: '#/components/schemas/Dinero' }
+        ticket_promedio: { $ref: '#/components/schemas/Dinero' }
+        efectivo: { $ref: '#/components/schemas/Dinero' }
+        tarjeta: { $ref: '#/components/schemas/Dinero' }
+        yape_plin: { $ref: '#/components/schemas/Dinero' }
+        transferencia: { $ref: '#/components/schemas/Dinero' }
+        otros: { $ref: '#/components/schemas/Dinero' }
+        participacion_porc: { type: number }
+    ReporteFinancieroTicketItem:
+      type: object
+      required: [id, numero_completo, fecha_emision, sucursal, cajero, rol_cajero, cliente,
+                 documento_cliente, metodo_pago, subtotal, descuento, total, cantidad_articulos, detalle_productos]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        numero_completo: { type: string }
+        fecha_emision: { $ref: '#/components/schemas/FechaHora' }
+        sucursal: { type: string }
+        cajero: { type: string }
+        rol_cajero: { type: string }
+        cliente: { type: string }
+        documento_cliente: { type: string }
+        metodo_pago: { type: string }
+        subtotal: { $ref: '#/components/schemas/Dinero' }
+        descuento: { $ref: '#/components/schemas/Dinero' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        cantidad_articulos: { $ref: '#/components/schemas/Cantidad' }
+        detalle_productos: { type: string }
+    ReporteResumenFinanciero:
+      type: object
+      required: [desde, hasta, ventas_brutas, total_descuentos, ventas_netas, cantidad_ventas, ticket_promedio,
+                 gastos_operativos, gastos_descuentos, total_gastos, utilidad_neta, margen_rentabilidad,
+                 clientes_activos, tendencia_diaria, por_metodo, por_cajero, tickets]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        ventas_brutas: { $ref: '#/components/schemas/Dinero' }
+        total_descuentos: { $ref: '#/components/schemas/Dinero' }
+        ventas_netas: { $ref: '#/components/schemas/Dinero' }
+        cantidad_ventas: { type: integer }
+        ticket_promedio: { $ref: '#/components/schemas/Dinero' }
+        gastos_operativos: { $ref: '#/components/schemas/Dinero' }
+        gastos_descuentos: { $ref: '#/components/schemas/Dinero' }
+        total_gastos: { $ref: '#/components/schemas/Dinero' }
+        utilidad_neta: { $ref: '#/components/schemas/Dinero' }
+        margen_rentabilidad: { type: number }
+        clientes_activos: { type: integer }
+        tendencia_diaria:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteFinancieroTendenciaItem' }
+        por_metodo:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteVentaMetodoItem' }
+        por_cajero:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteFinancieroCajeroItem' }
+        tickets:
+          type: array
+          description: En JSON, los 500 más recientes; el CSV (?formato=csv) incluye todos los del período
+          items: { $ref: '#/components/schemas/ReporteFinancieroTicketItem' }
+        tickets_truncados:
+          type: boolean
+          description: true si el período tiene más tickets que los listados (descargue el CSV para verlos todos)
+    ReporteBitacoraResumenItem:
+      type: object
+      required: [categoria, cantidad, monto_total]
+      properties:
+        categoria: { type: string }
+        cantidad: { type: integer }
+        monto_total: { $ref: '#/components/schemas/Dinero' }
+    ReporteBitacoraItem:
+      type: object
+      required: [id, fecha, sucursal, categoria, subtipo, referencia, descripcion, usuario, estado]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        sucursal: { type: string }
+        categoria: { type: string }
+        subtipo: { type: string }
+        referencia: { type: string }
+        descripcion: { type: string }
+        usuario: { type: string }
+        monto: { $ref: '#/components/schemas/Dinero' }
+        cantidad: { $ref: '#/components/schemas/Decimal' }
+        estado: { type: string }
+    ReporteBitacoraMovimientos:
+      type: object
+      required: [desde, hasta, total_registros, resumen_categorias, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_registros: { type: integer }
+        resumen_categorias:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteBitacoraResumenItem' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteBitacoraItem' }
+    ReporteMovimientoInventarioItem:
+      type: object
+      required: [id, fecha, sucursal, sku, producto, tipo, saldo_cantidad]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        sucursal: { type: string }
+        sku: { type: string }
+        producto: { type: string }
+        lote: { type: string, nullable: true }
+        tipo: { type: string }
+        entrada: { $ref: '#/components/schemas/Cantidad' }
+        salida: { $ref: '#/components/schemas/Cantidad' }
+        saldo_cantidad: { $ref: '#/components/schemas/Decimal' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        costo_total: { $ref: '#/components/schemas/Decimal' }
+        documento_tipo: { type: string, nullable: true }
+        documento: { type: string, nullable: true }
+        usuario: { type: string, nullable: true }
+        observacion: { type: string, nullable: true }
+    ReporteMovimientosInventario:
+      type: object
+      required: [desde, hasta, total_entradas, total_salidas, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_entradas: { $ref: '#/components/schemas/Decimal' }
+        total_salidas: { $ref: '#/components/schemas/Decimal' }
+        total_valorizado: { $ref: '#/components/schemas/Dinero' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteMovimientoInventarioItem' }
+    ReporteConceptoCajaItem:
+      type: object
+      required: [concepto, tipo, operaciones, total]
+      properties:
+        concepto: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        operaciones: { type: integer }
+        total: { $ref: '#/components/schemas/Dinero' }
+    ReporteMovimientoCajaItem:
+      type: object
+      required: [id, fecha, sucursal, tipo, concepto, metodo_pago, monto, estado, usuario]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        sucursal: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoMovimientoCaja' }
+        concepto: { type: string }
+        metodo_pago: { type: string }
+        monto: { $ref: '#/components/schemas/Dinero' }
+        estado: { type: string }
+        descripcion: { type: string, nullable: true }
+        documento_ref: { type: string, nullable: true }
+        usuario: { type: string }
+    ReporteMovimientosCaja:
+      type: object
+      required: [desde, hasta, total_ingresos, total_egresos, neto, por_concepto, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_ingresos: { $ref: '#/components/schemas/Dinero' }
+        total_egresos: { $ref: '#/components/schemas/Dinero' }
+        neto: { $ref: '#/components/schemas/Dinero' }
+        por_concepto:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteConceptoCajaItem' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteMovimientoCajaItem' }
+    ReporteDevolucionItem:
+      type: object
+      required: [id, fecha, sucursal, tipo, numero_venta, cliente, motivo, reintegra_stock, total, monto_reembolsado, usuario]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        sucursal: { type: string }
+        tipo: { type: string }
+        numero_venta: { type: string }
+        cliente: { type: string }
+        motivo: { type: string }
+        reintegra_stock: { type: boolean }
+        total: { $ref: '#/components/schemas/Dinero' }
+        monto_reembolsado: { $ref: '#/components/schemas/Dinero' }
+        usuario: { type: string }
+    ReporteDevoluciones:
+      type: object
+      required: [desde, hasta, total_devuelto, total_reembolsado, cantidad, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_devuelto: { $ref: '#/components/schemas/Dinero' }
+        total_reembolsado: { $ref: '#/components/schemas/Dinero' }
+        cantidad: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteDevolucionItem' }
+    ReporteAjusteTransferenciaItem:
+      type: object
+      required: [id, clase, fecha, sucursal_origen, numero, subtipo, estado, usuario, cantidad_lineas]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        clase: { type: string }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        sucursal_origen: { type: string }
+        sucursal_destino: { type: string, nullable: true }
+        numero: { type: integer }
+        subtipo: { type: string }
+        estado: { type: string }
+        usuario: { type: string }
+        motivo: { type: string, nullable: true }
+        cantidad_lineas: { type: integer }
+    ReporteAjustesTransferencias:
+      type: object
+      required: [desde, hasta, total_ajustes, total_transferencias, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_ajustes: { type: integer }
+        total_transferencias: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteAjusteTransferenciaItem' }
+    ReporteProduccionItem:
+      type: object
+      required: [id, fecha, sucursal, producto, cantidad, usuario]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        fecha: { $ref: '#/components/schemas/FechaHora' }
+        sucursal: { type: string }
+        producto: { type: string }
+        cantidad: { $ref: '#/components/schemas/Decimal' }
+        costo_unitario: { $ref: '#/components/schemas/Decimal' }
+        costo_total: { $ref: '#/components/schemas/Dinero' }
+        usuario: { type: string }
+        observacion: { type: string, nullable: true }
+    ReporteProducciones:
+      type: object
+      required: [desde, hasta, total_tandas, total_unidades, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_tandas: { type: integer }
+        total_unidades: { $ref: '#/components/schemas/Decimal' }
+        costo_total: { $ref: '#/components/schemas/Dinero' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteProduccionItem' }
+    ReporteCuentaPorPagarItem:
+      type: object
+      required: [id, sucursal, proveedor, fecha_emision, fecha_vencimiento, estado, monto_total, monto_pagado, saldo]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sucursal: { type: string }
+        proveedor: { type: string }
+        documento: { type: string, nullable: true }
+        fecha_emision: { $ref: '#/components/schemas/Fecha' }
+        fecha_vencimiento: { $ref: '#/components/schemas/Fecha' }
+        estado: { type: string }
+        monto_total: { $ref: '#/components/schemas/Dinero' }
+        monto_pagado: { $ref: '#/components/schemas/Dinero' }
+        saldo: { $ref: '#/components/schemas/Dinero' }
+    ReporteCuentasPorPagar:
+      type: object
+      required: [desde, hasta, total_facturado, total_pagado, saldo_pendiente, items]
+      properties:
+        desde: { $ref: '#/components/schemas/Fecha' }
+        hasta: { $ref: '#/components/schemas/Fecha' }
+        total_facturado: { $ref: '#/components/schemas/Dinero' }
+        total_pagado: { $ref: '#/components/schemas/Dinero' }
+        saldo_pendiente: { $ref: '#/components/schemas/Dinero' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReporteCuentaPorPagarItem' }
 
     # ------------------------------------------------------------ Recuperación, invitaciones, cotizaciones y CxP
     RecuperarClaveRequest:

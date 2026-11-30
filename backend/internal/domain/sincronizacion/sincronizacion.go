@@ -131,12 +131,12 @@ type Registro struct {
 
 type Repositorio interface {
 	// Pull devuelve hasta `limite` filas con version_sync > cursor de TablasPull
-	// y de sync_eliminaciones, ordenadas por versión (stock solo de la sucursal).
-	Pull(ctx context.Context, empresaID, sucursalID shared.ID, cursor int64, limite int) ([]Fila, error)
+	// y de sync_eliminaciones, ordenadas por versión (datos filtrados por sucursal).
+	Pull(ctx context.Context, empresaID, sucursalID shared.ID, todasSucursales bool, cursor int64, limite int) ([]Fila, error)
 	VersionActual(ctx context.Context) (int64, error)
 	MarcarPull(ctx context.Context, dispositivoID shared.ID, cursor int64, en time.Time) error
 
-	DispositivoDeEmpresa(ctx context.Context, empresaID, dispositivoID shared.ID) (bool, error)
+	DispositivoDeEmpresa(ctx context.Context, empresaID, sucursalID, dispositivoID shared.ID) (bool, error)
 	RegistrarLote(ctx context.Context, l Lote) error
 	CerrarLote(ctx context.Context, loteID shared.ID, aplicadas, rechazadas int, en time.Time) error
 	// Resultados previos de operaciones ya registradas (reenvíos), por id.

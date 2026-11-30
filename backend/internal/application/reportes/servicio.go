@@ -188,3 +188,122 @@ func (s *Servicio) Compras(ctx context.Context, desde, hasta *time.Time, proveed
 	}
 	return s.d.Reportes.Compras(ctx, f)
 }
+
+// ResumenFinanciero: con completo (exportación CSV) lista todos los tickets del
+// período; si no, los 500 más recientes y marca TicketsTruncados si había más.
+func (s *Servicio) ResumenFinanciero(ctx context.Context, desde, hasta *time.Time, usuarioID, metodoPagoID *shared.ID, completo bool) (domain.ReporteResumenFinanciero, error) {
+	f, err := s.preparar(ctx, desde, hasta, 500, nil, nil)
+	if err != nil {
+		return domain.ReporteResumenFinanciero{}, err
+	}
+	if completo {
+		f.Limite = 0
+	}
+	f.UsuarioID = usuarioID
+	f.MetodoPagoID = metodoPagoID
+	return s.d.Reportes.ResumenFinanciero(ctx, f)
+}
+
+func (s *Servicio) BitacoraMovimientos(ctx context.Context, desde, hasta *time.Time, categoria string, usuarioID *shared.ID, q string, limite int) (domain.ReporteBitacoraMovimientos, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, nil, nil)
+	if err != nil {
+		return domain.ReporteBitacoraMovimientos{}, err
+	}
+	f.Categoria, f.UsuarioID, f.Texto = categoria, usuarioID, q
+	return s.d.Reportes.BitacoraMovimientos(ctx, f)
+}
+
+func (s *Servicio) MovimientosInventario(ctx context.Context, desde, hasta *time.Time, tipo string, skuID, usuarioID *shared.ID, q string, limite int) (domain.ReporteMovimientosInventario, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, nil, nil)
+	if err != nil {
+		return domain.ReporteMovimientosInventario{}, err
+	}
+	f.Tipo, f.SkuID, f.UsuarioID, f.Texto = tipo, skuID, usuarioID, q
+	r, err := s.d.Reportes.MovimientosInventario(ctx, f)
+	if err != nil {
+		return r, err
+	}
+	if !f.VerCostos {
+		r.TotalValorizado = nil
+		for i := range r.Items {
+			r.Items[i].CostoUnitario, r.Items[i].CostoTotal = nil, nil
+		}
+	}
+	return r, nil
+}
+
+func (s *Servicio) MovimientosCaja(ctx context.Context, desde, hasta *time.Time, tipo string, conceptoID, metodoPagoID, usuarioID *shared.ID, estado string, limite int) (domain.ReporteMovimientosCaja, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, nil, nil)
+	if err != nil {
+		return domain.ReporteMovimientosCaja{}, err
+	}
+	f.Tipo, f.ConceptoID, f.MetodoPagoID, f.UsuarioID, f.Estado = tipo, conceptoID, metodoPagoID, usuarioID, estado
+	return s.d.Reportes.MovimientosCaja(ctx, f)
+}
+
+func (s *Servicio) Devoluciones(ctx context.Context, desde, hasta *time.Time, tipo string, usuarioID *shared.ID, limite int) (domain.ReporteDevoluciones, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, nil, nil)
+	if err != nil {
+		return domain.ReporteDevoluciones{}, err
+	}
+	f.Tipo, f.UsuarioID = tipo, usuarioID
+	return s.d.Reportes.Devoluciones(ctx, f)
+}
+
+func (s *Servicio) AjustesTransferencias(ctx context.Context, desde, hasta *time.Time, clase, subtipo, estado string, limite int) (domain.ReporteAjustesTransferencias, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, nil, nil)
+	if err != nil {
+		return domain.ReporteAjustesTransferencias{}, err
+	}
+	f.Categoria, f.Tipo, f.Estado = clase, subtipo, estado
+	return s.d.Reportes.AjustesTransferencias(ctx, f)
+}
+
+func (s *Servicio) Producciones(ctx context.Context, desde, hasta *time.Time, usuarioID *shared.ID, limite int) (domain.ReporteProducciones, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, nil, nil)
+	if err != nil {
+		return domain.ReporteProducciones{}, err
+	}
+	f.UsuarioID = usuarioID
+	r, err := s.d.Reportes.Producciones(ctx, f)
+	if err != nil {
+		return r, err
+	}
+	if !f.VerCostos {
+		r.CostoTotal = nil
+		for i := range r.Items {
+			r.Items[i].CostoUnitario, r.Items[i].CostoTotal = nil, nil
+		}
+	}
+	return r, nil
+}
+
+func (s *Servicio) CuentasPorPagar(ctx context.Context, desde, hasta *time.Time, estado string, proveedorID *shared.ID, limite int) (domain.ReporteCuentasPorPagar, error) {
+	if limite <= 0 {
+		limite = 200
+	}
+	f, err := s.preparar(ctx, desde, hasta, limite, proveedorID, nil)
+	if err != nil {
+		return domain.ReporteCuentasPorPagar{}, err
+	}
+	f.Estado = estado
+	return s.d.Reportes.CuentasPorPagar(ctx, f)
+}

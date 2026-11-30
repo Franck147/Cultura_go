@@ -35,6 +35,19 @@ func (h Ventas) Listar(c *gin.Context) {
 	c.JSON(http.StatusOK, openapi.PaginaVentas{NextCursor: siguiente(p.Siguiente), Data: mapear(p.Items, aVentaResumen)})
 }
 
+func (h Ventas) ComprasCliente(c *gin.Context) {
+	id, ok := paramID(c, "id")
+	if !ok {
+		return
+	}
+	p, err := h.Svc.ComprasCliente(c.Request.Context(), id, queryEntero(c, "limit", 50), c.Query("cursor"))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, openapi.PaginaVentas{NextCursor: siguiente(p.Siguiente), Data: mapear(p.Items, aVentaResumen)})
+}
+
 func (h Ventas) Resumen(c *gin.Context) {
 	r, err := h.Svc.Resumen(c.Request.Context(), queryFecha(c, "desde"), queryFecha(c, "hasta"))
 	responder(c, http.StatusOK, r, err, func(x domain.Resumen) openapi.VentasResumen {
@@ -167,7 +180,8 @@ func aVentaResumen(v domain.Venta) openapi.VentaResumen {
 	r := openapi.VentaResumen{Id: v.ID, NumeroCompleto: v.NumeroCompleto(),
 		FechaEmision: v.FechaEmision, Total: dinero(v.Total), SaldoPendiente: dineroP(&v.SaldoPendiente),
 		Estado: openapi.EstadoVenta(v.Estado), EstadoPago: openapi.EstadoPago(v.EstadoPago),
-		Usuario: v.Usuario, CantidadItems: v.CantidadItems, EsOffline: &v.EsOffline}
+		Usuario: v.Usuario, CantidadItems: v.CantidadItems, EsOffline: &v.EsOffline,
+		SucursalId: &v.SucursalID, Sucursal: opcional(v.Sucursal)}
 	if v.Cliente != nil {
 		r.ClienteNombre = opcional(v.Cliente.Nombre)
 	}
@@ -178,7 +192,10 @@ func aVenta(v domain.Venta) openapi.Venta {
 	r := openapi.Venta{Id: v.ID, NumeroCompleto: v.NumeroCompleto(),
 		Serie: opcional(v.Serie), Estado: openapi.EstadoVenta(v.Estado), EstadoPago: openapi.EstadoPago(v.EstadoPago),
 		Origen: openapi.VentaOrigen(v.Origen), EsOffline: v.EsOffline, FechaEmision: v.FechaEmision, FechaNegocio: fechaOut(v.FechaNegocio),
-		Sucursal: openapi.Referencia{Id: v.SucursalID, Nombre: v.Sucursal}, CajaId: v.CajaID, TurnoCajaId: v.TurnoCajaID,
+		Sucursal: openapi.SucursalTicket{
+			Id: v.SucursalID, Nombre: v.Sucursal, Direccion: opcional(v.SucursalDireccion), Localidad: opcional(v.SucursalLocalidad),
+			Telefono: opcional(v.SucursalTelefono), Email: opcional(v.SucursalEmail),
+		}, CajaId: v.CajaID, TurnoCajaId: v.TurnoCajaID,
 		Usuario: openapi.Referencia{Id: v.UsuarioID, Nombre: v.Usuario}, Vendedor: refP(v.VendedorID, v.Vendedor), Moneda: v.Moneda,
 		Subtotal: dinero(v.Subtotal), DescuentoItems: dinero(v.DescuentoItems), DescuentoGlobal: dinero(v.DescuentoGlobal),
 		Total: dinero(v.Total), TotalPagado: dinero(v.TotalPagado), Vuelto: dinero(v.Vuelto), SaldoPendiente: dinero(v.SaldoPendiente),
@@ -200,7 +217,7 @@ func aVenta(v domain.Venta) openapi.Venta {
 	if cl := v.Cliente; cl != nil {
 		x := nuevo(&r.Cliente)
 		tipo := openapi.TipoDocumentoIdentidad(cl.TipoDocumento)
-		x.Id, x.Nombre, x.NumeroDocumento = cl.ID, &cl.Nombre, opcional(cl.NumeroDocumento)
+		x.Id, x.Nombre, x.NumeroDocumento, x.Telefono = cl.ID, &cl.Nombre, opcional(cl.NumeroDocumento), opcional(cl.Telefono)
 		if cl.TipoDocumento != "" {
 			x.TipoDocumento = &tipo
 		}

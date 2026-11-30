@@ -4,7 +4,6 @@ package caja
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"culturafit/backend/internal/domain/shared"
@@ -135,23 +134,16 @@ func EsperadoDe(rs []ResumenMetodo, metodoID shared.ID) shared.Decimal {
 }
 
 // ValidarDeclarado: el efectivo es obligatorio; los métodos digitales omitidos
-// se dan por conciliados (lo hace fn_cerrar_turno). Un monto declarado para un
-// método sin movimientos en el turno no tendría dónde registrarse: se rechaza.
+// se dan por conciliados (lo hace fn_cerrar_turno). Los montos declarados
+// mayores a cero en métodos sin movimientos en el turno se registran como
+// sobrante (esperado = 0).
 func ValidarDeclarado(rs []ResumenMetodo, declarado map[shared.ID]shared.Decimal) error {
 	if len(declarado) == 0 {
 		return shared.Validacion("Declare al menos el efectivo contado", shared.ErrorCampo{Campo: "declarado", Mensaje: "vacío"})
 	}
-	en := map[shared.ID]ResumenMetodo{}
-	for _, r := range rs {
-		en[r.MetodoPagoID] = r
-	}
-	for id, monto := range declarado {
+	for _, monto := range declarado {
 		if monto.IsNegative() {
 			return shared.Validacion("Monto declarado negativo", shared.ErrorCampo{Campo: "declarado.monto", Mensaje: "≥ 0"})
-		}
-		if _, ok := en[id]; !ok && !monto.IsZero() {
-			return shared.ReglaNegocio(shared.CodigoReglaNegocio, fmt.Sprintf(
-				"El método de pago %s no tuvo movimientos en el turno; no se puede declarar %s", id, monto.StringFixed(2)))
 		}
 	}
 	for _, r := range rs {

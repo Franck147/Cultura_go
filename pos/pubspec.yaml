@@ -43,10 +43,12 @@ dependencies:
   intl: ^0.20.3
   flutter_secure_storage: ^11.2.0
   path_provider: ^2.1.6
+  archive: ^4.7.1
   pdf: ^3.13.1
   printing: ^5.15.1
   url_launcher: ^6.3.3
   mobile_scanner: ^7.5.0
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:

@@ -174,3 +174,23 @@ func (r *CXPRepo) Anular(ctx context.Context, empresaID, id, usuarioID shared.ID
 	}
 	return Traducir(err)
 }
+
+func (r *CXPRepo) CompraEnSucursal(ctx context.Context, empresaID, sucursalID, compraID shared.ID) (bool, error) {
+	var ok bool
+	err := Conexion(ctx, r.pool).QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM compras WHERE id = $3 AND empresa_id = $1 AND sucursal_id = $2)`,
+		empresaID, sucursalID, compraID).Scan(&ok)
+	return ok, Traducir(err)
+}
+
+func (r *CXPRepo) MetodoPagoEnSucursal(ctx context.Context, empresaID, sucursalID, metodoID shared.ID) (bool, error) {
+	var ok bool
+	err := Conexion(ctx, r.pool).QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			  FROM metodos_pago m
+			  JOIN sucursal_metodos_pago sm ON sm.metodo_pago_id = m.id AND sm.sucursal_id = $2
+			 WHERE m.id = $3 AND m.empresa_id = $1 AND m.activo AND m.deleted_at IS NULL AND sm.habilitado
+		)`, empresaID, sucursalID, metodoID).Scan(&ok)
+	return ok, Traducir(err)
+}

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../datos/api.dart';
 import '../datos/base_local.dart';
 import '../estado/caja.dart';
 import '../estado/sesion.dart';
@@ -14,7 +15,7 @@ import 'escaner_camara.dart';
 import 'inicio.dart';
 import 'tema.dart';
 
-final _totalCatalogoProvider = StreamProvider<int>((ref) => ref.watch(baseLocalProvider).totalCatalogo());
+final _totalCatalogoProvider = StreamProvider.autoDispose<int>((ref) => ref.watch(baseLocalProvider).totalCatalogo());
 
 class PantallaVender extends ConsumerStatefulWidget {
   const PantallaVender({super.key, required this.irASincronizar, required this.irACaja});
@@ -36,6 +37,14 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
   String? _clienteId;
   String? _clienteNombre;
   String? _clienteTel;
+  final ValueNotifier<String?> _clienteNombreVN = ValueNotifier<String?>(null);
+
+  void _setCliente(String? id, String? nombre, String? tel) {
+    _clienteId = id;
+    _clienteNombre = nombre;
+    _clienteTel = tel;
+    _clienteNombreVN.value = nombre;
+  }
 
   @override
   void dispose() {
@@ -43,20 +52,55 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     _obs.dispose();
     _descGlobal.dispose();
     _foco.dispose();
+    _clienteNombreVN.dispose();
     super.dispose();
   }
 
-  void _agregar(ItemCatalogo item) {
-    ref.read(carritoProvider.notifier).agregar(item);
+  bool _agregar(ItemCatalogo item) {
+    final aviso = ref.read(carritoProvider.notifier).agregar(item);
+    if (aviso != null) {
+      avisar(context, aviso, error: true);
+      HapticFeedback.heavyImpact();
+      return false;
+    }
+    HapticFeedback.selectionClick();
+    return true;
+  }
+
+  void _cambiarCantidad(String varianteId, int nuevaCant) {
+    final aviso = ref.read(carritoProvider.notifier).cambiar(varianteId, nuevaCant);
+    if (aviso != null) {
+      avisar(context, aviso, error: true);
+      return;
+    }
     HapticFeedback.selectionClick();
   }
 
+  // Antirrebote del lector: el mismo código dos veces en < 0,8 s es una doble lectura
+  String? _ultimoCodigo;
+  DateTime _ultimoCodigoEn = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _procesandoCodigo = false;
+
   Future<void> _codigo(String valor) async {
-    if (valor.trim().isEmpty) return;
-    final item = await ref.read(baseLocalProvider).porCodigo(valor);
+    final codigo = valor.trim();
+    if (codigo.isEmpty || _procesandoCodigo) return;
+    final ahora = DateTime.now();
+    if (codigo == _ultimoCodigo && ahora.difference(_ultimoCodigoEn) < const Duration(milliseconds: 800)) return;
+    _ultimoCodigo = codigo;
+    _ultimoCodigoEn = ahora;
+    _procesandoCodigo = true;
+    final ItemCatalogo? item;
+    try {
+      item = await ref.read(baseLocalProvider).porCodigo(codigo);
+    } finally {
+      _procesandoCodigo = false;
+    }
     if (!mounted) return;
     if (item != null) {
-      _agregar(item);
+      if (!_agregar(item)) {
+        _foco.requestFocus();
+        return;
+      }
       _buscar.clear();
       setState(() => _texto = '');
       avisar(context, 'Agregado: ${item.nombre}');
@@ -68,9 +112,11 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     final res = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => const _SelectorClienteDialog());
     if (res == null || !mounted) return;
     setState(() {
-      _clienteId = res['id'] as String?;
-      _clienteNombre = res['nombre_razon_social'] as String?;
-      _clienteTel = res['telefono'] as String?;
+      _setCliente(
+        res['id'] as String?,
+        res['nombre_razon_social'] as String?,
+        res['telefono'] as String?,
+      );
     });
   }
 
@@ -86,7 +132,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
   }
 
   // La venta se cobra a precio de lista: un descuento al cliente se registra
-  // después en Gastos, enlazado al ticket (abrirDialogoDescuentoGastos).
+  // desde el módulo Gastos, enlazado al ticket (Registrar descuento).
   int get _descuentoGlobalCentimos => 0;
 
   Future<void> _iniciarCobro({required bool volverInicio}) async {
@@ -99,17 +145,40 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
       descuentoGlobal: _descuentoGlobalCentimos,
       observaciones: _obs.text,
       volverAlInicio: volverInicio,
+      // El cliente también se puede elegir o cambiar desde el cobro
+      alCambiarCliente: (id, nombre, tel) {
+        if (!mounted) return;
+        setState(() => _setCliente(id, nombre, tel));
+      },
     );
     if (!mounted) return;
     if (ref.read(carritoProvider).isEmpty) {
       setState(() {
-        _clienteId = null;
-        _clienteNombre = null;
-        _clienteTel = null;
+        _setCliente(null, null, null);
         _descGlobal.text = '0';
         _obs.clear();
       });
     }
+  }
+
+  Widget _botonMiniCarrito(PaletaCultura p, {required IconData icono, required String tooltip, required VoidCallback onTap, Color? fondo, Color? tint}) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: fondo ?? p.superficieAlt,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: p.borde),
+          ),
+          child: Icon(icono, size: 15, color: tint ?? p.tinta),
+        ),
+      ),
+    );
   }
 
   @override
@@ -117,6 +186,8 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     final p = context.paleta;
     final s = ref.watch(sesionActivaProvider);
     final api = ref.watch(apiProvider);
+    // Carga la regla de stock negativo para que el carrito valide con ella
+    ref.watch(permitirStockNegativoProvider);
     final hayCatalogo = (ref.watch(_totalCatalogoProvider).value ?? 0) > 0;
     final cats = ref.watch(categoriasLocalProvider).value ?? const [];
     final resultados = ref.watch(busquedaProvider((texto: _texto, categoriaId: _categoriaId)));
@@ -124,7 +195,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     final turno = ref.watch(cajaProvider).value;
 
     final ancho = MediaQuery.sizeOf(context).width;
-    final dividir = ancho >= 920;
+    final dividir = ancho >= 980;
 
     final catalogoWidget = Column(
       children: [
@@ -216,75 +287,115 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
               ? const EstadoVacio(texto: 'Aún no hay catálogo local. Sincroniza con conexión.', icono: Icons.inventory_2_outlined)
               : switch (resultados) {
                   AsyncData(:final value) when value.isEmpty => EstadoVacio(texto: 'Sin resultados para "$_texto"'),
-                  AsyncData(:final value) => ancho >= 640
-                      ? GridView.builder(
-                          padding: EdgeInsets.fromLTRB(16, 4, 16, dividir ? 16 : 96),
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: ancho >= 1240 ? 4 : ancho >= 920 ? 3 : 2,
-                            crossAxisSpacing: 10,
-                            mainAxisSpacing: 10,
-                            childAspectRatio: 1.05,
-                          ),
-                          itemCount: value.length,
-                          itemBuilder: (_, i) {
-                            final item = value[i];
-                            final enCarrito = carrito.where((l) => !l.esLibre && l.item.varianteId == item.varianteId).firstOrNull?.cantidad ?? 0;
-                            final stock = item.stockSku == null ? null : (item.stockSku! / item.factor).floor();
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => _agregar(item),
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: p.superficie,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: enCarrito > 0 ? p.marca : p.borde, width: enCarrito > 0 ? 1.5 : 1),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        ImagenRed(api: api, url: item.imagenUrl, tamano: 40),
-                                        Row(children: [
-                                          if (stock != null)
-                                            InsigniaCultura(
-                                              texto: '$stock',
-                                              tono: stock <= 0 ? TonoInsignia.rojo : stock <= 3 ? TonoInsignia.ambar : TonoInsignia.verde,
+                  AsyncData(:final value) => LayoutBuilder(
+                      builder: (_, constraints) {
+                        final w = constraints.maxWidth;
+                        if (w >= 420) {
+                          return GridView.builder(
+                            padding: EdgeInsets.fromLTRB(16, 4, 16, dividir ? 16 : 96),
+                            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 225,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                              mainAxisExtent: 192,
+                            ),
+                            itemCount: value.length,
+                            itemBuilder: (_, i) {
+                              final item = value[i];
+                              final enCarrito = carrito.where((l) => !l.esLibre && l.item.varianteId == item.varianteId).firstOrNull?.cantidad ?? 0;
+                              final stock = item.stockSku == null ? null : (item.stockSku! / item.factor).floor();
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => _agregar(item),
+                                child: Container(
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: enCarrito > 0 ? p.marcaSuave : p.superficie,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: enCarrito > 0 ? p.marca : p.borde, width: enCarrito > 0 ? 1.8 : 1),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          ImagenRed(api: api, url: item.imagenUrl, tamano: 42),
+                                          Row(children: [
+                                            if (stock != null)
+                                              InsigniaCultura(
+                                                texto: '$stock',
+                                                tono: stock <= 0 ? TonoInsignia.rojo : stock <= 3 ? TonoInsignia.ambar : TonoInsignia.verde,
+                                              ),
+                                            if (enCarrito > 0) ...[
+                                              const SizedBox(width: 4),
+                                              CircleAvatar(
+                                                radius: 11,
+                                                backgroundColor: p.marca,
+                                                child: Text('$enCarrito', style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w700)),
+                                              ),
+                                            ],
+                                          ]),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Expanded(
+                                        child: Text(
+                                          item.nombre,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.tinta),
+                                        ),
+                                      ),
+                                      Text(
+                                        Dinero.mostrar(item.precio),
+                                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.marca, fontFeatures: const [FontFeature.tabularFigures()]),
+                                      ),
+                                      if (enCarrito > 0) ...[
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            _botonMiniCarrito(
+                                              p,
+                                              icono: Icons.remove,
+                                              tooltip: 'Quitar 1',
+                                              onTap: () => _cambiarCantidad(item.varianteId, enCarrito - 1),
                                             ),
-                                          if (enCarrito > 0) ...[
+                                            Expanded(
+                                              child: Center(
+                                                child: Text(
+                                                  '$enCarrito',
+                                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
+                                                ),
+                                              ),
+                                            ),
+                                            _botonMiniCarrito(
+                                              p,
+                                              icono: Icons.add,
+                                              tooltip: 'Agregar 1',
+                                              onTap: () => _agregar(item),
+                                            ),
                                             const SizedBox(width: 4),
-                                            CircleAvatar(
-                                              radius: 11,
-                                              backgroundColor: p.marca,
-                                              child: Text('$enCarrito', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                            _botonMiniCarrito(
+                                              p,
+                                              icono: Icons.close,
+                                              tooltip: 'Deseleccionar',
+                                              fondo: p.rojoFondo,
+                                              tint: p.rojoTexto,
+                                              onTap: () => _cambiarCantidad(item.varianteId, 0),
                                             ),
                                           ],
-                                        ]),
+                                        ),
                                       ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Expanded(
-                                      child: Text(
-                                        item.nombre,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.tinta),
-                                      ),
-                                    ),
-                                    Text(
-                                      Dinero.mostrar(item.precio),
-                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.marca, fontFeatures: const [FontFeature.tabularFigures()]),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                        )
-                      : ListView.separated(
+                              );
+                            },
+                          );
+                        }
+                        return ListView.separated(
                           padding: const EdgeInsets.only(bottom: 96),
                           itemCount: value.length,
                           separatorBuilder: (_, _) => Divider(height: 1, indent: 16, color: p.borde),
@@ -301,12 +412,38 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
                                 Text(Dinero.mostrar(item.precio), style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
                                 if (enCarrito > 0) ...[
                                   const SizedBox(width: 8),
-                                  CircleAvatar(radius: 12, backgroundColor: p.marca, child: Text('$enCarrito', style: const TextStyle(fontSize: 11, color: Colors.white))),
+                                  _botonMiniCarrito(
+                                    p,
+                                    icono: Icons.remove,
+                                    tooltip: 'Quitar 1',
+                                    onTap: () => _cambiarCantidad(item.varianteId, enCarrito - 1),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                                    child: Text('$enCarrito', style: TextStyle(fontWeight: FontWeight.w700, color: p.marca)),
+                                  ),
+                                  _botonMiniCarrito(
+                                    p,
+                                    icono: Icons.add,
+                                    tooltip: 'Agregar 1',
+                                    onTap: () => _agregar(item),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _botonMiniCarrito(
+                                    p,
+                                    icono: Icons.close,
+                                    tooltip: 'Deseleccionar',
+                                    fondo: p.rojoFondo,
+                                    tint: p.rojoTexto,
+                                    onTap: () => _cambiarCantidad(item.varianteId, 0),
+                                  ),
                                 ],
                               ]),
                             );
                           },
-                        ),
+                        );
+                      },
+                    ),
                   AsyncError(:final error) => Center(child: Text('$error')),
                   _ => const Center(child: CircularProgressIndicator()),
                 },
@@ -317,7 +454,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     final panelCarrito = _PanelCarrito(
       clienteNombre: _clienteNombre,
       onElegirCliente: _elegirCliente,
-      onQuitarCliente: _clienteId == null ? null : () => setState(() { _clienteId = null; _clienteNombre = null; _clienteTel = null; }),
+      onQuitarCliente: _clienteId == null ? null : () => setState(() => _setCliente(null, null, null)),
       descGlobalCtrl: _descGlobal,
       obsCtrl: _obs,
       descuentoGlobalCentimos: _descuentoGlobalCentimos,
@@ -335,7 +472,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
               children: [
                 Expanded(child: catalogoWidget),
                 Container(
-                  width: 380,
+                  width: ancho >= 1180 ? 380 : 330,
                   decoration: BoxDecoration(color: p.superficie, border: Border(left: BorderSide(color: p.borde))),
                   child: panelCarrito,
                 ),
@@ -357,9 +494,9 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => _PantallaCarritoMovil(
-                              clienteNombre: _clienteNombre,
+                              clienteNombreListenable: _clienteNombreVN,
                               onElegirCliente: _elegirCliente,
-                              onQuitarCliente: _clienteId == null ? null : () => setState(() { _clienteId = null; _clienteNombre = null; _clienteTel = null; }),
+                              onQuitarCliente: () => setState(() => _setCliente(null, null, null)),
                               descGlobalCtrl: _descGlobal,
                               obsCtrl: _obs,
                               descuentoGlobalCentimos: _descuentoGlobalCentimos,
@@ -391,7 +528,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
 
 class _PantallaCarritoMovil extends ConsumerWidget {
   const _PantallaCarritoMovil({
-    required this.clienteNombre,
+    required this.clienteNombreListenable,
     required this.onElegirCliente,
     required this.onQuitarCliente,
     required this.descGlobalCtrl,
@@ -401,9 +538,8 @@ class _PantallaCarritoMovil extends ConsumerWidget {
     required this.onCobrar,
   });
 
-  final String? clienteNombre;
-  final VoidCallback onElegirCliente, onCambioDescuento, onCobrar;
-  final VoidCallback? onQuitarCliente;
+  final ValueNotifier<String?> clienteNombreListenable;
+  final VoidCallback onElegirCliente, onQuitarCliente, onCambioDescuento, onCobrar;
   final TextEditingController descGlobalCtrl, obsCtrl;
   final int descuentoGlobalCentimos;
 
@@ -411,15 +547,18 @@ class _PantallaCarritoMovil extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(title: const Text('Carrito de venta')),
-      body: _PanelCarrito(
-        clienteNombre: clienteNombre,
-        onElegirCliente: onElegirCliente,
-        onQuitarCliente: onQuitarCliente,
-        descGlobalCtrl: descGlobalCtrl,
-        obsCtrl: obsCtrl,
-        descuentoGlobalCentimos: descuentoGlobalCentimos,
-        onCambioDescuento: onCambioDescuento,
-        onCobrar: onCobrar,
+      body: ValueListenableBuilder<String?>(
+        valueListenable: clienteNombreListenable,
+        builder: (_, nombreCliente, _) => _PanelCarrito(
+          clienteNombre: nombreCliente,
+          onElegirCliente: onElegirCliente,
+          onQuitarCliente: nombreCliente == null ? null : onQuitarCliente,
+          descGlobalCtrl: descGlobalCtrl,
+          obsCtrl: obsCtrl,
+          descuentoGlobalCentimos: descuentoGlobalCentimos,
+          onCambioDescuento: onCambioDescuento,
+          onCobrar: onCobrar,
+        ),
       ),
     );
   }
@@ -513,7 +652,10 @@ class _PanelCarrito extends ConsumerWidget {
                               tooltip: 'Aumentar cantidad',
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.add, size: 15),
-                              onPressed: () => cart.cambiar(l.item.varianteId, l.cantidad + 1),
+                              onPressed: () {
+                                final aviso = cart.cambiar(l.item.varianteId, l.cantidad + 1);
+                                if (aviso != null) avisar(context, aviso, error: true);
+                              },
                             ),
                             const Spacer(),
                             if (sesion.puede('ventas.precio_libre'))
@@ -590,28 +732,37 @@ class _DialogoLibreState extends State<_DialogoLibre> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Producto o servicio libre'),
-      content: Column(
+    return DialogoCultura(
+      maxAncho: 500,
+      titulo: 'Producto o servicio libre',
+      cuerpo: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(controller: _desc, decoration: const InputDecoration(labelText: 'Descripción')),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: TextField(controller: _cant, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cantidad'))),
-            const SizedBox(width: 10),
-            Expanded(child: TextField(controller: _precio, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio S/'))),
-          ]),
+          const SizedBox(height: 12),
+          FilaResponsiva(
+            hijos: [
+              TextField(controller: _cant, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cantidad')),
+              TextField(controller: _precio, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio S/')),
+            ],
+          ),
         ],
       ),
-      actions: [
+      acciones: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(
           onPressed: () {
             final d = _desc.text.trim();
             final p = Dinero.leer(_precio.text) ?? 0;
-            final c = int.tryParse(_cant.text.trim()) ?? 1;
-            if (d.length < 2 || p <= 0 || c <= 0) return;
+            final c = int.tryParse(_cant.text.trim()) ?? 0;
+            if (d.length < 2) {
+              avisar(context, 'Ingresa una descripción válida', error: true);
+              return;
+            }
+            if (p <= 0 || c <= 0) {
+              avisar(context, 'Cantidad y precio deben ser mayores a cero', error: true);
+              return;
+            }
             widget.alAgregar(d, p, c);
             Navigator.pop(context);
           },
@@ -652,9 +803,10 @@ class _DialogoAjusteLineaState extends State<_DialogoAjusteLinea> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.linea.descripcionLibre ?? widget.linea.item.nombre, maxLines: 2, overflow: TextOverflow.ellipsis),
-      content: Column(
+    return DialogoCultura(
+      maxAncho: 480,
+      titulo: widget.linea.descripcionLibre ?? widget.linea.item.nombre,
+      cuerpo: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.puedePrecio)
@@ -664,13 +816,24 @@ class _DialogoAjusteLineaState extends State<_DialogoAjusteLinea> {
             TextField(controller: _desc, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Descuento de línea S/')),
         ],
       ),
-      actions: [
+      acciones: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(
           onPressed: () {
+            final pu = widget.puedePrecio ? Dinero.leer(_precio.text) : widget.linea.precioAplicado;
+            final desc = widget.puedeDesc ? (Dinero.leer(_desc.text) ?? -1) : 0;
+            if (widget.puedePrecio && (pu == null || pu < 0)) {
+              avisar(context, 'El precio unitario no puede ser negativo ni inválido', error: true);
+              return;
+            }
+            final subtotal = (pu ?? widget.linea.precioAplicado) * widget.linea.cantidad;
+            if (widget.puedeDesc && (desc < 0 || desc > subtotal)) {
+              avisar(context, 'El descuento debe estar entre S/ 0.00 y ${Dinero.mostrar(subtotal)}', error: true);
+              return;
+            }
             widget.alGuardar(
-              widget.puedePrecio ? Dinero.leer(_precio.text) : null,
-              widget.puedeDesc ? (Dinero.leer(_desc.text) ?? 0) : null,
+              widget.puedePrecio ? pu : null,
+              widget.puedeDesc ? desc : null,
             );
             Navigator.pop(context);
           },
@@ -680,6 +843,10 @@ class _DialogoAjusteLineaState extends State<_DialogoAjusteLinea> {
     );
   }
 }
+
+/// Selector de cliente (búsqueda local y alta rápida); devuelve la fila elegida o null.
+Future<Map<String, dynamic>?> elegirClienteDialog(BuildContext context) =>
+    showDialog<Map<String, dynamic>>(context: context, builder: (_) => const _SelectorClienteDialog());
 
 class _SelectorClienteDialog extends ConsumerStatefulWidget {
   const _SelectorClienteDialog();
@@ -691,6 +858,14 @@ class _SelectorClienteDialog extends ConsumerStatefulWidget {
 class _SelectorClienteDialogState extends ConsumerState<_SelectorClienteDialog> {
   String _q = '';
   List<Map<String, dynamic>> _lista = const [];
+  final _tel = TextEditingController();
+
+  // Consulta RENIEC del DNI escrito cuando no está registrado
+  String? _dniConsultado;
+  bool _consultando = false;
+  Map<String, dynamic>? _reniec;
+  String? _errorReniec;
+  bool _registrando = false;
 
   @override
   void initState() {
@@ -698,52 +873,162 @@ class _SelectorClienteDialogState extends ConsumerState<_SelectorClienteDialog> 
     Future.microtask(() => _buscar(''));
   }
 
+  @override
+  void dispose() {
+    _tel.dispose();
+    super.dispose();
+  }
+
+  bool get _esDni => RegExp(r'^\d{8}$').hasMatch(_q);
+  bool get _registrado => _lista.any((c) => '${c['numero_documento'] ?? ''}' == _q);
+
   Future<void> _buscar(String v) async {
     setState(() => _q = v.trim());
     final res = await ref.read(baseLocalProvider).clientesLocales(_q, limite: 30);
-    if (mounted) setState(() => _lista = res);
+    if (!mounted) return;
+    setState(() => _lista = res);
+    if (_esDni && !_registrado && _dniConsultado != _q) _consultarDni(_q);
+  }
+
+  Future<void> _consultarDni(String dni) async {
+    setState(() {
+      _dniConsultado = dni;
+      _consultando = true;
+      _reniec = null;
+      _errorReniec = null;
+    });
+    try {
+      final r = await ref.read(apiProvider).get('/consultas/dni/$dni');
+      if (!mounted || _q != dni) return;
+      setState(() => _reniec = r);
+    } on ErrorApi catch (e) {
+      if (!mounted || _q != dni) return;
+      setState(() => _errorReniec = e.sinConexion ? 'Sin conexión: no se puede consultar RENIEC.' : e.mensaje);
+    } finally {
+      if (mounted) setState(() => _consultando = false);
+    }
+  }
+
+  Future<void> _registrarDesdeReniec() async {
+    setState(() => _registrando = true);
+    try {
+      final c = await ref.read(ventasProvider).crearClienteRapido(
+            nombreRazonSocial: '${_reniec!['nombre_razon_social']}',
+            dni: _q,
+            telefono: _tel.text,
+            fuenteDatos: 'RENIEC',
+          );
+      if (mounted) Navigator.pop(context, c);
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    } finally {
+      if (mounted) setState(() => _registrando = false);
+    }
+  }
+
+  Widget _tarjetaReniec(BuildContext context) {
+    final p = context.paleta;
+    Widget caja(List<Widget> hijos) => Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: p.marcaSuave, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.marca.withValues(alpha: 0.4))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: hijos),
+        );
+    if (_consultando) {
+      return caja([
+        Row(children: [
+          const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 10),
+          Expanded(child: Text('El DNI $_q no está registrado: buscando en RENIEC…', style: TextStyle(color: p.tenue))),
+        ]),
+      ]);
+    }
+    if (_reniec != null) {
+      return caja([
+        Text('No está registrado · RENIEC encontró:', style: TextStyle(fontSize: 12, color: p.tenue)),
+        const SizedBox(height: 2),
+        Text('${_reniec!['nombre_razon_social']}'.toUpperCase(), style: TextStyle(fontWeight: FontWeight.w700, color: p.tinta)),
+        Text('DNI $_q', style: TextStyle(fontSize: 12, color: p.tenue)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _tel,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'WhatsApp / Teléfono (opcional)', isDense: true),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: _registrando ? null : _registrarDesdeReniec,
+            icon: const Icon(Icons.person_add_alt_1, size: 18),
+            label: Text(_registrando ? 'Registrando…' : 'Registrar y usar'),
+          ),
+        ]),
+      ]);
+    }
+    return caja([
+      Text('El DNI $_q no está registrado. ${_errorReniec ?? ''}', style: TextStyle(color: p.tenue)),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () async {
+          await abrirDialogoClienteRapido(context);
+          _dniConsultado = null;
+          _buscar(_q);
+        },
+        icon: const Icon(Icons.person_add_alt, size: 18),
+        label: const Text('Registrar a mano'),
+      ),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Seleccionar cliente'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(children: [
-              Expanded(child: TextField(onChanged: _buscar, decoration: const InputDecoration(labelText: 'Buscar por nombre o DNI', prefixIcon: Icon(Icons.search)))),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                onPressed: () async {
-                  await abrirDialogoClienteRapido(context);
-                  _buscar(_q);
-                },
-                child: const Text('+ Nuevo'),
-              ),
-            ]),
-            const SizedBox(height: 10),
+    final mostrarReniec = _esDni && !_registrado && _dniConsultado == _q;
+    return DialogoCultura(
+      maxAncho: 560,
+      desplazable: false,
+      titulo: 'Seleccionar cliente',
+      cuerpo: Column(
+        children: [
+          Row(children: [
             Expanded(
-              child: _lista.isEmpty
-                  ? const EstadoVacio(texto: 'Sin clientes locales')
-                  : ListView.builder(
-                      itemCount: _lista.length,
-                      itemBuilder: (_, i) {
-                        final c = _lista[i];
-                        return ListTile(
-                          title: Text('${c['nombre_razon_social'] ?? ''}'),
-                          subtitle: c['numero_documento'] != null ? Text('${c['numero_documento']}') : null,
-                          onTap: () => Navigator.pop(context, c),
-                        );
-                      },
-                    ),
+              child: TextField(
+                autofocus: true,
+                onChanged: _buscar,
+                decoration: const InputDecoration(labelText: 'DNI o nombre', prefixIcon: Icon(Icons.search)),
+              ),
             ),
-          ],
-        ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: () async {
+                await abrirDialogoClienteRapido(context);
+                _buscar(_q);
+              },
+              child: const Text('+ Nuevo'),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          if (mostrarReniec) _tarjetaReniec(context),
+          Expanded(
+            child: _lista.isEmpty
+                ? (mostrarReniec ? const SizedBox.shrink() : const EstadoVacio(texto: 'Sin clientes locales'))
+                : ListView.builder(
+                    itemCount: _lista.length,
+                    itemBuilder: (_, i) {
+                      final c = _lista[i];
+                      return ListTile(
+                        title: Text('${c['nombre_razon_social'] ?? ''}'),
+                        subtitle: c['numero_documento'] != null ? Text('${c['numero_documento']}') : null,
+                        onTap: () => Navigator.pop(context, c),
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar'))],
+      acciones: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar'))],
     );
   }
 }

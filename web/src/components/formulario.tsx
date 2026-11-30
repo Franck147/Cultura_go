@@ -23,7 +23,7 @@ export function Modal({ titulo, descripcion, onCerrar, children, ancho = "max-w-
     return () => document.removeEventListener("keydown", tecla);
   }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={titulo}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4 print:hidden" role="dialog" aria-modal="true" aria-label={titulo}>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -51,8 +51,8 @@ export function Modal({ titulo, descripcion, onCerrar, children, ancho = "max-w-
   );
 }
 
-export function FormularioAccion({ onEnviar, onCancelar, enviando, error, textoEnviar, children, peligro = false }: {
-  onEnviar: () => void; onCancelar: () => void; enviando: boolean; error: unknown; textoEnviar: string; children: ReactNode; peligro?: boolean;
+export function FormularioAccion({ onEnviar, onCancelar, enviando, deshabilitado = false, error, textoEnviar, children, peligro = false }: {
+  onEnviar: () => void; onCancelar: () => void; enviando: boolean; deshabilitado?: boolean; error: unknown; textoEnviar: string; children: ReactNode; peligro?: boolean;
 }) {
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onEnviar(); }}>
@@ -60,7 +60,7 @@ export function FormularioAccion({ onEnviar, onCancelar, enviando, error, textoE
       {error ? <ErrorFormulario error={error} /> : null}
       <div className="flex justify-end gap-2 pt-2">
         <button type="button" onClick={onCancelar} className="rounded-lg border border-borde px-3.5 py-2 text-sm font-medium text-tinta hover:bg-superficie-alt">Cancelar</button>
-        <button type="submit" disabled={enviando}
+        <button type="submit" disabled={enviando || deshabilitado}
           className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium text-white disabled:opacity-60 ${peligro ? "bg-red-600 hover:bg-red-700" : "bg-marca hover:bg-marca-oscuro"}`}>
           {enviando && <Loader2 className="size-4 animate-spin" aria-hidden />} {textoEnviar}
         </button>
@@ -108,7 +108,7 @@ export function aCantidad(valor: string) {
 export function Avisos() {
   const avisos = useAvisos();
   return (
-    <div className="pointer-events-none fixed bottom-20 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 sm:bottom-4" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-20 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 sm:bottom-4 print:hidden" aria-live="polite">
       <AnimatePresence>
         {avisos.map((a) => (
           <motion.div

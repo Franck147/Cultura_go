@@ -54,14 +54,14 @@ func (r *ContextoRepo) Empresa(ctx context.Context, empresaID shared.ID) (contex
 
 func (r *ContextoRepo) Sucursales(ctx context.Context, empresaID shared.ID, ids []shared.ID) ([]contexto.Sucursal, error) {
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
-		`SELECT id, codigo, nombre, coalesce(direccion, ''), coalesce(ubigeo, ''), coalesce(telefono, ''), coalesce(email::text, ''), es_principal, activo
+		`SELECT `+columnasSucursal+`
 		   FROM sucursales WHERE empresa_id = $1 AND id = ANY($2) AND deleted_at IS NULL ORDER BY codigo`, empresaID, ids)
 	if err != nil {
 		return nil, Traducir(err)
 	}
 	ss, err := pgx.CollectRows(filas, func(f pgx.CollectableRow) (contexto.Sucursal, error) {
 		var s contexto.Sucursal
-		return s, f.Scan(&s.ID, &s.Codigo, &s.Nombre, &s.Direccion, &s.Ubigeo, &s.Telefono, &s.Email, &s.EsPrincipal, &s.Activo)
+		return s, f.Scan(destinosSucursal(&s)...)
 	})
 	return ss, Traducir(err)
 }

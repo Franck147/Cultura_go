@@ -105,9 +105,10 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
     queryKey: ["cajas", id],
     queryFn: () => ok(api.GET("/cajas", { params: { header: cabecera } })),
   });
-  const turnos = usePaginado(["turnos", id, estado, cajaId, desde, hasta], (cursor) =>
+  const cajaFiltro = (cajas.data?.data ?? []).some((c) => c.id === cajaId) ? cajaId : "";
+  const turnos = usePaginado(["turnos", id, estado, cajaFiltro, desde, hasta], (cursor) =>
     ok(api.GET("/turnos", { params: { header: cabecera, query: {
-      estado: estado || undefined, caja_id: cajaId || undefined, desde: desde || undefined, hasta: hasta || undefined, limit: 50, cursor,
+      estado: estado || undefined, caja_id: cajaFiltro || undefined, desde: desde || undefined, hasta: hasta || undefined, limit: 50, cursor,
     } } })),
   );
   const cerrados = turnos.filas.filter((t) => t.estado === "CERRADO");
@@ -153,7 +154,7 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
             )}
             <div className="mt-4 flex flex-wrap gap-2 border-t border-borde pt-3">
               {c.activo && !c.turno_abierto && puede("turnos.abrir") && <button className={botonChico} onClick={() => onDialogo({ tipo: "abrir-turno", caja: c })}><Unlock className="size-3.5" /> Abrir turno</button>}
-              {c.turno_abierto && puede("caja.ingreso") && <button className={botonChico} onClick={() => onDialogo({ tipo: "movimiento", turno: c.turno_abierto! })}><ArrowDownUp className="size-3.5" /> Ingreso / egreso</button>}
+              {c.turno_abierto && (puede("caja.ingreso") || puede("caja.egreso")) && <button className={botonChico} onClick={() => onDialogo({ tipo: "movimiento", turno: c.turno_abierto! })}><ArrowDownUp className="size-3.5" /> Ingreso / egreso</button>}
               {c.turno_abierto && puede("turnos.cerrar") && <button className={botonChico} onClick={() => onDialogo({ tipo: "cerrar-turno", turno: c.turno_abierto! })}><Lock className="size-3.5" /> Cerrar turno</button>}
               {puede("cajas.gestionar") && <button className={`${botonChico} ml-auto`} onClick={() => onDialogo({ tipo: "caja", caja: c })} aria-label={`Editar ${c.nombre}`}><Pencil className="size-3.5" /></button>}
             </div>

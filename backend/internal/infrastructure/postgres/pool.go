@@ -26,6 +26,7 @@ func NuevoPool(ctx context.Context, url string, maxConns int32, aplicacion strin
 	cfg.ConnConfig.RuntimeParams["application_name"] = aplicacion
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "60000"
+	cfg.ConnConfig.RuntimeParams["TimeZone"] = "America/Lima"
 	cfg.AfterConnect = func(_ context.Context, c *pgx.Conn) error {
 		pgxdecimal.Register(c.TypeMap())
 		return nil

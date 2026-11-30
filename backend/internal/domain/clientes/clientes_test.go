@@ -24,11 +24,13 @@ func TestRucValido(t *testing.T) {
 }
 
 func TestNormalizarCliente(t *testing.T) {
-	c := Cliente{NombreRazonSocial: "  juan   pérez  ", NumeroDocumento: " 12345678 ", Email: " Juan@Correo.PE "}
+	c := Cliente{NombreRazonSocial: "  juan   pérez  ", NumeroDocumento: " 12345678 ", Email: " Juan@Correo.PE ",
+		Direccion: " jr. las ñustas 123 ", NombreComercial: "bodega rosa", Notas: "prefiere yape"}
 	if err := c.Normalizar(); err != nil {
 		t.Fatal(err)
 	}
-	if c.TipoDocumento != DNI || c.NombreRazonSocial != "juan pérez" || c.Email != "juan@correo.pe" || c.FuenteDatos != "MANUAL" {
+	if c.TipoDocumento != DNI || c.NombreRazonSocial != "JUAN PÉREZ" || c.Direccion != "JR. LAS ÑUSTAS 123" ||
+		c.NombreComercial != "BODEGA ROSA" || c.Notas != "PREFIERE YAPE" || c.Email != "juan@correo.pe" || c.FuenteDatos != "MANUAL" {
 		t.Errorf("normalización: %+v", c)
 	}
 	sinDoc := Cliente{NombreRazonSocial: "Cliente de mostrador"}

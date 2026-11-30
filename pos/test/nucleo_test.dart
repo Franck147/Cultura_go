@@ -9,7 +9,8 @@ void main() {
     expect(Dinero.leer('S/ 7'), 700);
     expect(Dinero.leer(280.0), 28000);
     expect(Dinero.leer(0.1), 10);
-    expect(Dinero.leer('1.999'), isNull);
+    expect(Dinero.leer('1.999'), 200);
+    expect(Dinero.leer('1.99999'), isNull);
     expect(Dinero.leer('abc'), isNull);
     expect(Dinero.leer(''), isNull);
   });

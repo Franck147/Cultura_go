@@ -31,7 +31,7 @@ class ErrorApi implements Exception {
           mensaje: '${d['detail'] ?? d['title'] ?? 'Error ${r.statusCode}'}',
           campos: [
             for (final c in (d['errors'] as List<dynamic>? ?? const []))
-              '${(c as Map)['campo']}: ${c['mensaje']}',
+              if (c is Map) '${c['campo'] ?? 'campo'}: ${c['mensaje'] ?? ''}',
           ],
         );
       }
@@ -82,7 +82,12 @@ class Api {
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (o, h) {
         if (_acceso != null && o.extra['publica'] != true) o.headers['Authorization'] = 'Bearer $_acceso';
-        if (sucursalId != null && o.extra['sinSucursal'] != true) o.headers['X-Sucursal-Id'] = sucursalId;
+        final otra = o.extra['sucursal'];
+        if (otra is String && otra.isNotEmpty) {
+          o.headers['X-Sucursal-Id'] = otra;
+        } else if (sucursalId != null && sucursalId!.isNotEmpty && o.extra['sinSucursal'] != true) {
+          o.headers['X-Sucursal-Id'] = sucursalId;
+        }
         h.next(o);
       },
       onError: (e, h) async {
@@ -126,7 +131,10 @@ class Api {
     if (url.startsWith('http://') || url.startsWith('https://')) return url;
     if (url.startsWith('/') && servidor.isNotEmpty) {
       final uri = Uri.tryParse(servidor);
-      if (uri != null && uri.hasScheme) return '${uri.origin}$url';
+      if (uri != null && uri.hasScheme) {
+        final puerto = uri.hasPort ? ':${uri.port}' : '';
+        return '${uri.scheme}://${uri.host}$puerto$url';
+      }
     }
     return url;
   }
@@ -169,9 +177,10 @@ class Api {
     }
   }
 
-  Future<Map<String, dynamic>> get(String ruta, {Map<String, dynamic>? query, bool sinSucursal = false}) =>
+  /// [sucursal] fuerza otra sucursal en X-Sucursal-Id (p. ej. ver una venta hecha en otra sede).
+  Future<Map<String, dynamic>> get(String ruta, {Map<String, dynamic>? query, bool sinSucursal = false, String? sucursal}) =>
       _llamar(() => _dio.get<Map<String, dynamic>>(ruta,
-          queryParameters: query, options: Options(extra: {'sinSucursal': sinSucursal})));
+          queryParameters: query, options: Options(extra: {'sinSucursal': sinSucursal, 'sucursal': ?sucursal})));
 
   Future<String> getTexto(String ruta, {Map<String, dynamic>? query, bool sinSucursal = false}) async {
     try {
@@ -184,13 +193,13 @@ class Api {
     }
   }
 
-  Future<Map<String, dynamic>> post(String ruta, Object? cuerpo, {bool publica = false, bool sinSucursal = false, Duration? espera}) =>
+  Future<Map<String, dynamic>> post(String ruta, Object? cuerpo, {bool publica = false, bool sinSucursal = false, String? sucursal, Duration? espera}) =>
       _llamar(() => _dio.post<Map<String, dynamic>>(ruta,
-          data: cuerpo, options: Options(extra: {'publica': publica, 'sinSucursal': sinSucursal}, receiveTimeout: espera)));
+          data: cuerpo, options: Options(extra: {'publica': publica, 'sinSucursal': sinSucursal, 'sucursal': ?sucursal}, receiveTimeout: espera)));
 
-  Future<Map<String, dynamic>> patch(String ruta, Object? cuerpo, {bool sinSucursal = false}) =>
+  Future<Map<String, dynamic>> patch(String ruta, Object? cuerpo, {bool sinSucursal = false, String? sucursal}) =>
       _llamar(() => _dio.patch<Map<String, dynamic>>(ruta,
-          data: cuerpo, options: Options(extra: {'sinSucursal': sinSucursal})));
+          data: cuerpo, options: Options(extra: {'sinSucursal': sinSucursal, 'sucursal': ?sucursal})));
 
   Future<Map<String, dynamic>> put(String ruta, Object? cuerpo, {bool sinSucursal = false}) =>
       _llamar(() => _dio.put<Map<String, dynamic>>(ruta,

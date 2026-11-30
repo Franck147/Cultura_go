@@ -507,6 +507,13 @@ func (s *Servicio) ActualizarSucursal(ctx context.Context, id shared.ID, cmd Suc
 	if err != nil {
 		return Sucursal{}, err
 	}
+	emp, err := s.empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+	if err != nil {
+		return Sucursal{}, err
+	}
+	if !emp.Habilitado() || (!emp.TodasSucursales && !emp.PuedeOperar(id)) {
+		return Sucursal{}, shared.SinPermiso(shared.CodigoSucursalNoPermitida, "No tienes acceso a esa sucursal")
+	}
 	var out Sucursal
 	err = s.tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		actual, err := s.cfg.SucursalPorID(ctx, a.EmpresaID, id)
@@ -530,6 +537,13 @@ func (s *Servicio) MetodosPagoSucursal(ctx context.Context, sucursalID shared.ID
 	if err != nil {
 		return nil, err
 	}
+	emp, err := s.empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+	if err != nil {
+		return nil, err
+	}
+	if !emp.Habilitado() || (!emp.TodasSucursales && !emp.PuedeOperar(sucursalID)) {
+		return nil, shared.SinPermiso(shared.CodigoSucursalNoPermitida, "No tienes acceso a esa sucursal")
+	}
 	return s.cfg.MetodosPagoSucursal(ctx, a.EmpresaID, sucursalID)
 }
 
@@ -537,6 +551,13 @@ func (s *Servicio) ActualizarMetodosPagoSucursal(ctx context.Context, sucursalID
 	a, err := actor(ctx)
 	if err != nil {
 		return nil, err
+	}
+	emp, err := s.empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+	if err != nil {
+		return nil, err
+	}
+	if !emp.Habilitado() || (!emp.TodasSucursales && !emp.PuedeOperar(sucursalID)) {
+		return nil, shared.SinPermiso(shared.CodigoSucursalNoPermitida, "No tienes acceso a esa sucursal")
 	}
 	var out []MetodoPago
 	err = s.tx.EnTransaccion(ctx, func(ctx context.Context) error {
@@ -638,7 +659,22 @@ func (s *Servicio) ActualizarDispositivo(ctx context.Context, id shared.ID, cmd 
 	err = s.tx.EnTransaccion(ctx, func(ctx context.Context) error {
 		var e error
 		out, e = s.cfg.ActualizarDispositivo(ctx, a.EmpresaID, id, cmd)
-		return e
+		if e != nil {
+			return e
+		}
+		if a.SucursalID != (shared.ID{}) && out.SucursalID != a.SucursalID {
+			return shared.SinPermiso(shared.CodigoSucursalNoPermitida, "El dispositivo pertenece a otra sucursal")
+		}
+		if a.SucursalID == (shared.ID{}) {
+			emp, e := s.empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)
+			if e != nil {
+				return e
+			}
+			if !emp.PuedeOperar(out.SucursalID) {
+				return shared.SinPermiso(shared.CodigoSucursalNoPermitida, "No tiene acceso a la sucursal del dispositivo")
+			}
+		}
+		return nil
 	})
 	return out, err
 }
