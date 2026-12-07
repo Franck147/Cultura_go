@@ -406,6 +406,74 @@ func (s *Servicio) ActualizarPreferencias(ctx context.Context, p domain.Preferen
 	})
 }
 
+// DatosPersonales son los campos que el propio usuario puede editar.
+type DatosPersonales struct {
+	Nombres        string
+	Apellidos      string
+	Telefono       string
+	Email          string // vacío = no cambia
+	PasswordActual string // obligatoria solo si cambia el correo
+}
+
+// ActualizarMisDatos edita nombre, apellidos, teléfono y correo del usuario
+// autenticado. Cambiar el correo (que es el usuario de acceso) exige la
+// contraseña actual y cierra las demás sesiones, como un cambio de contraseña.
+func (s *Servicio) ActualizarMisDatos(ctx context.Context, d DatosPersonales) (Perfil, error) {
+	a, err := requerirActor(ctx)
+	if err != nil {
+		return Perfil{}, err
+	}
+	u, err := s.d.Usuarios.PorID(ctx, a.UsuarioID)
+	if err != nil {
+		return Perfil{}, err
+	}
+	nombres := strings.TrimSpace(d.Nombres)
+	if nombres == "" {
+		return Perfil{}, shared.Validacion("Indica tu nombre", shared.ErrorCampo{Campo: "nombres", Mensaje: "obligatorio"})
+	}
+	email := strings.ToLower(strings.TrimSpace(d.Email))
+	if email == "" {
+		email = u.Email
+	}
+	cambiaCorreo := !strings.EqualFold(email, u.Email)
+	if cambiaCorreo {
+		if !strings.Contains(email, "@") || strings.ContainsAny(email, " \t") {
+			return Perfil{}, shared.Validacion("Correo no válido", shared.ErrorCampo{Campo: "email", Mensaje: "formato inválido"})
+		}
+		clave := "password:" + a.UsuarioID.String()
+		if !s.d.Limitador.Permitido(clave) {
+			return Perfil{}, demasiadosIntentos()
+		}
+		if d.PasswordActual == "" || !s.d.Hasher.Verificar(u.PasswordHash, d.PasswordActual) {
+			s.d.Limitador.RegistrarFallo(clave)
+			return Perfil{}, shared.Validacion("Para cambiar el correo confirma tu contraseña actual",
+				shared.ErrorCampo{Campo: "password_actual", Mensaje: "no coincide"})
+		}
+		if otro, err := s.d.Usuarios.PorEmail(ctx, email); err == nil && otro.ID != u.ID {
+			return Perfil{}, shared.Conflicto(shared.CodigoDuplicado, "Ese correo ya lo usa otra cuenta")
+		} else if err != nil && !esNoEncontrado(err) {
+			return Perfil{}, err
+		}
+	}
+
+	u.Nombres, u.Apellidos, u.Telefono, u.Email = nombres, strings.TrimSpace(d.Apellidos), strings.TrimSpace(d.Telefono), email
+	err = s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		if err := s.d.Usuarios.ActualizarDatos(ctx, u); err != nil {
+			return err
+		}
+		if !cambiaCorreo {
+			return nil
+		}
+		excepto := a.SesionID
+		_, err := s.d.Sesiones.RevocarDeUsuario(ctx, u.ID, nil, &excepto, s.d.Reloj.Ahora())
+		return err
+	})
+	if err != nil {
+		return Perfil{}, err
+	}
+	return s.Perfil(ctx)
+}
+
 // CambiarPassword exige la contraseña actual y cierra las demás sesiones.
 func (s *Servicio) CambiarPassword(ctx context.Context, actual, nueva string) error {
 	a, err := requerirActor(ctx)

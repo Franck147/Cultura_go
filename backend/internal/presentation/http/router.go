@@ -116,6 +116,7 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.POST("/auth/refresh", h.Refresh)
 		api.POST("/auth/logout", h.Logout)
 		api.GET("/auth/me", h.Perfil)
+		api.PATCH("/auth/me", h.MisDatos)
 		api.PATCH("/auth/me/preferencias", h.Preferencias)
 		api.POST("/auth/password", h.Password)
 		api.POST("/auth/contexto", h.Contexto)

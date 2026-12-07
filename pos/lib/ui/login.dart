@@ -49,7 +49,9 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
     } catch (e) {
       final err = ErrorApi.de(e);
       setState(() => _error = err.sinConexion
-          ? 'No se pudo conectar con ${_servidor.text}. Revisa la dirección del servidor y la red.'
+          ? servidorFijo
+              ? 'No se pudo conectar con el servidor. Revisa tu conexión a internet.'
+              : 'No se pudo conectar con ${_servidor.text}. Revisa la dirección del servidor y la red.'
           : err.status == 401
               ? 'Correo o contraseña incorrectos'
               : err.toString());
@@ -358,6 +360,7 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                         ),
                       ],
                     ),
+                    if (!servidorFijo)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: Text('Servidor API', style: TextStyle(fontSize: 13, color: p.tenue)),

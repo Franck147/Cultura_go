@@ -236,7 +236,8 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                     for (final c in _clientes) ...[
                       Builder(builder: (_) {
                         final metricas = c['metricas'] as Map<String, dynamic>?;
-                        final deuda = Dinero.leer(metricas?['deuda'] ?? c['deuda_actual']) ?? 0;
+                        // La deuda y lo comprado salen de las métricas del servidor; offline no se conocen
+                        final deuda = Dinero.leer(metricas?['deuda']) ?? 0;
                         final puedeEditar = s.puede('clientes.editar') && !_offline;
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
@@ -253,9 +254,12 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              deuda > 0
-                                  ? Text(Dinero.mostrar(deuda), style: TextStyle(fontWeight: FontWeight.w700, color: p.rojoTexto, fontFeatures: const [FontFeature.tabularFigures()]))
-                                  : Text(Dinero.mostrar(Dinero.leer(metricas?['total_comprado']) ?? 0), style: TextStyle(color: p.tenue, fontFeatures: const [FontFeature.tabularFigures()])),
+                              if (metricas == null)
+                                Tooltip(message: 'Deuda y compras se ven con conexión', child: Text('—', style: TextStyle(color: p.tenue)))
+                              else if (deuda > 0)
+                                Text(Dinero.mostrar(deuda), style: TextStyle(fontWeight: FontWeight.w700, color: p.rojoTexto, fontFeatures: const [FontFeature.tabularFigures()]))
+                              else
+                                Text(Dinero.mostrar(Dinero.leer(metricas['total_comprado']) ?? 0), style: TextStyle(color: p.tenue, fontFeatures: const [FontFeature.tabularFigures()])),
                               if (puedeEditar)
                                 PopupMenuButton<String>(
                                   tooltip: 'Acciones',

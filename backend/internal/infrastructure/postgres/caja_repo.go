@@ -331,6 +331,11 @@ func (r *CajaRepo) ResumenTurno(ctx context.Context, turnoID shared.ID) ([]caja.
 	return rs, Traducir(err)
 }
 
+func (r *CajaRepo) BloquearTurno(ctx context.Context, turnoID shared.ID) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx, `SELECT 1 FROM turnos_caja WHERE id = $1 FOR UPDATE`, turnoID)
+	return Traducir(err)
+}
+
 func (r *CajaRepo) CerrarTurno(ctx context.Context, turnoID, usuarioID shared.ID, tipo caja.TipoCierre,
 	declarado map[shared.ID]shared.Decimal, conteo map[string]int, observaciones string) error {
 	dec := make(map[string]string, len(declarado))

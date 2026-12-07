@@ -44,6 +44,10 @@ class ErrorApi implements Exception {
   String toString() => campos.isEmpty ? mensaje : '$mensaje (${campos.join('; ')})';
 }
 
+/// Con --dart-define=API_URL (APK de producción) el servidor queda fijo: no
+/// se muestra en el login ni se puede cambiar desde la app.
+const servidorFijo = String.fromEnvironment('API_URL') != '';
+
 String servidorPorDefecto() {
   const definido = String.fromEnvironment('API_URL');
   if (definido.isNotEmpty) return definido;

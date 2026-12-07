@@ -58,7 +58,7 @@ func TestOperacionesBienFormadas(t *testing.T) {
 	sinPermisoPermitidas := map[string]bool{
 		"health": true, "login": true, "recuperarClave": true, "restablecerClave": true,
 		"aceptarInvitacion": true, "refrescarToken": true, "logout": true, "obtenerPerfil": true,
-		"actualizarPreferencias": true, "cambiarPassword": true, "cambiarContexto": true,
+		"actualizarPreferencias": true, "actualizarMisDatos": true, "cambiarPassword": true, "cambiarContexto": true,
 		"cambiarCajeroPorPin": true, "obtenerEmpresa": true, "listarSucursales": true,
 		"listarMetodosPago": true, "listarSeries": true, "listarUbigeos": true,
 		"syncEstado": true, "syncPull": true, "syncPush": true,

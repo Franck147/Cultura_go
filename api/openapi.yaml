@@ -124,6 +124,27 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Perfil' }
         '401': { $ref: '#/components/responses/NoAutenticado' }
+    patch:
+      tags: [Auth]
+      operationId: actualizarMisDatos
+      summary: Edita nombre, apellidos, teléfono y correo del usuario autenticado
+      description: |
+        Cambiar el correo exige la contraseña actual, comprueba que no lo use otra
+        cuenta y cierra las demás sesiones del usuario.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActualizarMisDatosRequest' }
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Perfil actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Perfil' }
+        '400': { $ref: '#/components/responses/Validacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
   /auth/me/preferencias:
     patch:
       tags: [Auth]
@@ -3698,6 +3719,18 @@ components:
       properties:
         password_actual: { type: string, minLength: 8, maxLength: 128 }
         password_nueva: { type: string, minLength: 8, maxLength: 128 }
+    ActualizarMisDatosRequest:
+      type: object
+      required: [nombres]
+      properties:
+        nombres: { type: string, minLength: 1, maxLength: 120 }
+        apellidos: { type: string, maxLength: 120 }
+        telefono: { type: string, maxLength: 20 }
+        email: { type: string, format: email, maxLength: 160 }
+        password_actual:
+          type: string
+          maxLength: 128
+          description: Obligatoria solo si cambia el correo
     CambiarContextoRequest:
       type: object
       required: [empresa_id]

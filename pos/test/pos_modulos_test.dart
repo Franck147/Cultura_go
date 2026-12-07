@@ -40,8 +40,9 @@ void main() {
         _fila('st2', 11, {'sku_id': 's2', 'sucursal_id': 'suc1', 'cantidad': 12.0}),
       ],
       'clientes': [
-        _fila('c1', 12, {'nombre_razon_social': 'Juan Perez', 'numero_documento': '44556677', 'tipo_documento': 'DNI', 'deuda_actual': 25.5, 'activo': true}),
-        _fila('c2', 13, {'nombre_razon_social': 'Ana Gomez', 'numero_documento': '77889900', 'tipo_documento': 'DNI', 'deuda_actual': 0, 'activo': true}),
+        _fila('c1', 12, {'nombre_razon_social': 'Juan Perez', 'numero_documento': '44556677', 'tipo_documento': 'DNI', 'activo': true}),
+        _fila('c2', 13, {'nombre_razon_social': 'Ana Gomez', 'numero_documento': '77889900', 'tipo_documento': 'DNI', 'activo': true}),
+        _fila('c3', 14, {'nombre_razon_social': 'Cliente Inactivo', 'numero_documento': '11223344', 'tipo_documento': 'DNI', 'activo': false}),
       ],
       'conceptos_caja': [
         _fila('cc1', 14, {'codigo': 'GASTO_LIMPIEZA', 'nombre': 'Limpieza', 'tipo': 'EGRESO', 'activo': true}),
@@ -64,9 +65,11 @@ void main() {
     expect(buscaNombreLargo.length, 1);
     expect(buscaNombreLargo.first.varianteId, 'v1');
 
-    final deudores = await db.clientesLocales('', soloConDeuda: true);
-    expect(deudores.length, 1);
-    expect(deudores.first['nombre_razon_social'], 'Juan Perez');
+    // Offline se listan los clientes activos replicados (la deuda la calcula el servidor)
+    final clientes = await db.clientesLocales('');
+    expect(clientes.map((c) => c['nombre_razon_social']).toList(), ['Ana Gomez', 'Juan Perez']);
+    final porDocumento = await db.clientesLocales('44556677');
+    expect(porDocumento.single['nombre_razon_social'], 'Juan Perez');
 
     final egresos = await db.conceptosCajaLocales('EGRESO');
     expect(egresos.length, 1);

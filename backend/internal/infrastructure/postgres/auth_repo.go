@@ -51,6 +51,17 @@ func (r *UsuarioRepo) ActualizarPassword(ctx context.Context, id shared.ID, hash
 	return Traducir(err)
 }
 
+func (r *UsuarioRepo) ActualizarDatos(ctx context.Context, u auth.Usuario) error {
+	_, err := Conexion(ctx, r.pool).Exec(ctx,
+		`UPDATE usuarios
+		    SET nombres = $2, apellidos = $3, telefono = $4,
+		        email_verificado_en = CASE WHEN email = $5::text::citext THEN email_verificado_en END,
+		        email = $5::text::citext, updated_at = now()
+		  WHERE id = $1 AND deleted_at IS NULL`,
+		u.ID, u.Nombres, nuloSiVacio(u.Apellidos), nuloSiVacio(u.Telefono), u.Email)
+	return Traducir(err)
+}
+
 func (r *UsuarioRepo) ActualizarPreferencias(ctx context.Context, id shared.ID, p auth.Preferencias) error {
 	_, err := Conexion(ctx, r.pool).Exec(ctx,
 		`UPDATE usuarios SET preferencias = preferencias || $2::jsonb WHERE id = $1`, id, p)

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import type { components } from "@/lib/api/esquema";
+import { actualizarPerfil } from "@/lib/sesion";
 import { Building2, KeyRound, Moon, Shield, Store, User } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import { useAccion } from "@/lib/acciones";
@@ -101,6 +103,8 @@ export default function PaginaPerfil() {
         </Tarjeta>
 
         <div className="space-y-6">
+          <DatosPersonales perfil={perfil} />
+
           <Tarjeta titulo="Apariencia">
             <div className="flex items-center gap-3">
               <Moon className="size-4 shrink-0 text-tenue" />
@@ -143,5 +147,75 @@ export default function PaginaPerfil() {
         </div>
       </div>
     </PaginaAnimada>
+  );
+}
+
+type Perfil = components["schemas"]["Perfil"];
+
+/** Nombre, teléfono y correo (usuario de acceso). Cambiar el correo pide la contraseña. */
+function DatosPersonales({ perfil }: { perfil: Perfil }) {
+  const u = perfil.usuario;
+  const inicial = { nombres: u.nombres, apellidos: u.apellidos ?? "", telefono: u.telefono ?? "", email: u.email };
+  const [f, setF] = useState(inicial);
+  const [clave, setClave] = useState("");
+  const cambiaCorreo = f.email.trim().toLowerCase() !== u.email.toLowerCase();
+  const sinCambios =
+    !cambiaCorreo && f.nombres.trim() === inicial.nombres && f.apellidos.trim() === inicial.apellidos && f.telefono.trim() === inicial.telefono;
+
+  const guardar = useAccion(
+    () =>
+      ok(
+        api.PATCH("/auth/me", {
+          body: {
+            nombres: f.nombres.trim(),
+            apellidos: f.apellidos.trim(),
+            telefono: f.telefono.trim(),
+            email: f.email.trim(),
+            ...(cambiaCorreo ? { password_actual: clave } : {}),
+          },
+        }),
+      ),
+    {
+      invalidar: ["empleados"],
+      exito: cambiaCorreo ? "Datos guardados. Desde ahora ingresa con tu nuevo correo" : "Datos guardados",
+      alTerminar: (p) => {
+        actualizarPerfil(p);
+        setF({ nombres: p.usuario.nombres, apellidos: p.usuario.apellidos ?? "", telefono: p.usuario.telefono ?? "", email: p.usuario.email });
+        setClave("");
+      },
+    },
+  );
+
+  return (
+    <Tarjeta titulo="Datos personales">
+      <FormularioAccion
+        onEnviar={() => guardar.mutate(undefined)}
+        onCancelar={() => { setF(inicial); setClave(""); }}
+        enviando={guardar.isPending}
+        error={guardar.error}
+        textoEnviar="Guardar datos"
+        deshabilitado={sinCambios || !f.nombres.trim() || (cambiaCorreo && clave.length === 0)}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo etiqueta="Nombres">
+            <input required maxLength={120} autoComplete="given-name" value={f.nombres} onChange={(e) => setF({ ...f, nombres: e.target.value })} className={campo} />
+          </Campo>
+          <Campo etiqueta="Apellidos">
+            <input maxLength={120} autoComplete="family-name" value={f.apellidos} onChange={(e) => setF({ ...f, apellidos: e.target.value })} className={campo} />
+          </Campo>
+          <Campo etiqueta="Correo electrónico" ayuda="Es tu usuario para ingresar">
+            <input type="email" required maxLength={160} autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className={campo} />
+          </Campo>
+          <Campo etiqueta="Teléfono">
+            <input type="tel" maxLength={20} autoComplete="tel" value={f.telefono} onChange={(e) => setF({ ...f, telefono: e.target.value })} className={campo} />
+          </Campo>
+        </div>
+        {cambiaCorreo && (
+          <Campo etiqueta="Contraseña actual" ayuda="Necesaria para cambiar el correo. Se cerrarán tus otras sesiones.">
+            <input type="password" required autoComplete="current-password" value={clave} onChange={(e) => setClave(e.target.value)} className={campo} />
+          </Campo>
+        )}
+      </FormularioAccion>
+    </Tarjeta>
   );
 }

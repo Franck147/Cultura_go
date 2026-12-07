@@ -202,6 +202,8 @@ type UsuarioRepositorio interface {
 	PorID(ctx context.Context, id shared.ID) (Usuario, error)
 	Crear(ctx context.Context, u Usuario) error
 	ActualizarPassword(ctx context.Context, id shared.ID, hash string) error
+	// ActualizarDatos guarda nombre, apellidos, teléfono y correo; si el correo cambia, deja de estar verificado.
+	ActualizarDatos(ctx context.Context, u Usuario) error
 	ActualizarPreferencias(ctx context.Context, id shared.ID, p Preferencias) error
 	RegistrarAcceso(ctx context.Context, id shared.ID, en time.Time) error
 }

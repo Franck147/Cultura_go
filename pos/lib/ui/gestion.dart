@@ -1279,6 +1279,8 @@ class _PantallaPerfilState extends ConsumerState<PantallaPerfil> {
             ),
           ),
           const SizedBox(height: 14),
+          const _DatosPersonales(),
+          const SizedBox(height: 14),
           TarjetaCultura(
             titulo: 'Apariencia',
             child: SwitchListTile(
@@ -1305,6 +1307,127 @@ class _PantallaPerfilState extends ConsumerState<PantallaPerfil> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Nombre, teléfono y correo (usuario de acceso). Cambiar el correo pide la
+/// contraseña actual y cierra las demás sesiones de la cuenta.
+class _DatosPersonales extends ConsumerStatefulWidget {
+  const _DatosPersonales();
+
+  @override
+  ConsumerState<_DatosPersonales> createState() => _DatosPersonalesState();
+}
+
+class _DatosPersonalesState extends ConsumerState<_DatosPersonales> {
+  final _nombres = TextEditingController();
+  final _apellidos = TextEditingController();
+  final _telefono = TextEditingController();
+  final _email = TextEditingController();
+  final _clave = TextEditingController();
+  String _emailOriginal = '';
+  bool _cargando = true, _guardando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final p = await ref.read(apiProvider).get('/auth/me');
+      final u = (p['usuario'] as Map?) ?? const {};
+      _nombres.text = '${u['nombres'] ?? ''}';
+      _apellidos.text = '${u['apellidos'] ?? ''}';
+      _telefono.text = '${u['telefono'] ?? ''}';
+      _email.text = _emailOriginal = '${u['email'] ?? ''}';
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    } finally {
+      if (mounted) setState(() => _cargando = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_nombres, _apellidos, _telefono, _email, _clave]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _cambiaCorreo => _email.text.trim().toLowerCase() != _emailOriginal.toLowerCase();
+
+  Future<void> _guardar() async {
+    if (_nombres.text.trim().isEmpty) {
+      avisar(context, 'Indica tu nombre', error: true);
+      return;
+    }
+    final cambio = _cambiaCorreo;
+    if (cambio && _clave.text.isEmpty) {
+      avisar(context, 'Para cambiar el correo confirma tu contraseña actual', error: true);
+      return;
+    }
+    setState(() => _guardando = true);
+    try {
+      await ref.read(sesionProvider.notifier).actualizarMisDatos(
+            nombres: _nombres.text,
+            apellidos: _apellidos.text,
+            telefono: _telefono.text,
+            email: _email.text,
+            passwordActual: cambio ? _clave.text : null,
+          );
+      _emailOriginal = _email.text.trim().toLowerCase();
+      _email.text = _emailOriginal;
+      _clave.clear();
+      if (mounted) avisar(context, cambio ? 'Datos guardados. Desde ahora ingresa con tu nuevo correo' : 'Datos guardados');
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TarjetaCultura(
+      titulo: 'Datos personales',
+      child: _cargando
+          ? const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(controller: _nombres, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Nombres')),
+                const SizedBox(height: 10),
+                TextField(controller: _apellidos, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Apellidos')),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'Correo electrónico', helperText: 'Es tu usuario para ingresar'),
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: _telefono, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Teléfono')),
+                if (_cambiaCorreo) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _clave,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Contraseña actual',
+                      helperText: 'Necesaria para cambiar el correo. Se cerrarán tus otras sesiones.',
+                      helperMaxLines: 2,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                FilledButton(onPressed: _guardando ? null : _guardar, child: Text(_guardando ? 'Guardando…' : 'Guardar datos')),
+              ],
+            ),
     );
   }
 }

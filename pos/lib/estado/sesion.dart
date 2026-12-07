@@ -179,7 +179,7 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     _api.sesionVencida = () {
       cerrar(llamarApi: false);
     };
-    _api.servidor = await _db.ajuste('servidor') ?? servidorPorDefecto();
+    _api.servidor = await servidorActual();
     await _api.cargarTokens();
     final j = await _db.ajusteJson('sesion');
     if (j == null || !_api.tieneTokens) return null;
@@ -188,7 +188,7 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
     return s;
   }
 
-  Future<String> servidorActual() async => await _db.ajuste('servidor') ?? servidorPorDefecto();
+  Future<String> servidorActual() async => servidorFijo ? servidorPorDefecto() : await _db.ajuste('servidor') ?? servidorPorDefecto();
 
   Sesion _construirSesion({
     required Map<String, dynamic> perfil,
@@ -354,6 +354,36 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
       cajaId: actual.cajaId,
       empresas: actual.empresas,
     );
+    await _db.guardarAjusteJson('sesion', nueva.toJson());
+    state = AsyncData(nueva);
+  }
+
+  /// Guarda nombre, apellidos, teléfono y correo del usuario («Mi perfil»).
+  /// El correo identifica a la cuenta dueña de la cola offline: se actualiza también.
+  Future<void> actualizarMisDatos({
+    required String nombres,
+    required String apellidos,
+    required String telefono,
+    required String email,
+    String? passwordActual,
+  }) async {
+    final actual = state.value;
+    if (actual == null) return;
+    final perfil = await _api.patch('/auth/me', {
+      'nombres': nombres.trim(),
+      'apellidos': apellidos.trim(),
+      'telefono': telefono.trim(),
+      'email': email.trim(),
+      if (passwordActual != null && passwordActual.isNotEmpty) 'password_actual': passwordActual,
+    });
+    final nueva = _construirSesion(
+      perfil: perfil,
+      dispositivoId: actual.dispositivoId,
+      sucursalId: actual.sucursalId,
+      cajaId: actual.cajaId,
+      empresas: actual.empresas,
+    );
+    await _db.guardarAjusteJson('propietario', {'email': nueva.email.toLowerCase(), 'empresa': nueva.empresa, 'sucursal_id': nueva.sucursalId});
     await _db.guardarAjusteJson('sesion', nueva.toJson());
     state = AsyncData(nueva);
   }

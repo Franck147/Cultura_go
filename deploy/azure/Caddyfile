@@ -1,0 +1,24 @@
+{$DOMINIO} {
+	encode zstd gzip
+
+	# API directa para la app POS (Flutter): /servidor/api/v1/... -> backend /api/v1/...
+	# El POS usa Bearer; se quita la cookie del panel para que la sesión web
+	# solo llegue al backend a través del BFF de Next.js.
+	handle_path /servidor/* {
+		reverse_proxy backend:8080 {
+			header_up -Cookie
+		}
+	}
+
+	# Imágenes de productos que la app POS pide con ruta /uploads/...
+	handle /uploads/* {
+		reverse_proxy backend:8080 {
+			header_up -Cookie
+		}
+	}
+
+	# Panel web (Next.js, incluye su BFF en /api/v1 con cookies)
+	handle {
+		reverse_proxy web:3000
+	}
+}

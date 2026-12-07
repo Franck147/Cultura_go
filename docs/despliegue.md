@@ -33,6 +33,28 @@ Al arrancar, el contenedor `backend` ejecuta `backend/docker-entrypoint.sh`:
 2. Inicia `/app/api` en `:8080` con `GET /api/v1/health`.
 3. El contenedor `web` (Next.js `standalone`) sirve la interfaz en `:3000` comunicándose internamente con `http://backend:8080/api/v1` mediante cookies `httpOnly` (`SameSite=Lax`).
 
+### Primera instalación: empresa y administradores
+
+En producción no se cargan datos demo, así que la base empieza vacía. Crea la empresa y su propietario con el comando `crear-admin` (viene en la imagen del backend):
+
+```bash
+docker compose exec backend /app/crear-admin -nueva-empresa \
+  -ruc 20XXXXXXXXX -razon-social "RAZÓN SOCIAL S.A.C." -nombre-comercial "Cultura Fit" \
+  -sucursal "Tienda principal" -email dueno@tucorreo.com -nombres "Nombre"
+```
+
+Luego agrega más administradores (rol ADMINISTRADOR con acceso a todas las sucursales), uno por correo:
+
+```bash
+docker compose exec backend /app/crear-admin -email adler@tucorreo.com -nombres Adler
+docker compose exec backend /app/crear-admin -email piero@tucorreo.com -nombres Piero
+docker compose exec backend /app/crear-admin -email master1@tucorreo.com -nombres Master1
+```
+
+- El comando muestra **una sola vez** una contraseña inicial aleatoria; entrégala por un canal privado. Para fijarla tú, antepón `-e ADMIN_PASSWORD='...'` a `backend` en el `exec`.
+- Cada administrador cambia luego su nombre, correo, teléfono y contraseña en **Mi perfil** (web o POS).
+- El resto del equipo (cajeros, almacén) se crea desde **Configuración → Equipo** en el panel.
+
 ### Actualizar una instalación existente (migraciones 017 y 018)
 
 Esta versión agrega el descuento a cliente registrado como gasto (017) y combos, batidos, postres e insumos con producción por lote (018). Ambas migraciones son aditivas y se probaron sobre una base en la versión 016 con datos.
@@ -86,3 +108,5 @@ docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < dat
 .\pos\scripts\build-release.ps1 -Target apk -ApiUrl "https://api.culturafit.pe/api/v1"
 .\pos\scripts\build-release.ps1 -Target windows -ApiUrl "https://api.culturafit.pe/api/v1"
 ```
+
+Con `-ApiUrl` el servidor queda fijo en la app: el login ya no muestra «Servidor API» y el cajero no puede cambiarlo. Sin `-ApiUrl` (builds de prueba) el campo sigue visible para apuntar a la PC de desarrollo.

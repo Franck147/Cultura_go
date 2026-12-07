@@ -448,7 +448,11 @@ func (s *Servicio) CerrarTurno(ctx context.Context, cmd CerrarTurno) (domain.Tur
 // desconectada, se redirige al turno abierto actual de esa caja o queda sin
 // turno (nil) para no corromper el arqueo del turno cerrado.
 // Debe llamarse dentro de la transacción del caso de uso.
-func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offline bool) (*domain.Turno, error) {
+// TurnoOperativo resuelve el turno donde se registra una operación. Offline,
+// fecha es el momento real en que ocurrió en el POS: si fue antes del cierre
+// del turno indicado, pertenece a ese turno (su efectivo ya estaba en el cajón
+// al contar); si fue después, va al turno abierto de la misma caja.
+func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offline bool, fecha *time.Time) (*domain.Turno, error) {
 	a, err := actor(ctx)
 	if err != nil {
 		return nil, err
@@ -468,6 +472,10 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 			if !offline {
 				return nil, cajaCerrada("El turno de caja indicado ya está cerrado")
 			}
+			// Venta tardía: ocurrió durante el turno y llegó después del cierre
+			if fecha != nil && t.CerradoEn != nil && !fecha.After(*t.CerradoEn) {
+				return &t, nil
+			}
 			nuevo, err := s.d.Caja.TurnoAbiertoDeCaja(ctx, t.CajaID)
 			if err == nil && nuevo.SucursalID == a.SucursalID {
 				return &nuevo, nil
@@ -475,7 +483,9 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 			if err != nil && !esNoEncontrado(err) {
 				return nil, err
 			}
-			return nil, nil
+			// Sin turno abierto en la caja: se conserva el turno de origen para
+			// que la operación no quede fuera de todo arqueo y reporte por turno.
+			return &t, nil
 		}
 		return &t, nil
 	}
@@ -626,13 +636,17 @@ func (s *Servicio) RegistrarMovimiento(ctx context.Context, cmd RegistrarMovimie
 		if m.MetodoPagoID, err = s.metodo(ctx, a, cmd.MetodoPagoID); err != nil {
 			return err
 		}
-		t, err := s.TurnoOperativo(ctx, cmd.TurnoID, offline)
+		t, err := s.TurnoOperativo(ctx, cmd.TurnoID, offline, cmd.Fecha)
 		if err != nil {
 			return err
 		}
 		if t != nil {
 			m.TurnoCajaID, m.JornadaID = &t.ID, t.JornadaID
 			if m.Tipo == domain.Egreso && !offline {
+				// Dos egresos simultáneos no deben pasar ambos la validación de efectivo disponible
+				if err := s.d.Caja.BloquearTurno(ctx, t.ID); err != nil {
+					return err
+				}
 				rs, err := s.d.Caja.ResumenTurno(ctx, t.ID)
 				if err != nil {
 					return err

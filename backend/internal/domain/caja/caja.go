@@ -311,6 +311,9 @@ type Repositorio interface {
 	Turnos(ctx context.Context, f FiltroTurnos) ([]Turno, string, error)
 	AbrirTurno(ctx context.Context, t Turno) error
 	ResumenTurno(ctx context.Context, turnoID shared.ID) ([]ResumenMetodo, error)
+	// BloquearTurno toma el turno con FOR UPDATE dentro de la transacción en
+	// curso: serializa los egresos que se validan contra el efectivo esperado.
+	BloquearTurno(ctx context.Context, turnoID shared.ID) error
 	CerrarTurno(ctx context.Context, turnoID, usuarioID shared.ID, tipo TipoCierre, declarado map[shared.ID]shared.Decimal, conteo map[string]int, observaciones string) error
 
 	Conceptos(ctx context.Context, empresaID shared.ID) ([]Concepto, error)

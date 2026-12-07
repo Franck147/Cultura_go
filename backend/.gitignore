@@ -2,3 +2,7 @@
 /bin/
 *.exe
 coverage.out
+
+# Imágenes subidas en local (demo); solo se versiona la carpeta
+uploads/*
+!uploads/.gitkeep

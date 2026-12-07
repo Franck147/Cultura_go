@@ -194,7 +194,7 @@ func (s *Servicio) Registrar(ctx context.Context, cmd RegistrarVenta) (domain.Ve
 			v.VendedorID = cmd.VendedorID
 		}
 
-		t, err := s.d.Caja.TurnoOperativo(ctx, cmd.TurnoID, cmd.EsOffline)
+		t, err := s.d.Caja.TurnoOperativo(ctx, cmd.TurnoID, cmd.EsOffline, cmd.FechaEmision)
 		if err != nil {
 			return err
 		}
@@ -553,7 +553,7 @@ func (s *Servicio) Abonar(ctx context.Context, ventaID shared.ID, pc PagoCmd) (d
 		if err != nil {
 			return err
 		}
-		t, err := s.d.Caja.TurnoOperativo(ctx, nil, false)
+		t, err := s.d.Caja.TurnoOperativo(ctx, nil, false, nil)
 		if err != nil {
 			return err
 		}
@@ -590,7 +590,7 @@ func (s *Servicio) Anular(ctx context.Context, ventaID shared.ID, motivo string,
 		}
 		var turno *shared.ID
 		if reembolsar && v.TotalPagado.IsPositive() {
-			t, err := s.d.Caja.TurnoOperativo(ctx, nil, false)
+			t, err := s.d.Caja.TurnoOperativo(ctx, nil, false, nil)
 			if err != nil {
 				return err
 			}
@@ -657,7 +657,7 @@ func (s *Servicio) Devolver(ctx context.Context, ventaID shared.ID, cmd Devoluci
 			return err
 		}
 		if d.MontoReembolsado.IsPositive() {
-			t, err := s.d.Caja.TurnoOperativo(ctx, nil, false)
+			t, err := s.d.Caja.TurnoOperativo(ctx, nil, false, nil)
 			if err != nil {
 				return err
 			}

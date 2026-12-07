@@ -86,7 +86,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Edita nombre, apellidos, teléfono y correo del usuario autenticado
+         * @description Cambiar el correo exige la contraseña actual, comprueba que no lo use otra
+         *     cuenta y cierra las demás sesiones del usuario.
+         */
+        patch: operations["actualizarMisDatos"];
         trace?: never;
     };
     "/auth/me/preferencias": {
@@ -2377,6 +2382,15 @@ export interface components {
         CambiarPasswordRequest: {
             password_actual: string;
             password_nueva: string;
+        };
+        ActualizarMisDatosRequest: {
+            nombres: string;
+            apellidos?: string;
+            telefono?: string;
+            /** Format: email */
+            email?: string;
+            /** @description Obligatoria solo si cambia el correo */
+            password_actual?: string;
         };
         CambiarContextoRequest: {
             empresa_id: components["schemas"]["Uuid"];
@@ -4956,6 +4970,33 @@ export interface operations {
                     "application/json": components["schemas"]["Perfil"];
                 };
             };
+            401: components["responses"]["NoAutenticado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    actualizarMisDatos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActualizarMisDatosRequest"];
+            };
+        };
+        responses: {
+            /** @description Perfil actualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Perfil"];
+                };
+            };
+            400: components["responses"]["Validacion"];
             401: components["responses"]["NoAutenticado"];
             default: components["responses"]["Error"];
         };

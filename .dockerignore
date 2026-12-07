@@ -1,0 +1,15 @@
+# Contexto de construcción del backend (raíz del repo)
+.git
+.github
+.claude
+**/node_modules
+web
+pos
+docs
+scripts
+**/*.exe
+.env
+.env.*
+# Las imágenes de demostración no van a producción: solo se copia la carpeta vacía
+backend/uploads/*
+!backend/uploads/.gitkeep

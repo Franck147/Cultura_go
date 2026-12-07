@@ -221,14 +221,15 @@ class BaseLocal extends _$BaseLocal {
     return [for (final r in rows) (id: r.read<String>('id'), nombre: r.read<String>('nombre'))];
   }
 
-  Future<List<Map<String, dynamic>>> clientesLocales(String q, {bool soloConDeuda = false, int limite = 80}) async {
+  /// Clientes replicados localmente. La deuda no viaja en la réplica (se
+  /// calcula en el servidor), así que offline no se filtra por deuda.
+  Future<List<Map<String, dynamic>>> clientesLocales(String q, {int limite = 80}) async {
     final rows = await (select(filas)..where((f) => f.tabla.equals('clientes'))).get();
     final filtro = normalizar(q);
     final salida = <Map<String, dynamic>>[];
     for (final r in rows) {
       final m = jsonDecode(r.datos) as Map<String, dynamic>;
       if (m['deleted_at'] != null || m['activo'] == false) continue;
-      if (soloConDeuda && (double.tryParse('${m['deuda_actual'] ?? 0}') ?? 0) <= 0) continue;
       if (filtro.isNotEmpty) {
         final texto = normalizar('${m['nombre_razon_social'] ?? ''} ${m['numero_documento'] ?? ''} ${m['telefono'] ?? ''}');
         if (!filtro.split(' ').where((p) => p.isNotEmpty).every(texto.contains)) continue;

@@ -93,6 +93,32 @@ func (h Auth) Preferencias(c *gin.Context) {
 	c.JSON(http.StatusOK, aPreferencias(guardadas))
 }
 
+func (h Auth) MisDatos(c *gin.Context) {
+	var req openapi.ActualizarMisDatosRequest
+	if !leer(c, &req) {
+		return
+	}
+	d := authapp.DatosPersonales{Nombres: req.Nombres}
+	if req.Apellidos != nil {
+		d.Apellidos = *req.Apellidos
+	}
+	if req.Telefono != nil {
+		d.Telefono = *req.Telefono
+	}
+	if req.Email != nil {
+		d.Email = string(*req.Email)
+	}
+	if req.PasswordActual != nil {
+		d.PasswordActual = *req.PasswordActual
+	}
+	p, err := h.Svc.ActualizarMisDatos(c.Request.Context(), d)
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, aPerfil(p))
+}
+
 func (h Auth) Password(c *gin.Context) {
 	var req openapi.CambiarPasswordRequest
 	if !leer(c, &req) {
