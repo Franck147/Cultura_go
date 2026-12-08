@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/csv"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	app "culturafit/backend/internal/application/reportes"
 	domain "culturafit/backend/internal/domain/reportes"
@@ -17,6 +19,32 @@ import (
 
 type Reportes struct {
 	Svc *app.Servicio
+}
+
+// FiltrosComunes lee los filtros que comparten todos los reportes (sedes del
+// consolidado, categoría y producto) y los deja en el contexto de la petición.
+// sucursal_ids admite "a,b" o el parámetro repetido.
+func (h Reportes) FiltrosComunes(c *gin.Context) {
+	var f app.FiltrosComunes
+	for _, v := range c.QueryArray("sucursal_ids") {
+		for _, p := range strings.Split(v, ",") {
+			if p = strings.TrimSpace(p); p == "" {
+				continue
+			}
+			id, err := uuid.Parse(p)
+			if err != nil {
+				respuesta.Error(c, shared.Validacion("Sede inválida",
+					shared.ErrorCampo{Campo: "query.sucursal_ids", Mensaje: "debe ser una lista de UUID separados por coma"}))
+				c.Abort()
+				return
+			}
+			f.Sucursales = append(f.Sucursales, id)
+		}
+	}
+	f.CategoriaID = queryID(c, "categoria_id")
+	f.ProductoID = queryID(c, "producto_id")
+	c.Request = c.Request.WithContext(app.ConFiltros(c.Request.Context(), f))
+	c.Next()
 }
 
 func celdaCSVSegura(v string) string {

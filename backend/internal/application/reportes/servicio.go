@@ -20,6 +20,52 @@ type Dependencias struct {
 
 type Servicio struct{ d Dependencias }
 
+// FiltrosComunes son filtros que aceptan todos los reportes y que la capa HTTP
+// deja en el contexto (ver ConFiltros), para no repetirlos en cada firma.
+type FiltrosComunes struct {
+	// Sucursales acota el consolidado a estas sedes (se ignoran las no permitidas).
+	Sucursales []shared.ID
+	// CategoriaID y ProductoID filtran los reportes por producto o SKU.
+	CategoriaID *shared.ID
+	ProductoID  *shared.ID
+}
+
+type claveFiltros struct{}
+
+// ConFiltros agrega los filtros comunes al contexto de la petición.
+func ConFiltros(ctx context.Context, f FiltrosComunes) context.Context {
+	return context.WithValue(ctx, claveFiltros{}, f)
+}
+
+func filtrosDe(ctx context.Context) FiltrosComunes {
+	f, _ := ctx.Value(claveFiltros{}).(FiltrosComunes)
+	return f
+}
+
+// acotarSucursales deja solo las sedes pedidas que el usuario tiene permitidas.
+func acotarSucursales(permitidas, pedidas []shared.ID) ([]shared.ID, error) {
+	if len(pedidas) == 0 {
+		return permitidas, nil
+	}
+	ok := make(map[shared.ID]bool, len(permitidas))
+	for _, id := range permitidas {
+		ok[id] = true
+	}
+	var res []shared.ID
+	vistas := map[shared.ID]bool{}
+	for _, id := range pedidas {
+		if ok[id] && !vistas[id] {
+			res = append(res, id)
+			vistas[id] = true
+		}
+	}
+	if len(res) == 0 {
+		return nil, shared.Validacion("Sedes no disponibles",
+			shared.ErrorCampo{Campo: "query.sucursal_ids", Mensaje: "ninguna de las sedes indicadas está asignada a tu usuario"})
+	}
+	return res, nil
+}
+
 func NuevoServicio(d Dependencias) *Servicio {
 	if d.Reloj == nil {
 		d.Reloj = application.RelojSistema{}
@@ -42,6 +88,11 @@ func (s *Servicio) preparar(ctx context.Context, desde, hasta *time.Time, limite
 			return domain.FiltroRango{}, err
 		}
 		sucursales = emp.Sucursales
+	}
+	extra := filtrosDe(ctx)
+	sucursales, err := acotarSucursales(sucursales, extra.Sucursales)
+	if err != nil {
+		return domain.FiltroRango{}, err
 	}
 
 	hoy := shared.FechaNegocio(s.d.Reloj.Ahora())
@@ -77,6 +128,8 @@ func (s *Servicio) preparar(ctx context.Context, desde, hasta *time.Time, limite
 		ProveedorID: provID,
 		Dias:        dias,
 		VerCostos:   a.Tiene(PermisoVerCostos),
+		CategoriaID: extra.CategoriaID,
+		ProductoID:  extra.ProductoID,
 	}, nil
 }
 

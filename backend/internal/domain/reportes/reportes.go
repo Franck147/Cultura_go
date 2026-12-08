@@ -24,6 +24,9 @@ type FiltroRango struct {
 	Texto        string
 	Dias         *int
 	VerCostos    bool
+	// Filtros de catálogo (reportes por producto/SKU): categoría del producto y producto puntual.
+	CategoriaID *shared.ID
+	ProductoID  *shared.ID
 }
 
 type VentaDiariaItem struct {
@@ -403,26 +406,26 @@ type ReporteMovimientosCaja struct {
 }
 
 type DevolucionReporteItem struct {
-	ID              shared.ID
-	Fecha           time.Time
-	Sucursal        string
-	Tipo            string
-	NumeroVenta     string
-	Cliente         string
-	Motivo          string
-	ReintegraStock  bool
-	Total           shared.Decimal
+	ID               shared.ID
+	Fecha            time.Time
+	Sucursal         string
+	Tipo             string
+	NumeroVenta      string
+	Cliente          string
+	Motivo           string
+	ReintegraStock   bool
+	Total            shared.Decimal
 	MontoReembolsado shared.Decimal
-	Usuario         string
+	Usuario          string
 }
 
 type ReporteDevoluciones struct {
-	Desde           time.Time
-	Hasta           time.Time
-	TotalDevuelto   shared.Decimal
+	Desde            time.Time
+	Hasta            time.Time
+	TotalDevuelto    shared.Decimal
 	TotalReembolsado shared.Decimal
-	Cantidad        int
-	Items           []DevolucionReporteItem
+	Cantidad         int
+	Items            []DevolucionReporteItem
 }
 
 type AjusteTransferenciaItem struct {
@@ -440,11 +443,11 @@ type AjusteTransferenciaItem struct {
 }
 
 type ReporteAjustesTransferencias struct {
-	Desde              time.Time
-	Hasta              time.Time
-	TotalAjustes       int
+	Desde               time.Time
+	Hasta               time.Time
+	TotalAjustes        int
 	TotalTransferencias int
-	Items              []AjusteTransferenciaItem
+	Items               []AjusteTransferenciaItem
 }
 
 type ProduccionReporteItem struct {
