@@ -2741,6 +2741,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - $ref: '#/components/parameters/FormatoReporte'
@@ -2760,6 +2761,9 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
+        - $ref: '#/components/parameters/CategoriaReporte'
+        - $ref: '#/components/parameters/ProductoReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: limit
@@ -2782,6 +2786,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - $ref: '#/components/parameters/FormatoReporte'
@@ -2801,6 +2806,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - $ref: '#/components/parameters/FormatoReporte'
@@ -2820,6 +2826,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: limit
@@ -2842,6 +2849,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - $ref: '#/components/parameters/FormatoReporte'
@@ -2861,6 +2869,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - $ref: '#/components/parameters/FormatoReporte'
@@ -2880,6 +2889,9 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
+        - $ref: '#/components/parameters/CategoriaReporte'
+        - $ref: '#/components/parameters/ProductoReporte'
         - $ref: '#/components/parameters/FormatoReporte'
       responses:
         default: { $ref: '#/components/responses/Error' }
@@ -2897,6 +2909,9 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
+        - $ref: '#/components/parameters/CategoriaReporte'
+        - $ref: '#/components/parameters/ProductoReporte'
         - $ref: '#/components/parameters/FormatoReporte'
       responses:
         default: { $ref: '#/components/responses/Error' }
@@ -2914,6 +2929,9 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
+        - $ref: '#/components/parameters/CategoriaReporte'
+        - $ref: '#/components/parameters/ProductoReporte'
         - name: dias
           in: query
           schema: { type: integer, minimum: 0, maximum: 730 }
@@ -2934,6 +2952,7 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: proveedor_id
@@ -2956,6 +2975,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: usuario_id
@@ -2982,6 +3002,7 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: categoria
@@ -3012,6 +3033,9 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
+        - $ref: '#/components/parameters/CategoriaReporte'
+        - $ref: '#/components/parameters/ProductoReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: tipo
@@ -3045,6 +3069,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: tipo
@@ -3083,6 +3108,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: tipo
@@ -3112,6 +3138,7 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: clase
@@ -3144,6 +3171,9 @@ paths:
       x-permiso: reportes.operativos
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
+        - $ref: '#/components/parameters/CategoriaReporte'
+        - $ref: '#/components/parameters/ProductoReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: usuario_id
@@ -3170,6 +3200,7 @@ paths:
       x-permiso: reportes.financieros
       parameters:
         - $ref: '#/components/parameters/SucursalOpcional'
+        - $ref: '#/components/parameters/SucursalesReporte'
         - $ref: '#/components/parameters/Desde'
         - $ref: '#/components/parameters/Hasta'
         - name: estado
@@ -3512,6 +3543,29 @@ components:
       name: activo
       in: query
       schema: { type: boolean }
+    SucursalesReporte:
+      name: sucursal_ids
+      in: query
+      required: false
+      description: Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 50
+        items: { $ref: '#/components/schemas/Uuid' }
+    CategoriaReporte:
+      name: categoria_id
+      in: query
+      required: false
+      description: Solo productos de esta categoría
+      schema: { $ref: '#/components/schemas/Uuid' }
+    ProductoReporte:
+      name: producto_id
+      in: query
+      required: false
+      description: Solo este producto (todas sus variantes)
+      schema: { $ref: '#/components/schemas/Uuid' }
     FormatoReporte:
       name: formato
       in: query

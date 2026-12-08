@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 
@@ -13,6 +14,19 @@ import (
 )
 
 type ReportesRepo struct{ base }
+
+// filtroCatalogo arma la condición SQL de los filtros de producto y categoría.
+// enlace relaciona la variante pvf con la fila del reporte (p. ej.
+// "pvf.sku_id = m.sku_id"); pProd y pCat son los números de parámetro. Sin
+// ninguno de los dos filtros la condición es verdadera.
+func filtroCatalogo(enlace string, pProd, pCat int) string {
+	return fmt.Sprintf(`
+		    AND (($%[2]d::uuid IS NULL AND $%[3]d::uuid IS NULL) OR EXISTS (
+		        SELECT 1 FROM producto_variantes pvf JOIN productos pf ON pf.id = pvf.producto_id
+		         WHERE %[1]s
+		           AND ($%[2]d::uuid IS NULL OR pf.id = $%[2]d::uuid)
+		           AND ($%[3]d::uuid IS NULL OR pf.categoria_id = $%[3]d::uuid)))`, enlace, pProd, pCat)
+}
 
 func NuevoReportesRepo(p *pgxpool.Pool) *ReportesRepo { return &ReportesRepo{base{p}} }
 
@@ -69,10 +83,12 @@ func (r *ReportesRepo) VentasPorProducto(ctx context.Context, f reportes.FiltroR
 		   FROM v_ventas_por_producto
 		  WHERE empresa_id = $1 AND sucursal_id = ANY($2)
 		    AND fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($6::uuid IS NULL OR producto_id = $6::uuid)
+		    AND ($7::uuid IS NULL OR producto_id IN (SELECT id FROM productos WHERE empresa_id = $1 AND categoria_id = $7::uuid))
 		  GROUP BY producto_id, variante_id
 		  ORDER BY sum(total_vendido) DESC, max(descripcion)
 		  LIMIT $5`,
-		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.Limite)
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.Limite, f.ProductoID, f.CategoriaID)
 	if err != nil {
 		return res, Traducir(err)
 	}
@@ -269,9 +285,9 @@ func (r *ReportesRepo) InventarioValorizado(ctx context.Context, f reportes.Filt
 		        iv.cantidad, iv.costo_promedio, iv.valor_total
 		   FROM v_inventario_valorizado iv
 		   JOIN sucursales s ON s.id = iv.sucursal_id
-		  WHERE iv.empresa_id = $1 AND iv.sucursal_id = ANY($2)
+		  WHERE iv.empresa_id = $1 AND iv.sucursal_id = ANY($2)`+filtroCatalogo("pvf.sku_id = iv.sku_id", 3, 4)+`
 		  ORDER BY iv.valor_total DESC, iv.nombre`,
-		f.EmpresaID, f.Sucursales)
+		f.EmpresaID, f.Sucursales, f.ProductoID, f.CategoriaID)
 	if err != nil {
 		return res, Traducir(err)
 	}
@@ -302,10 +318,10 @@ func (r *ReportesRepo) BajoStock(ctx context.Context, f reportes.FiltroRango) (r
 	filas, err := Conexion(ctx, r.pool).Query(ctx,
 		`SELECT sucursal_id, sucursal, sku_id, sku, nombre, unidad_base,
 		        cantidad, stock_minimo, stock_maximo, cantidad_sugerida
-		   FROM v_reponer_pronto
-		  WHERE empresa_id = $1 AND sucursal_id = ANY($2)
+		   FROM v_reponer_pronto rp
+		  WHERE rp.empresa_id = $1 AND rp.sucursal_id = ANY($2)`+filtroCatalogo("pvf.sku_id = rp.sku_id", 3, 4)+`
 		  ORDER BY cantidad_sugerida DESC, sucursal, nombre`,
-		f.EmpresaID, f.Sucursales)
+		f.EmpresaID, f.Sucursales, f.ProductoID, f.CategoriaID)
 	if err != nil {
 		return res, Traducir(err)
 	}
@@ -332,9 +348,9 @@ func (r *ReportesRepo) LotesPorVencer(ctx context.Context, f reportes.FiltroRang
 		   FROM v_lotes_por_vencer l
 		   JOIN sucursales s ON s.id = l.sucursal_id
 		  WHERE l.empresa_id = $1 AND l.sucursal_id = ANY($2)
-		    AND l.dias_restantes <= coalesce($3::int, (SELECT dias_alerta_vencimiento FROM empresa_configuracion WHERE empresa_id = $1))
+		    AND l.dias_restantes <= coalesce($3::int, (SELECT dias_alerta_vencimiento FROM empresa_configuracion WHERE empresa_id = $1))`+filtroCatalogo("pvf.sku_id = l.sku_id", 4, 5)+`
 		  ORDER BY l.fecha_vencimiento, s.nombre, l.sku`,
-		f.EmpresaID, f.Sucursales, f.Dias)
+		f.EmpresaID, f.Sucursales, f.Dias, f.ProductoID, f.CategoriaID)
 	if err != nil {
 		return res, Traducir(err)
 	}
@@ -902,8 +918,9 @@ func (r *ReportesRepo) MovimientosInventario(ctx context.Context, f reportes.Fil
 		    AND ($5 = '' OR m.tipo = $5)
 		    AND ($6::uuid IS NULL OR m.sku_id = $6::uuid)
 		    AND ($7::uuid IS NULL OR m.usuario_id = $7::uuid)
-		    AND ($8 = '' OR f_normalizar(sk.codigo || ' ' || sk.nombre || ' ' || coalesce(m.observacion, '')) LIKE '%' || f_normalizar($8) || '%')`,
-		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.SkuID, f.UsuarioID, q).
+		    AND ($8 = '' OR f_normalizar(sk.codigo || ' ' || sk.nombre || ' ' || coalesce(m.observacion, '')) LIKE '%' || f_normalizar($8) || '%')`+
+			filtroCatalogo("pvf.sku_id = m.sku_id", 9, 10),
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.SkuID, f.UsuarioID, q, f.ProductoID, f.CategoriaID).
 		Scan(&res.TotalEntradas, &res.TotalSalidas, &totalVal); err != nil {
 		return res, Traducir(err)
 	}
@@ -942,10 +959,11 @@ func (r *ReportesRepo) MovimientosInventario(ctx context.Context, f reportes.Fil
 		    AND ($5 = '' OR m.tipo = $5)
 		    AND ($6::uuid IS NULL OR m.sku_id = $6::uuid)
 		    AND ($7::uuid IS NULL OR m.usuario_id = $7::uuid)
-		    AND ($8 = '' OR f_normalizar(sk.codigo || ' ' || sk.nombre || ' ' || coalesce(m.observacion, '')) LIKE '%' || f_normalizar($8) || '%')
+		    AND ($8 = '' OR f_normalizar(sk.codigo || ' ' || sk.nombre || ' ' || coalesce(m.observacion, '')) LIKE '%' || f_normalizar($8) || '%')`+
+			filtroCatalogo("pvf.sku_id = m.sku_id", 10, 11)+`
 		  ORDER BY m.fecha DESC, m.secuencia DESC
 		  LIMIT $9`,
-		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.SkuID, f.UsuarioID, q, limiteExacto(f.Limite))
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, tipo, f.SkuID, f.UsuarioID, q, limiteExacto(f.Limite), f.ProductoID, f.CategoriaID)
 	if err != nil {
 		return res, Traducir(err)
 	}
@@ -1173,8 +1191,8 @@ func (r *ReportesRepo) Producciones(ctx context.Context, f reportes.FiltroRango)
 		   FROM producciones p
 		  WHERE p.empresa_id = $1 AND p.sucursal_id = ANY($2)
 		    AND p.fecha_negocio BETWEEN $3::date AND $4::date
-		    AND ($5::uuid IS NULL OR p.usuario_id = $5::uuid)`,
-		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID).
+		    AND ($5::uuid IS NULL OR p.usuario_id = $5::uuid)`+filtroCatalogo("pvf.id = p.variante_id", 6, 7),
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, f.ProductoID, f.CategoriaID).
 		Scan(&res.TotalTandas, &res.TotalUnidades, &costoTotal); err != nil {
 		return res, Traducir(err)
 	}
@@ -1190,10 +1208,10 @@ func (r *ReportesRepo) Producciones(ctx context.Context, f reportes.FiltroRango)
 		   JOIN usuarios u ON u.id = p.usuario_id
 		  WHERE p.empresa_id = $1 AND p.sucursal_id = ANY($2)
 		    AND p.fecha_negocio BETWEEN $3::date AND $4::date
-		    AND ($5::uuid IS NULL OR p.usuario_id = $5::uuid)
+		    AND ($5::uuid IS NULL OR p.usuario_id = $5::uuid)`+filtroCatalogo("pvf.id = p.variante_id", 7, 8)+`
 		  ORDER BY p.fecha DESC, p.id DESC
 		  LIMIT $6`,
-		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, limiteExacto(f.Limite))
+		f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID, limiteExacto(f.Limite), f.ProductoID, f.CategoriaID)
 	if err != nil {
 		return res, Traducir(err)
 	}

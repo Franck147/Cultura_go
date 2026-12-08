@@ -66,6 +66,8 @@ const autenticacion: Middleware = {
 
 export const api = createClient<paths>({
   baseUrl: API_URL,
+  // Listas en query como "a,b" (style: form, explode: false en el contrato, p. ej. sucursal_ids)
+  querySerializer: { array: { style: "form", explode: false } },
   fetch: (request: Request) => fetch(new Request(request, { credentials: "include" })),
 });
 api.use(autenticacion);
@@ -172,6 +174,17 @@ export async function subirArchivo<T>(ruta: string, formData: FormData): Promise
     throw new ErrorApi(res.status, e.code ?? "ERROR", e.detail ?? e.title ?? `Error ${res.status}`, e.errors ?? []);
   }
   return datos as T;
+}
+
+/** Descarga un recurso como texto (p. ej. el CSV completo de un reporte) para procesarlo en el navegador. */
+export async function obtenerTexto(ruta: string, opciones?: { sinSucursal?: boolean }): Promise<string> {
+  const res = await fetchAutenticado(ruta, { method: "GET" }, opciones?.sinSucursal);
+  if (!res.ok) {
+    const datos = await res.json().catch(() => null);
+    const e = (datos ?? {}) as Partial<Problem>;
+    throw new ErrorApi(res.status, e.code ?? "ERROR", e.detail ?? e.title ?? `Error ${res.status}`, e.errors ?? []);
+  }
+  return res.text();
 }
 
 export async function descargarArchivo(ruta: string, nombreArchivo: string, opciones?: { sinSucursal?: boolean }): Promise<void> {

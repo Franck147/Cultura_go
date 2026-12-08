@@ -4836,6 +4836,12 @@ export interface components {
         /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
         Busqueda: string;
         SoloActivos: boolean;
+        /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+        SucursalesReporte: components["schemas"]["Uuid"][];
+        /** @description Solo productos de esta categoría */
+        CategoriaReporte: components["schemas"]["Uuid"];
+        /** @description Solo este producto (todas sus variantes) */
+        ProductoReporte: components["schemas"]["Uuid"];
         FormatoReporte: "json" | "csv";
     };
     requestBodies: never;
@@ -8717,6 +8723,8 @@ export interface operations {
     reporteVentasDiarias: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8748,6 +8756,12 @@ export interface operations {
     reporteVentasPorProducto: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
+                /** @description Solo productos de esta categoría */
+                categoria_id?: components["parameters"]["CategoriaReporte"];
+                /** @description Solo este producto (todas sus variantes) */
+                producto_id?: components["parameters"]["ProductoReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8780,6 +8794,8 @@ export interface operations {
     reporteVentasPorMetodo: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8811,6 +8827,8 @@ export interface operations {
     reporteVentasPorEmpleado: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8842,6 +8860,8 @@ export interface operations {
     reporteVentasPorCliente: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8874,6 +8894,8 @@ export interface operations {
     reporteJornadas: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8905,6 +8927,8 @@ export interface operations {
     reporteTurnosArqueos: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -8936,6 +8960,12 @@ export interface operations {
     reporteInventarioValorizado: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
+                /** @description Solo productos de esta categoría */
+                categoria_id?: components["parameters"]["CategoriaReporte"];
+                /** @description Solo este producto (todas sus variantes) */
+                producto_id?: components["parameters"]["ProductoReporte"];
                 formato?: components["parameters"]["FormatoReporte"];
             };
             header?: {
@@ -8963,6 +8993,12 @@ export interface operations {
     reporteBajoStock: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
+                /** @description Solo productos de esta categoría */
+                categoria_id?: components["parameters"]["CategoriaReporte"];
+                /** @description Solo este producto (todas sus variantes) */
+                producto_id?: components["parameters"]["ProductoReporte"];
                 formato?: components["parameters"]["FormatoReporte"];
             };
             header?: {
@@ -8990,6 +9026,12 @@ export interface operations {
     reporteLotesPorVencer: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
+                /** @description Solo productos de esta categoría */
+                categoria_id?: components["parameters"]["CategoriaReporte"];
+                /** @description Solo este producto (todas sus variantes) */
+                producto_id?: components["parameters"]["ProductoReporte"];
                 dias?: number;
                 formato?: components["parameters"]["FormatoReporte"];
             };
@@ -9018,6 +9060,8 @@ export interface operations {
     reporteCompras: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9050,6 +9094,8 @@ export interface operations {
     reporteResumenFinanciero: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9083,6 +9129,8 @@ export interface operations {
     reporteBitacoraMovimientos: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9119,6 +9167,12 @@ export interface operations {
     reporteMovimientosInventario: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
+                /** @description Solo productos de esta categoría */
+                categoria_id?: components["parameters"]["CategoriaReporte"];
+                /** @description Solo este producto (todas sus variantes) */
+                producto_id?: components["parameters"]["ProductoReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9156,6 +9210,8 @@ export interface operations {
     reporteMovimientosCaja: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9193,6 +9249,8 @@ export interface operations {
     reporteDevoluciones: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9227,6 +9285,8 @@ export interface operations {
     reporteAjustesTransferencias: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9262,6 +9322,12 @@ export interface operations {
     reporteProducciones: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
+                /** @description Solo productos de esta categoría */
+                categoria_id?: components["parameters"]["CategoriaReporte"];
+                /** @description Solo este producto (todas sus variantes) */
+                producto_id?: components["parameters"]["ProductoReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
@@ -9295,6 +9361,8 @@ export interface operations {
     reporteCuentasPorPagar: {
         parameters: {
             query?: {
+                /** @description Acota el consolidado a estas sedes (UUID separados por coma); se ignoran las no asignadas al usuario */
+                sucursal_ids?: components["parameters"]["SucursalesReporte"];
                 /** @description Fecha de negocio inicial (incluida) */
                 desde?: components["parameters"]["Desde"];
                 /** @description Fecha de negocio final (incluida) */
