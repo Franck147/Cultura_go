@@ -19,10 +19,7 @@ func TestClienteComprasYEliminacion(t *testing.T) {
 		"id": nuevoID(), "tipo_documento": "0", "nombre_razon_social": "Cliente CRUD E2E", "telefono": "999111222"}))
 
 	// Una venta en S02 a nombre del cliente
-	rc := k.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "CCLI", "nombre": "Caja clientes E2E"})
-	esperar(t, rc, http.StatusCreated)
-	var caja openapi.Caja
-	rc.json(t, &caja)
+	caja := cajaExclusiva(t, k, "CCLI", "Caja clientes E2E")
 	cajaID := caja.Id.String()
 	rs := k.llamar(t, http.MethodPost, "/series", map[string]any{"serie": "TCLI", "caja_id": cajaID})
 	esperar(t, rs, http.StatusCreated)

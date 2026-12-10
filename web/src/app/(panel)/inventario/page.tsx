@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ShoppingCart, SlidersHorizontal, Truck } from "lucide-react";
+import { PackagePlus, ShoppingCart, SlidersHorizontal, Truck } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
@@ -10,13 +10,13 @@ import { cantidad, fecha, fechaHora, soles } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
 import { Boton, EsqueletoTabla, Encabezado, Insignia, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla, type Tono } from "@/components/ui";
 import { PestanaStock } from "./stock";
-import { AnularCompra, NuevaCompra, NuevaTransferencia, NuevoAjuste, OperarTransferencia } from "./documentos";
+import { AnularCompra, IngresarStock, NuevaCompra, NuevaTransferencia, NuevoAjuste, OperarTransferencia } from "./documentos";
 
 type Pestana = "stock" | "ajustes" | "transferencias" | "compras";
 type Transferencia = components["schemas"]["Transferencia"];
 type Compra = components["schemas"]["Compra"];
 type Dialogo =
-  | { tipo: "ajuste" } | { tipo: "transferencia" } | { tipo: "compra" }
+  | { tipo: "ajuste" } | { tipo: "ingreso" } | { tipo: "transferencia" } | { tipo: "compra" }
   | { tipo: "operar"; transferencia: Transferencia; operacion: "despachar" | "recibir" }
   | { tipo: "anular-compra"; compra: Compra };
 
@@ -33,14 +33,16 @@ export default function PaginaInventario() {
   const cerrar = () => setDialogo(null);
   const pestanas: { id: Pestana; etiqueta: string }[] = [
     { id: "stock", etiqueta: "Stock" },
-    { id: "ajustes", etiqueta: "Ajustes" },
-    { id: "transferencias", etiqueta: "Transferencias" },
+    // El cajero ingresa stock y recibe transferencias (solo suma); retirar es de almacén y administración.
+    ...(puede("inventario.ajustar") || puede("inventario.ingresar") ? [{ id: "ajustes" as const, etiqueta: "Ajustes" }] : []),
+    ...(puede("inventario.transferir") || puede("inventario.recibir") ? [{ id: "transferencias" as const, etiqueta: "Transferencias" }] : []),
     ...(puede("compras.ver") ? [{ id: "compras" as const, etiqueta: "Compras" }] : []),
   ];
 
   return (
     <PaginaAnimada>
       <Encabezado titulo="Inventario" descripcion="Stock por variante en la sucursal activa (el saldo real sale del Kardex)" acciones={<>
+        {puede("inventario.ingresar") && <Boton onClick={() => setDialogo({ tipo: "ingreso" })}><PackagePlus className="size-4" /> Ingresar stock</Boton>}
         {puede("inventario.ajustar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "ajuste" })}><SlidersHorizontal className="size-4" /> Ajuste</Boton>}
         {puede("inventario.transferir") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "transferencia" })}><Truck className="size-4" /> Transferir</Boton>}
         {puede("compras.crear") && <Boton onClick={() => setDialogo({ tipo: "compra" })}><ShoppingCart className="size-4" /> Registrar compra</Boton>}
@@ -54,6 +56,7 @@ export default function PaginaInventario() {
       {pestana === "compras" && <PestanaCompras onAnular={(compra) => setDialogo({ tipo: "anular-compra", compra })} />}
 
       {dialogo?.tipo === "ajuste" && <NuevoAjuste onCerrar={cerrar} />}
+      {dialogo?.tipo === "ingreso" && <IngresarStock onCerrar={cerrar} />}
       {dialogo?.tipo === "transferencia" && <NuevaTransferencia onCerrar={cerrar} />}
       {dialogo?.tipo === "compra" && <NuevaCompra onCerrar={cerrar} />}
       {dialogo?.tipo === "operar" && <OperarTransferencia transferencia={dialogo.transferencia} operacion={dialogo.operacion} onCerrar={cerrar} />}

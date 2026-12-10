@@ -69,16 +69,35 @@ body {
   .solo-impresion {
     display: block !important;
   }
-  .ticket-80mm {
-    width: 76mm;
+  /* Imprimir ticket: solo el ticket (montado en <body>), nada del panel. */
+  body:has(> .zona-ticket) > *:not(.zona-ticket) {
+    display: none !important;
+  }
+  /* Térmicas: trazos gruesos, negro puro y fuente legible. */
+  .ticket-80mm,
+  .ticket-58mm {
     margin: 0 auto;
-    font-size: 11px;
+    padding: 2mm 0;
+    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+    font-weight: 700;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .ticket-80mm *,
+  .ticket-58mm * {
+    font-weight: 700 !important;
+    color: #000 !important;
+    border-color: #000 !important;
+  }
+  .ticket-80mm {
+    width: 72mm;
+    font-size: 13px;
     line-height: 1.35;
   }
   .ticket-58mm {
-    width: 54mm;
-    margin: 0 auto;
-    font-size: 10px;
+    width: 50mm;
+    font-size: 11.5px;
     line-height: 1.3;
   }
 }

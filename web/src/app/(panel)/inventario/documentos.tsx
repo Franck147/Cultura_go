@@ -142,6 +142,83 @@ export function NuevoAjuste({ onCerrar }: { onCerrar: () => void }) {
   );
 }
 
+// ---------------------------------------------------------------- Ingreso de stock
+
+type LineaIngreso = { v: StockVariante; cantidad: string; lote: string; vence: string };
+
+/**
+ * Ingreso rápido de mercadería en la sucursal activa: escanear o buscar,
+ * poner cuánto llegó y listo. Solo suma stock (lo puede usar el cajero); para
+ * retirar o corregir a la baja está el ajuste completo del almacenero.
+ */
+export function IngresarStock({ onCerrar }: { onCerrar: () => void }) {
+  const { id: sucursalId, sesion } = useSucursal();
+  const nombreSucursal = sesion?.perfil.sucursales.find((s) => s.id === sucursalId)?.nombre ?? "esta sucursal";
+  const [motivo, setMotivo] = useState("Recepción de mercadería");
+  const [lineas, setLineas] = useState<LineaIngreso[]>([]);
+  const invalida = lineas.some((l) => !(Number(l.cantidad.replace(",", ".")) > 0));
+
+  const accion = useAccion(() => ok(api.POST("/inventario/ajustes", {
+    params: { header: { "X-Sucursal-Id": sucursalId } },
+    body: {
+      id: uuidv7(), tipo: "AJUSTE", motivo: motivo.trim() || "Ingreso de stock", aplicar: true,
+      detalles: lineas.map((l) => ({
+        sku_id: l.v.sku_id!,
+        diferencia: aCantidad(l.cantidad),
+        lote: l.lote ? { codigo: l.lote, fecha_vencimiento: l.vence || undefined } : undefined,
+      })),
+    },
+  })), { invalidar: INVALIDAR, exito: (a) => `Stock ingresado (AJ-${a.numero})`, alTerminar: onCerrar });
+
+  function agregar(v: StockVariante) {
+    const i = lineas.findIndex((l) => l.v.sku_id === v.sku_id);
+    // Escanear dos veces el mismo producto suma una unidad más
+    if (i >= 0) setLineas(lineas.map((l, j) => (j === i ? { ...l, cantidad: String((Number(l.cantidad) || 0) + 1) } : l)));
+    else setLineas([...lineas, { v, cantidad: "1", lote: "", vence: "" }]);
+  }
+
+  return (
+    <Modal titulo="Ingresar stock" descripcion={`Mercadería que llegó a ${nombreSucursal}. Solo suma al stock.`} onCerrar={onCerrar} ancho="max-w-2xl">
+      <FormularioAccion
+        onEnviar={() => accion.mutate(undefined)}
+        onCancelar={onCerrar}
+        enviando={accion.isPending}
+        deshabilitado={lineas.length === 0 || invalida}
+        error={accion.error}
+        textoEnviar={lineas.length > 0 ? `Ingresar ${lineas.length} producto(s)` : "Ingresar"}
+      >
+        <BuscadorProducto soloConSku sucursalId={sucursalId} onElegir={agregar} />
+        {lineas.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-borde px-4 py-6 text-center text-sm text-tenue">Escanea el código de barras o busca el producto que llegó.</p>
+        ) : (
+          <ul className="divide-y divide-borde rounded-lg border border-borde">
+            {lineas.map((l, i) => {
+              const upd = (c: Partial<LineaIngreso>) => setLineas(lineas.map((x, j) => (j === i ? { ...x, ...c } : x)));
+              return (
+                <li key={l.v.sku_id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{etiqueta(l.v)}</p>
+                    <p className="text-xs text-tenue">Hay {cantidad(l.v.cantidad_base)} · llegarían a {cantidad(String(Number(l.v.cantidad_base) + (Number(l.cantidad.replace(",", ".")) || 0)))}</p>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs text-tenue">
+                    + <input required autoFocus inputMode="decimal" aria-label="Cantidad que llegó" value={l.cantidad} onChange={(e) => upd({ cantidad: e.target.value.replace("-", "") })} className={`${campo} w-20 text-right font-semibold`} />
+                  </label>
+                  <input maxLength={40} aria-label="Lote (opcional)" placeholder="Lote (opc.)" value={l.lote} onChange={(e) => upd({ lote: e.target.value })} className={`${campo} w-28`} />
+                  {l.lote && <input type="date" aria-label="Vencimiento del lote" value={l.vence} onChange={(e) => upd({ vence: e.target.value })} className={`${campo} w-36`} />}
+                  <Quitar onClick={() => setLineas(lineas.filter((_, j) => j !== i))} />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <Campo etiqueta="Motivo">
+          <input maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
+        </Campo>
+      </FormularioAccion>
+    </Modal>
+  );
+}
+
 // ---------------------------------------------------------------- Transferencias
 
 type LineaTransferencia = { v: StockVariante; cantidad: string };
@@ -292,7 +369,6 @@ export function NuevaCompra({ onCerrar }: { onCerrar: () => void }) {
           <Campo etiqueta="Condición de pago">
             <select value={condicionPago} onChange={(e) => setCondicionPago(e.target.value as "CONTADO" | "CREDITO")} className={campo}>
               <option value="CONTADO">Contado</option>
-              <option value="CREDITO">Crédito (genera CxP)</option>
             </select>
           </Campo>
           {condicionPago === "CREDITO" && (

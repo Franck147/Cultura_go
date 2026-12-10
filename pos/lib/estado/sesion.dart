@@ -263,19 +263,17 @@ class SesionNotifier extends AsyncNotifier<Sesion?> {
 
     final perfil = r['perfil'] as Map<String, dynamic>;
     final disp = r['dispositivo'] as Map<String, dynamic>?;
-    if (disp == null || disp['caja_id'] == null) {
-      throw const ErrorApi(
-        status: 422,
-        codigo: 'SIN_CAJA',
-        mensaje: 'Este equipo no quedó ligado a una caja: la sucursal tiene varias. Pide al administrador que asigne la caja.',
-      );
+    // Cualquier cuenta puede entrar: el servidor liga el equipo a la caja activa
+    // de la sucursal. Si no hay ninguna, se entra igual y solo se pide al abrir turno.
+    if (disp == null) {
+      throw const ErrorApi(status: 422, codigo: 'SIN_DISPOSITIVO', mensaje: 'No se pudo registrar este equipo. Intenta de nuevo.');
     }
     final empresas = [for (final e in (r['empresas'] as List<dynamic>? ?? const [])) Map<String, dynamic>.from(e as Map)];
     final s = _construirSesion(
       perfil: perfil,
       dispositivoId: disp['id'] as String,
       sucursalId: disp['sucursal_id'] as String,
-      cajaId: disp['caja_id'] as String,
+      cajaId: '${disp['caja_id'] ?? ''}',
       empresas: empresas,
     );
 

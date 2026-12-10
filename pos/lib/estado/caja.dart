@@ -84,12 +84,20 @@ class CajaNotifier extends AsyncNotifier<TurnoLocal?> {
     final actual = await future;
     if (actual?.pendiente ?? false) return;
     if ((await _db.porEnviar(limite: 1)).isNotEmpty) return;
+    if (_sesion.cajaId.isEmpty) return;
     final r = await _api.get('/turnos', query: {'caja_id': _sesion.cajaId, 'estado': 'ABIERTO', 'limit': 1});
     final data = (r['data'] as List<dynamic>).cast<Map<String, dynamic>>();
     await _guardar(data.isEmpty ? null : TurnoLocal.deApi(data.first));
   }
 
   Future<void> abrir(int montoInicial) async {
+    if (_sesion.cajaId.isEmpty) {
+      throw const ErrorApi(
+        status: 422,
+        codigo: 'SIN_CAJA',
+        mensaje: 'La sucursal no tiene una caja activa. Pide al administrador que cree o active la caja y vuelve a iniciar sesión.',
+      );
+    }
     final sync = ref.read(syncProvider.notifier);
     final jornadaId = const Uuid().v7();
     final turnoId = const Uuid().v7();

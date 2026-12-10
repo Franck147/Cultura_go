@@ -51,11 +51,19 @@ export default function PaginaCaja() {
     queryKey: ["cajas-kpis", id],
     queryFn: () => ok(api.GET("/cajas/kpis", { params: { header: cabecera } })),
   });
+  const cajas = useQuery({
+    queryKey: ["cajas", id],
+    queryFn: () => ok(api.GET("/cajas", { params: { header: cabecera } })),
+  });
+  // Una sola caja por sucursal: con una activa ya no se ofrece crear otra.
+  const tieneCajaActiva = (cajas.data?.data ?? []).some((c) => c.activo);
+  // El cajero solo ve el efectivo del día; el resto de indicadores es de administración.
+  const veFinanzas = puede("reportes.financieros");
 
   return (
     <PaginaAnimada>
       <Encabezado titulo="Caja" descripcion="Cajas registradoras, jornadas, turnos con arqueo y movimientos de efectivo" acciones={<>
-        {puede("cajas.gestionar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "caja" })}><Plus className="size-4" /> Nueva caja</Boton>}
+        {puede("cajas.gestionar") && cajas.data && !tieneCajaActiva && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "caja" })}><Plus className="size-4" /> Nueva caja</Boton>}
         {jornada.data === null && puede("jornadas.abrir") && <Boton onClick={() => setDialogo({ tipo: "abrir-jornada" })}><CalendarCheck className="size-4" /> Abrir jornada</Boton>}
         {jornada.data && puede("jornadas.cerrar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "cerrar-jornada" })}><CalendarX className="size-4" /> Cerrar jornada</Boton>}
       </>} />
@@ -65,10 +73,10 @@ export default function PaginaCaja() {
         </p>
       )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi etiqueta="Cajas activas" valor={kpis.data?.cajas_totales ?? "…"} />
-        <Kpi etiqueta="Aperturas de hoy" valor={kpis.data?.aperturas_hoy ?? "…"} />
+        {veFinanzas && <Kpi etiqueta="Cajas activas" valor={kpis.data?.cajas_totales ?? "…"} />}
+        {veFinanzas && <Kpi etiqueta="Aperturas de hoy" valor={kpis.data?.aperturas_hoy ?? "…"} />}
         <Kpi etiqueta="Efectivo de hoy" valor={kpis.data ? soles(kpis.data.efectivo_hoy) : "…"} detalle="Cobros en efectivo + ingresos − egresos" />
-        <Kpi etiqueta="Efectivo del mes" valor={kpis.data ? soles(kpis.data.efectivo_mes) : "…"} />
+        {veFinanzas && <Kpi etiqueta="Efectivo del mes" valor={kpis.data ? soles(kpis.data.efectivo_mes) : "…"} />}
       </div>
 
       <PestanasAnimadas pestanas={PESTANAS} activa={pestana} onCambiar={setPestana} idGrupo="caja" />

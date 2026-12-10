@@ -51,6 +51,8 @@ function VenderContenido() {
   const [busqueda, setBusqueda] = useState("");
   const [debounced, setDebounced] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
+  // Accesos directos a lo preparado (batidos, postres) fuera del catálogo general
+  const [linea, setLinea] = useState<"" | "BATIDO" | "POSTRE">("");
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
   const [preciosTexto, setPreciosTexto] = useState<Record<string, string>>({});
   const [observaciones, setObservaciones] = useState("");
@@ -79,14 +81,14 @@ function VenderContenido() {
     queryFn: () => ok(api.GET("/sucursales/{id}/metodos-pago", { params: { path: { id: sucursalId } } })),
   });
   const productos = useQuery({
-    queryKey: ["pos-productos", sucursalId, debounced, categoriaId],
+    queryKey: ["pos-productos", sucursalId, debounced, categoriaId, linea],
     enabled: !!sucursalId && puede("productos.ver"),
     queryFn: () =>
       ok(
         api.GET("/productos", {
           params: {
             header: cabecera,
-            query: { q: debounced || undefined, categoria_id: categoriaId || undefined, solo_activos: true, vendibles: true, limit: 40 },
+            query: { q: debounced || undefined, categoria_id: categoriaId || undefined, linea: linea || undefined, solo_activos: true, vendibles: true, limit: 40 },
           },
         }),
       ),
@@ -338,7 +340,7 @@ function VenderContenido() {
   return (
     <PaginaAnimada>
       <Encabezado
-        titulo="Vender · POS"
+        titulo="Vender"
         descripcion={turnoActivo ? `Caja: ${turnoActivo.caja.nombre} · ${turnoActivo.abierto_por.nombre}` : "Punto de venta web"}
         acciones={
           <div className="flex flex-wrap items-center gap-2">
@@ -400,16 +402,26 @@ function VenderContenido() {
               <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
                 <button
                   type="button"
-                  onClick={() => setCategoriaId("")}
-                  className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${!categoriaId ? "bg-marca text-white" : "bg-superficie-alt text-tenue hover:text-tinta"}`}
+                  onClick={() => { setCategoriaId(""); setLinea(""); }}
+                  className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${!categoriaId && !linea ? "bg-marca text-white" : "bg-superficie-alt text-tenue hover:text-tinta"}`}
                 >
                   Todas
                 </button>
+                {([["BATIDO", "🥤 Batidos"], ["POSTRE", "🍪 Postres"]] as const).map(([l, texto]) => (
+                  <button
+                    key={l}
+                    type="button"
+                    onClick={() => { setLinea(l); setCategoriaId(""); }}
+                    className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${linea === l ? "border-marca bg-marca text-white" : "border-marca/40 bg-marca-suave text-marca hover:bg-marca hover:text-white"}`}
+                  >
+                    {texto}
+                  </button>
+                ))}
                 {categorias.data!.data.map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setCategoriaId(cat.id)}
+                    onClick={() => { setCategoriaId(cat.id); setLinea(""); }}
                     className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${categoriaId === cat.id ? "bg-marca text-white" : "bg-superficie-alt text-tenue hover:text-tinta"}`}
                   >
                     {cat.nombre}

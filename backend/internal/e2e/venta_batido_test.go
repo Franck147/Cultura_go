@@ -16,10 +16,7 @@ func TestVentaDeBatidoYCombo(t *testing.T) {
 	k := como(admin, s2)
 	efectivo := idMetodo(t, k, "EFECTIVO")
 
-	rc := k.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "CBAT", "nombre": "Barra de batidos S02"})
-	esperar(t, rc, http.StatusCreated)
-	var caja openapi.Caja
-	rc.json(t, &caja)
+	caja := cajaExclusiva(t, k, "CBAT", "Barra de batidos S02")
 	cajaID := caja.Id.String()
 	rs := k.llamar(t, http.MethodPost, "/series", map[string]any{"serie": "TBAT", "caja_id": cajaID})
 	esperar(t, rs, http.StatusCreated)

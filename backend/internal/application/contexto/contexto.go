@@ -212,7 +212,9 @@ func RegistrarDispositivo(ctx context.Context, c Consultas, d Dispositivo) (Disp
 		if !valida {
 			return Dispositivo{}, shared.ReglaNegocio(shared.CodigoReglaNegocio, "La caja no pertenece a la sucursal o está inactiva")
 		}
-	} else if len(cajas) == 1 {
+	} else if len(cajas) > 0 {
+		// Sin caja indicada se liga a la primera caja activa (por código), para
+		// que cualquier cuenta pueda entrar al POS aunque la sucursal tenga varias.
 		d.CajaID = &cajas[0]
 	}
 	guardado, err := c.GuardarDispositivo(ctx, d)

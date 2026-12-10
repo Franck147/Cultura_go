@@ -625,6 +625,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Activa o bloquea un dispositivo POS (solo administración) */
         patch: operations["actualizarDispositivo"];
         trace?: never;
     };

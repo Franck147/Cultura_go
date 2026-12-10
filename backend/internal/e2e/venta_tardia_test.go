@@ -17,10 +17,7 @@ func TestVentaOfflineTardia(t *testing.T) {
 	k := como(admin, s2)
 	efectivo := idMetodo(t, k, "EFECTIVO")
 
-	rc := k.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "CTAR", "nombre": "Caja ventas tardías S02"})
-	esperar(t, rc, http.StatusCreated)
-	var caja openapi.Caja
-	rc.json(t, &caja)
+	caja := cajaExclusiva(t, k, "CTAR", "Caja ventas tardías S02")
 	cajaID := caja.Id.String()
 	rs := k.llamar(t, http.MethodPost, "/series", map[string]any{"serie": "TTAR", "caja_id": cajaID})
 	esperar(t, rs, http.StatusCreated)
