@@ -11,7 +11,6 @@ import 'buscador_global.dart';
 import 'caja.dart';
 import 'clientes.dart';
 import 'componentes.dart';
-import 'cuentas_por_pagar.dart';
 import 'dashboard.dart';
 import 'gestion.dart';
 import 'inventario.dart';
@@ -61,7 +60,6 @@ final _seccionesNav = <_SeccionNav>[
   ]),
   _SeccionNav('administracion', 'Administración', [
     _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar')),
-    _NavItem('cuentas_por_pagar', 'Cuentas por pagar', 'Deudas con proveedores y pagos', Icons.account_balance_wallet_outlined, permiso: (s) => s.puede('cxp.ver')),
     _NavItem('reportes', 'Reportes financieros', '19 reportes JSON, CSV y PDF', Icons.bar_chart_outlined, permiso: (s) => s.puede('reportes.financieros') || s.puede('reportes.operativos')),
     _NavItem('equipo', 'Usuarios y roles', 'Empleados, PIN y permisos', Icons.badge_outlined, permiso: (s) => s.puede('empleados.gestionar') || s.puede('roles.gestionar')),
     _NavItem(
@@ -181,7 +179,6 @@ class _PantallaInicioState extends ConsumerState<PantallaInicio> {
         'caja' => const PantallaCaja(),
         'clientes' => const PantallaClientes(),
         'reportes' => const PantallaReportes(),
-        'cuentas_por_pagar' => const PantallaCuentasPorPagar(),
         'proveedores' => const PantallaProveedores(),
         'gastos' => const PantallaGastos(),
         'combos' => const PantallaPreparados(linea: LineaPreparado.combo),

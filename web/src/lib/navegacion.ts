@@ -3,7 +3,6 @@ import {
   Boxes,
   CakeSlice,
   CupSoda,
-  FileSpreadsheet,
   LayoutDashboard,
   Package,
   PackageOpen,
@@ -79,7 +78,6 @@ export const MENU_SECCIONES: SeccionMenu[] = [
     etiqueta: "Administración",
     items: [
       { href: "/proveedores", etiqueta: "Proveedores", icono: Truck, visible: (puede) => puede("proveedores.gestionar") },
-      { href: "/cuentas-por-pagar", etiqueta: "Cuentas por pagar", icono: FileSpreadsheet, visible: (puede) => puede("cxp.ver") },
       {
         href: "/reportes",
         etiqueta: "Reportes financieros",

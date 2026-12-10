@@ -17,6 +17,23 @@ import (
 
 const permisoVerCostos = "productos.ver_costos"
 
+// permisoRetirar: solo quien ajusta (administración, supervisor, almacenero)
+// puede bajar stock. Con inventario.ingresar (cajero) únicamente se suma.
+const permisoRetirar = "inventario.ajustar"
+
+func soloEntradas(a shared.Actor, detalles []domain.DetalleAjuste) error {
+	if a.Tiene(permisoRetirar) {
+		return nil
+	}
+	for _, d := range detalles {
+		if d.Diferencia.IsNegative() {
+			return shared.SinPermiso(shared.CodigoSinPermiso,
+				"Su rol solo puede ingresar stock; para retirar o corregir a la baja pida al almacenero o al administrador")
+		}
+	}
+	return nil
+}
+
 type Dependencias struct {
 	Tx         application.TxManager
 	Inventario domain.Repositorio
@@ -262,6 +279,9 @@ func (s *Servicio) CrearAjuste(ctx context.Context, cmd AjusteCmd) (domain.Ajust
 		if err := aj.Validar(); err != nil {
 			return err
 		}
+		if err := soloEntradas(a, aj.Detalles); err != nil {
+			return err
+		}
 		if err := s.d.Inventario.CrearAjuste(ctx, aj); err != nil {
 			return err
 		}
@@ -288,6 +308,9 @@ func (s *Servicio) AplicarAjuste(ctx context.Context, id shared.ID) (domain.Ajus
 			return err
 		}
 		if err := enSucursal(a, aj.SucursalID); err != nil {
+			return err
+		}
+		if err := soloEntradas(a, aj.Detalles); err != nil {
 			return err
 		}
 		return s.d.Inventario.AplicarAjuste(ctx, id, a.UsuarioID)

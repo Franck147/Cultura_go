@@ -21,6 +21,8 @@ export function SeccionOperacion() {
   const { id: sucursalId, cabecera, sesion } = useSucursal();
   const puedeSeries = tienePermiso(sesion, "series.gestionar");
   const puedeImpresoras = tienePermiso(sesion, "impresoras.configurar");
+  // Los dispositivos POS (vincular, bloquear) son solo de administración.
+  const puedeDispositivos = tienePermiso(sesion, "sucursales.gestionar");
 
   const [modalSerie, setModalSerie] = useState<{ item?: Serie } | null>(null);
   const [modalImp, setModalImp] = useState<{ item?: Impresora } | null>(null);
@@ -151,7 +153,7 @@ export function SeccionOperacion() {
             )}
           </Tarjeta>
 
-          <Tarjeta titulo="Dispositivos POS registrados">
+          {puedeDispositivos && <Tarjeta titulo="Dispositivos POS registrados">
             {dispositivos.isPending ? <Cargando /> : dispositivos.error ? <MensajeError error={dispositivos.error} /> : (dispositivos.data?.data.length ?? 0) === 0 ? (
               <Vacio texto="Sin dispositivos POS vinculados" />
             ) : (
@@ -186,7 +188,7 @@ export function SeccionOperacion() {
                 </table>
               </div>
             )}
-          </Tarjeta>
+          </Tarjeta>}
         </>
       )}
 

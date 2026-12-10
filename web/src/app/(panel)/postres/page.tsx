@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, ChefHat, Pencil, Plus } from "lucide-react";
+import { Building2, ChefHat, Pencil, Plus, Power } from "lucide-react";
 import type { components } from "@/lib/api/esquema";
 import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
@@ -10,7 +10,7 @@ import { ContenedorLista, ItemLista, PaginaAnimada } from "@/components/animacio
 import { Boton, Encabezado, Esqueleto, ImagenSegura, Insignia, MensajeError, Tarjeta, Vacio } from "@/components/ui";
 import { ModalStockSucursales } from "@/components/modal-stock-sucursales";
 import { margen, useProductosDeLinea } from "@/components/recetas";
-import { EditarProducto, NuevoProducto } from "../productos/acciones";
+import { FormRegistroRapido, useAlternarActivo } from "@/components/registro-rapido";
 
 type Producto = components["schemas"]["Producto"];
 
@@ -25,6 +25,7 @@ export default function PaginaPostres() {
   const postres = useProductosDeLinea("POSTRE");
   const [nuevo, setNuevo] = useState(false);
   const [editar, setEditar] = useState<Producto | null>(null);
+  const alternar = useAlternarActivo();
   const [sedes, setSedes] = useState<Producto | null>(null);
 
   if (!puede("productos.ver")) {
@@ -50,7 +51,7 @@ export default function PaginaPostres() {
           <Vacio
             icono={ChefHat}
             titulo="Registra tu primer postre"
-            texto="Créalo con su precio y el stock con el que empieza cada sucursal. Luego se vende como cualquier producto."
+            texto="Solo nombre, precio, cantidad y foto (ej.: Alfajor proteico 200 g). Luego aparece en Vender, en el filtro Postres."
             accion={botonNuevo}
           />
         </Tarjeta>
@@ -87,7 +88,12 @@ export default function PaginaPostres() {
                         <Building2 className="size-4" /> Sedes
                       </Boton>
                       {puede("productos.editar") && (
-                        <Boton variante="secundario" onClick={() => setEditar(p)} title="Editar"><Pencil className="size-4" /></Boton>
+                        <>
+                          <Boton variante="secundario" onClick={() => setEditar(p)} title="Editar nombre, precio, cantidad o foto"><Pencil className="size-4" /></Boton>
+                          <Boton variante="secundario" onClick={() => alternar.mutate(p)} disabled={alternar.isPending} title={p.activo ? "Desactivar (deja de venderse)" : "Activar"}>
+                            <Power className="size-4" />
+                          </Boton>
+                        </>
                       )}
                     </div>
                   </div>
@@ -98,22 +104,8 @@ export default function PaginaPostres() {
         </ContenedorLista>
       )}
 
-      {nuevo && <NuevoProducto linea="POSTRE" onCerrar={() => setNuevo(false)} />}
-      {editar && (
-        <EditarProducto
-          producto={editar}
-          onCerrar={() => setEditar(null)}
-          onVerStock={
-            puede("inventario.ver") && editar.tipo === "BIEN"
-              ? () => {
-                  const p = editar;
-                  setEditar(null);
-                  setSedes(p);
-                }
-              : undefined
-          }
-        />
-      )}
+      {nuevo && <FormRegistroRapido linea="POSTRE" onCerrar={() => setNuevo(false)} />}
+      {editar && <FormRegistroRapido key={editar.id} linea="POSTRE" producto={editar} onCerrar={() => setEditar(null)} />}
       {sedes && <ModalStockSucursales productoId={sedes.id} nombreInicial={sedes.nombre} onCerrar={() => setSedes(null)} />}
     </PaginaAnimada>
   );

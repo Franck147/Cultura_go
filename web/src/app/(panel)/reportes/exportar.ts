@@ -438,6 +438,50 @@ function gruposDe(d: DatosExport): Grupo[] | null {
 
 const NOMBRE_GRUPO: Record<Agrupacion, string> = { sucursal: "Sede", dia: "Día" };
 
+/** Reportes de stock que se resumen como matriz producto × sucursal. */
+const PIVOTE_STOCK: Record<string, string> = { "inventario-valorizado": "Cantidad", "bajo-stock": "Actual" };
+
+/**
+ * Matriz de stock: una fila por producto y una columna de cantidad por
+ * sucursal (p. ej. Creatina | Sucursal 1 | Sucursal 2 | Total), armada desde
+ * el detalle del CSV para que el PDF y el Excel se lean de un vistazo.
+ */
+function pivoteStock(tipo: string, columnas: ColDef[], filas: Celda[][]): Tabla[] {
+  const colCantidad = PIVOTE_STOCK[tipo];
+  if (!colCantidad) return [];
+  const iSuc = columnas.findIndex((c) => c.titulo === "Sucursal");
+  const iSku = columnas.findIndex((c) => c.titulo === "SKU");
+  const iProd = columnas.findIndex((c) => c.titulo === "Producto");
+  const iCant = columnas.findIndex((c) => c.titulo === colCantidad);
+  if (iSuc < 0 || iProd < 0 || iCant < 0) return [];
+
+  const sedes: string[] = [];
+  const productos = new Map<string, { producto: string; sku: string; porSede: Map<string, number> }>();
+  for (const f of filas) {
+    const sede = textoCelda(f[iSuc]) || "(sin sucursal)";
+    if (!sedes.includes(sede)) sedes.push(sede);
+    const sku = iSku >= 0 ? textoCelda(f[iSku]) : "";
+    const producto = textoCelda(f[iProd]);
+    const clave = sku || producto;
+    const p = productos.get(clave) ?? { producto, sku, porSede: new Map<string, number>() };
+    const cant = typeof f[iCant] === "number" ? (f[iCant] as number) : 0;
+    p.porSede.set(sede, (p.porSede.get(sede) ?? 0) + cant);
+    productos.set(clave, p);
+  }
+  sedes.sort((a, b) => a.localeCompare(b));
+  const filasPivote: Celda[][] = [...productos.values()]
+    .sort((a, b) => a.producto.localeCompare(b.producto))
+    .map((p) => {
+      const cantidades = sedes.map((s) => p.porSede.get(s) ?? 0);
+      return [p.producto, p.sku, ...cantidades, Math.round(cantidades.reduce((t, n) => t + n, 0) * 1000) / 1000];
+    });
+  return [{
+    titulo: "Stock por producto y sucursal",
+    columnas: [T("Producto", 34, true), T("SKU", 14), ...sedes.map((s) => C(s)), C("Total")],
+    filas: filasPivote,
+  }];
+}
+
 export function prepararExport(o: {
   tipo: string;
   titulo: string;
@@ -482,7 +526,7 @@ export function prepararExport(o: {
     filtros: o.filtros,
     usuario: o.usuario,
     kpis,
-    resumenes: resumenesDe(o.tipo, data).filter((t) => t.filas.length > 0),
+    resumenes: [...pivoteStock(o.tipo, columnas, filas), ...resumenesDe(o.tipo, data)].filter((t) => t.filas.length > 0),
     detalle: { titulo: "Detalle", columnas, filas },
     colEstado,
     hayAnulados: colEstado >= 0 && filas.some((f) => esAnulado(f[colEstado])),

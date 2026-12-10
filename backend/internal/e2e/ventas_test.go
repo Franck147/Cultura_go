@@ -92,11 +92,16 @@ func TestCajaJornadaTurnoYCierreCiego(t *testing.T) {
 	// Cajas (Sucursal 3)
 	esperarError(t, kc.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "C9", "nombre": "Caja 9"}), http.StatusForbidden, "SIN_PERMISO")
 	esperarError(t, ka3.llamar(t, http.MethodPost, "/cajas", map[string]any{"nombre": "Sin código"}), http.StatusBadRequest, "VALIDACION")
-	r := ka3.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "C2", "nombre": "Caja 2"})
+	// Una sola caja activa por sucursal: la Sucursal 3 ya tiene la suya
+	esperarError(t, ka3.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "C2", "nombre": "Caja 2"}),
+		http.StatusUnprocessableEntity, "CF004")
+	r := ka3.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "C2", "nombre": "Caja 2", "activo": false})
 	esperar(t, r, http.StatusCreated)
 	var c2 openapi.Caja
 	r.json(t, &c2)
-	esperarError(t, ka3.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "C2", "nombre": "Otra"}), http.StatusConflict, "DUPLICADO")
+	esperarError(t, ka3.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "C2", "nombre": "Otra", "activo": false}), http.StatusConflict, "DUPLICADO")
+	esperarError(t, ka3.llamar(t, http.MethodPatch, "/cajas/"+c2.Id.String(), map[string]any{"activo": true}),
+		http.StatusUnprocessableEntity, "CF004")
 	esperarError(t, ka.llamar(t, http.MethodPatch, "/cajas/"+c2.Id.String(), map[string]any{"nombre": "Ajena"}),
 		http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
 	r = ka3.llamar(t, http.MethodPatch, "/cajas/"+c2.Id.String(), map[string]any{"nombre": "Caja 2 · mostrador", "activo": false})

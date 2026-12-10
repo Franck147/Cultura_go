@@ -47,7 +47,7 @@ import {
   type Agrupacion,
 } from "./exportar";
 
-type CategoriaReporte = "Movimientos" | "Ventas y Finanzas" | "Caja y Turnos" | "Inventario" | "Compras y CxP";
+type CategoriaReporte = "Movimientos" | "Ventas y Finanzas" | "Caja y Turnos" | "Inventario" | "Compras";
 
 type TipoReporte =
   | "bitacora-movimientos"
@@ -83,7 +83,7 @@ const CATEGORIAS_REPORTE: CategoriaReporte[] = [
   "Ventas y Finanzas",
   "Caja y Turnos",
   "Inventario",
-  "Compras y CxP",
+  "Compras",
 ];
 
 const REPORTES: DefReporte[] = [
@@ -108,9 +108,8 @@ const REPORTES: DefReporte[] = [
   { id: "inventario-valorizado", titulo: "Inventario valorizado", categoria: "Inventario", permiso: "reportes.operativos", usaFechas: false },
   { id: "bajo-stock", titulo: "Bajo stock", categoria: "Inventario", permiso: "reportes.operativos", usaFechas: false },
   { id: "lotes-por-vencer", titulo: "Lotes por vencer", categoria: "Inventario", permiso: "reportes.operativos", usaFechas: false },
-  // 5. Compras y CxP (2)
-  { id: "compras", titulo: "Compras", categoria: "Compras y CxP", permiso: "reportes.operativos", usaFechas: true },
-  { id: "cuentas-por-pagar", titulo: "Cuentas por pagar", categoria: "Compras y CxP", permiso: "reportes.financieros", usaFechas: true },
+  // 5. Compras (1)
+  { id: "compras", titulo: "Compras", categoria: "Compras", permiso: "reportes.operativos", usaFechas: true },
 ];
 
 function fechaISO(d: Date) {

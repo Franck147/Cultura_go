@@ -17,7 +17,30 @@ const (
 	// el esperado de un turno abierto (el cajero no: cierre ciego).
 	PermisoSupervisar = "jornadas.cerrar"
 	permisoEgreso     = "caja.egreso"
+	// permisoFinanzas: sin él (cajero) solo se informa el efectivo del día.
+	permisoFinanzas = "reportes.financieros"
 )
+
+// otraCajaActiva devuelve la primera caja activa de la sucursal distinta de
+// excluir. Regla: una sucursal opera con una sola caja para que el efectivo
+// del día no se reparta entre turnos paralelos y se descuadre.
+func (s *Servicio) otraCajaActiva(ctx context.Context, a shared.Actor, excluir shared.ID) (*domain.Caja, error) {
+	cs, err := s.d.Caja.Cajas(ctx, a.EmpresaID, a.SucursalID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range cs {
+		if cs[i].Activo && cs[i].ID != excluir {
+			return &cs[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func unaCajaPorSucursal(c *domain.Caja) error {
+	return shared.ReglaNegocio(shared.CodigoReglaNegocio,
+		"La sucursal ya tiene la caja activa "+c.Nombre+": solo se permite una caja por sucursal (desactívela antes)")
+}
 
 type Dependencias struct {
 	Tx       application.TxManager
@@ -95,7 +118,18 @@ func (s *Servicio) CrearCaja(ctx context.Context, cmd CajaCmd) (domain.Caja, err
 	}
 	c := domain.Caja{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, SucursalID: a.SucursalID, Codigo: *cmd.Codigo,
 		Nombre: *cmd.Nombre, Activo: cmd.Activo == nil || *cmd.Activo}
-	if err := s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error { return s.d.Caja.CrearCaja(ctx, c) }); err != nil {
+	if err := s.d.Tx.EnTransaccion(ctx, func(ctx context.Context) error {
+		if c.Activo {
+			otra, err := s.otraCajaActiva(ctx, a, c.ID)
+			if err != nil {
+				return err
+			}
+			if otra != nil {
+				return unaCajaPorSucursal(otra)
+			}
+		}
+		return s.d.Caja.CrearCaja(ctx, c)
+	}); err != nil {
 		return c, err
 	}
 	return s.d.Caja.Caja(ctx, a.EmpresaID, c.ID)
@@ -124,6 +158,15 @@ func (s *Servicio) ActualizarCaja(ctx context.Context, id shared.ID, cmd CajaCmd
 			if !*cmd.Activo && c.TurnoAbierto != nil {
 				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La caja tiene un turno abierto; ciérrelo antes de desactivarla")
 			}
+			if *cmd.Activo && !c.Activo {
+				otra, err := s.otraCajaActiva(ctx, a, c.ID)
+				if err != nil {
+					return err
+				}
+				if otra != nil {
+					return unaCajaPorSucursal(otra)
+				}
+			}
 			c.Activo = *cmd.Activo
 		}
 		return s.d.Caja.ActualizarCaja(ctx, c)
@@ -144,7 +187,11 @@ func (s *Servicio) Kpis(ctx context.Context) (domain.Kpis, error) {
 	if err != nil {
 		return domain.Kpis{}, err
 	}
-	return s.d.Caja.Kpis(ctx, a.EmpresaID, a.SucursalID, shared.FechaNegocio(s.d.Reloj.Ahora()))
+	k, err := s.d.Caja.Kpis(ctx, a.EmpresaID, a.SucursalID, shared.FechaNegocio(s.d.Reloj.Ahora()))
+	if err == nil && !a.Tiene(permisoFinanzas) {
+		k.EfectivoMes = shared.Decimal{}
+	}
+	return k, err
 }
 
 // ---------------------------------------------------------------- Jornadas
@@ -327,6 +374,16 @@ func (s *Servicio) AbrirTurno(ctx context.Context, cmd AbrirTurno) (domain.Turno
 		}
 		if c.TurnoAbierto != nil {
 			return shared.Conflicto(shared.CodigoDuplicado, "La caja "+c.Nombre+" ya tiene un turno abierto por "+c.TurnoAbierto.AbiertoPor)
+		}
+		cs, err := s.d.Caja.Cajas(ctx, a.EmpresaID, a.SucursalID)
+		if err != nil {
+			return err
+		}
+		for _, otra := range cs {
+			if otra.ID != c.ID && otra.TurnoAbierto != nil {
+				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La sucursal ya tiene un turno abierto en la caja "+otra.Nombre+
+					": solo se permite una caja abierta por sucursal")
+			}
 		}
 		j, err := s.d.Caja.JornadaAbierta(ctx, a.SucursalID)
 		if esNoEncontrado(err) {

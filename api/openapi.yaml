@@ -917,7 +917,8 @@ paths:
     patch:
       tags: [Contexto]
       operationId: actualizarDispositivo
-      x-permiso: impresoras.configurar
+      summary: Activa o bloquea un dispositivo POS (solo administración)
+      x-permiso: sucursales.gestionar
       requestBody:
         required: true
         content:
@@ -1779,7 +1780,7 @@ paths:
       tags: [Inventario]
       operationId: crearAjuste
       summary: Stock inicial, conteo físico, merma, vencidos o consumo interno
-      x-permiso: inventario.ajustar
+      x-permiso: inventario.ingresar
       parameters:
         - $ref: '#/components/parameters/SucursalActiva'
       requestBody:
@@ -1824,7 +1825,7 @@ paths:
     post:
       tags: [Inventario]
       operationId: aplicarAjuste
-      x-permiso: inventario.ajustar
+      x-permiso: inventario.ingresar
       parameters:
         - $ref: '#/components/parameters/SucursalActiva'
       responses:

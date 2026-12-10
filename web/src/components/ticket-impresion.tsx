@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Download, MessageCircle, Printer, Ruler } from "lucide-react";
-import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
 import type { components } from "@/lib/api/esquema";
 import { cantidad, fechaHora, soles } from "@/lib/formato";
@@ -42,11 +42,6 @@ export function useAnchoTicket(): [AnchoTicket, () => void] {
   }
 
   return [ancho, alternar];
-}
-
-export function urlConsultaTicket(ventaId: string) {
-  if (typeof window === "undefined") return `/ventas?venta=${ventaId}`;
-  return `${window.location.origin}/ventas?venta=${ventaId}`;
 }
 
 function normalizarTelefonoPeru(telefono?: string | null): string | null {
@@ -94,24 +89,25 @@ export async function generarTicketPdf(venta: Venta, empresa?: Empresa | null, a
   const anchoUtil = anchoMm - 8;
   const margenX = 4;
   const es58 = anchoMm === 58;
-  const fsNormal = es58 ? 7.5 : 8.5;
-  const fsChica = es58 ? 6.5 : 7.5;
-  const paso = es58 ? 3.5 : 4;
+  // Las térmicas pierden los trazos finos: todo el ticket va en negrita y un punto más grande.
+  const fsNormal = es58 ? 8.5 : 9.5;
+  const fsChica = es58 ? 7.5 : 8.5;
+  const paso = es58 ? 3.9 : 4.4;
+  const FUENTE = "helvetica";
 
   const direccion = venta.sucursal?.direccion?.trim() || empresa?.direccion_fiscal?.trim() || "";
   const telefono = venta.sucursal?.telefono?.trim() || empresa?.whatsapp?.trim() || "";
   const localidad = venta.sucursal?.localidad?.trim() ?? "";
   const correo = venta.sucursal?.email?.trim() ?? "";
   const cfg = empresa?.configuracion;
-  const qrDataUrl = await QRCode.toDataURL(urlConsultaTicket(venta.id), { margin: 1, width: 200 });
   const totalUnidades = venta.lineas.reduce((s, l) => s + Number(l.cantidad), 0);
 
   const renderizarTicket = (doc: jsPDF): number => {
     let y = 7;
     const centro = anchoMm / 2;
 
-    const escribirCentro = (txt: string, size: number, bold = false) => {
-      doc.setFont("courier", bold ? "bold" : "normal");
+    const escribirCentro = (txt: string, size: number) => {
+      doc.setFont(FUENTE, "bold");
       doc.setFontSize(size);
       const lineas = doc.splitTextToSize(txt, anchoUtil) as string[];
       for (const l of lineas) {
@@ -120,8 +116,8 @@ export async function generarTicketPdf(venta: Venta, empresa?: Empresa | null, a
       }
     };
 
-    const escribirPar = (izq: string, der: string, size = fsNormal, bold = false) => {
-      doc.setFont("courier", bold ? "bold" : "normal");
+    const escribirPar = (izq: string, der: string, size = fsNormal) => {
+      doc.setFont(FUENTE, "bold");
       doc.setFontSize(size);
       doc.text(izq, margenX, y);
       doc.text(der, anchoMm - margenX, y, { align: "right" });
@@ -129,24 +125,25 @@ export async function generarTicketPdf(venta: Venta, empresa?: Empresa | null, a
     };
 
     const divisor = () => {
+      doc.setLineWidth(0.4);
       doc.setLineDashPattern([1, 1], 0);
       doc.line(margenX, y - 1.5, anchoMm - margenX, y - 1.5);
       doc.setLineDashPattern([], 0);
       y += 2;
     };
 
-    escribirCentro((empresa?.nombre_comercial ?? "CULTURA FIT").toUpperCase(), es58 ? 10 : 12, true);
-    if (venta.sucursal?.nombre) escribirCentro(venta.sucursal.nombre.toUpperCase(), fsNormal, true);
+    escribirCentro((empresa?.nombre_comercial ?? "CULTURA FIT").toUpperCase(), es58 ? 10 : 12);
+    if (venta.sucursal?.nombre) escribirCentro(venta.sucursal.nombre.toUpperCase(), fsNormal);
     if (empresa?.ruc) escribirCentro(`RUC: ${empresa.ruc}`, fsChica);
     if (direccion) escribirCentro(direccion, fsChica);
     if (localidad) escribirCentro(localidad, fsChica);
     if (telefono) escribirCentro(`Tel: ${telefono}`, fsChica);
     if (correo) escribirCentro(correo, fsChica);
     y += 1;
-    escribirCentro("NOTA DE VENTA", es58 ? 8.5 : 9.5, true);
+    escribirCentro("NOTA DE VENTA", es58 ? 8.5 : 9.5);
     divisor();
 
-    doc.setFont("courier", "normal");
+    doc.setFont(FUENTE, "bold");
     doc.setFontSize(fsNormal);
     for (const meta of [
       `N°: ${venta.numero_completo}`,
@@ -164,11 +161,11 @@ export async function generarTicketPdf(venta: Venta, empresa?: Empresa | null, a
     }
 
     divisor();
-    escribirPar("DESCRIPCION", "TOTAL", fsChica, true);
+    escribirPar("DESCRIPCION", "TOTAL", fsChica);
 
     for (const l of venta.lineas) {
       const descLines = doc.splitTextToSize(l.descripcion, anchoUtil * 0.65) as string[];
-      doc.setFont("courier", "normal");
+      doc.setFont(FUENTE, "bold");
       doc.setFontSize(fsNormal);
       doc.text(descLines[0] ?? "", margenX, y);
       doc.text(soles(l.total), anchoMm - margenX, y, { align: "right" });
@@ -183,13 +180,13 @@ export async function generarTicketPdf(venta: Venta, empresa?: Empresa | null, a
     }
 
     divisor();
-    escribirPar("ARTICULOS:", String(totalUnidades), fsNormal, true);
+    escribirPar("ARTICULOS:", String(totalUnidades), fsNormal);
     if (Number(venta.descuento_items) > 0 || Number(venta.descuento_global) > 0) {
       escribirPar("SUBTOTAL:", soles(venta.subtotal), fsNormal);
       const descTotal = Number(venta.descuento_items) + Number(venta.descuento_global);
       escribirPar("DESCUENTO:", `- ${soles(descTotal)}`, fsNormal);
     }
-    escribirPar("TOTAL:", soles(venta.total), es58 ? 10.5 : 12, true);
+    escribirPar("TOTAL:", soles(venta.total), es58 ? 10.5 : 12);
 
     for (const p of venta.pagos) {
       escribirPar(`${p.metodo.toUpperCase()}:`, soles(p.monto), fsNormal);
@@ -198,22 +195,17 @@ export async function generarTicketPdf(venta: Venta, empresa?: Empresa | null, a
       }
     }
     if (Number(venta.vuelto) > 0) {
-      escribirPar("VUELTO:", soles(venta.vuelto), fsNormal, true);
+      escribirPar("VUELTO:", soles(venta.vuelto), fsNormal);
     }
     if (Number(venta.saldo_pendiente) > 0) {
-      escribirPar("SALDO PENDIENTE:", soles(venta.saldo_pendiente), fsNormal, true);
+      escribirPar("SALDO PENDIENTE:", soles(venta.saldo_pendiente), fsNormal);
     }
 
     divisor();
-    escribirCentro(cfg?.ticket_nota_pie || "¡Gracias por tu compra en Cultura Fit!", fsChica, true);
+    escribirCentro(cfg?.ticket_nota_pie || "¡Gracias por tu compra en Cultura Fit!", fsChica);
     if (cfg?.ticket_mostrar_terminos && cfg.ticket_terminos) {
       escribirCentro(cfg.ticket_terminos, fsChica);
     }
-
-    const qrSize = es58 ? 20 : 24;
-    doc.addImage(qrDataUrl, "PNG", centro - qrSize / 2, y + 1, qrSize, qrSize);
-    y += qrSize + 5;
-    escribirCentro(`N° ${venta.numero_completo}`, fsChica);
     return y + 6;
   };
 
@@ -297,29 +289,21 @@ export function TicketImpresion({
 }) {
   const logo = urlAsset(empresa?.logo_url);
   const cfg = empresa?.configuracion;
-  const [qrSvg, setQrSvg] = useState("");
+  const [montado, setMontado] = useState(false);
   const direccionTicket = venta.sucursal?.direccion?.trim() || empresa?.direccion_fiscal || "";
   const telefonoTicket = venta.sucursal?.telefono?.trim() || empresa?.whatsapp || "";
   const localidadTicket = venta.sucursal?.localidad?.trim() ?? "";
   const correoTicket = venta.sucursal?.email?.trim() ?? "";
   const totalArticulos = venta.lineas.reduce((s, l) => s + Number(l.cantidad), 0);
 
-  useEffect(() => {
-    let cancelado = false;
-    QRCode.toString(urlConsultaTicket(venta.id), { type: "svg", margin: 1, width: 110 })
-      .then((svg) => {
-        if (!cancelado) setQrSvg(svg);
-      })
-      .catch(() => {
-        if (!cancelado) setQrSvg("");
-      });
-    return () => {
-      cancelado = true;
-    };
-  }, [venta.id]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setMontado(true), []);
+  if (!montado) return null;
 
-  return (
-    <div className={`solo-impresion ${anchoMm === 58 ? "ticket-58mm" : "ticket-80mm"} font-mono text-black`}>
+  // Se monta directo en <body> (fuera del panel y del modal) para que al imprimir
+  // la hoja contenga solo el ticket: globals.css oculta los demás hijos de <body>.
+  return createPortal(
+    <div className={`solo-impresion zona-ticket ${anchoMm === 58 ? "ticket-58mm" : "ticket-80mm"} text-black`}>
       <style>{`@media print { @page { size: ${anchoMm}mm auto; margin: 0; } }`}</style>
 
       <div className="border-b border-dashed border-black pb-2 text-center">
@@ -327,17 +311,17 @@ export function TicketImpresion({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={logo} alt="" className="mx-auto mb-1.5 h-12 w-auto object-contain" />
         )}
-        <p className="text-sm font-bold uppercase">{empresa?.nombre_comercial ?? "Cultura Fit"}</p>
-        {venta.sucursal?.nombre && <p className="text-[11px] font-bold uppercase">{venta.sucursal.nombre}</p>}
-        {empresa?.ruc && <p className="text-[10px]">RUC: {empresa.ruc}</p>}
-        {direccionTicket && <p className="text-[10px]">{direccionTicket}</p>}
-        {localidadTicket && <p className="text-[10px]">{localidadTicket}</p>}
-        {telefonoTicket && <p className="text-[10px]">Tel: {telefonoTicket}</p>}
-        {correoTicket && <p className="text-[10px]">{correoTicket}</p>}
-        <p className="mt-1 text-xs font-bold tracking-wider">NOTA DE VENTA</p>
+        <p className="text-[1.2em] font-bold uppercase">{empresa?.nombre_comercial ?? "Cultura Fit"}</p>
+        {venta.sucursal?.nombre && <p className="text-[1em] font-bold uppercase">{venta.sucursal.nombre}</p>}
+        {empresa?.ruc && <p className="text-[0.92em]">RUC: {empresa.ruc}</p>}
+        {direccionTicket && <p className="text-[0.92em]">{direccionTicket}</p>}
+        {localidadTicket && <p className="text-[0.92em]">{localidadTicket}</p>}
+        {telefonoTicket && <p className="text-[0.92em]">Tel: {telefonoTicket}</p>}
+        {correoTicket && <p className="text-[0.92em]">{correoTicket}</p>}
+        <p className="mt-1 text-[1.05em] font-bold tracking-wider">NOTA DE VENTA</p>
       </div>
 
-      <div className="border-b border-dashed border-black py-2 text-[11px]">
+      <div className="border-b border-dashed border-black py-2 text-[1em]">
         <p><strong>N°:</strong> {venta.numero_completo}</p>
         <p><strong>FECHA:</strong> {fechaHora(venta.fecha_emision)}</p>
         <p><strong>SUCURSAL:</strong> {venta.sucursal.nombre.toUpperCase()}</p>
@@ -346,7 +330,7 @@ export function TicketImpresion({
         {venta.cliente?.numero_documento && <p><strong>DNI/DOC:</strong> {venta.cliente.numero_documento}</p>}
       </div>
 
-      <table className="w-full border-b border-dashed border-black py-1.5 text-[11px]">
+      <table className="w-full border-b border-dashed border-black py-1.5 text-[1em]">
         <thead>
           <tr className="border-b border-dashed border-black text-left">
             <th className="py-1">DESCRIPCIÓN</th>
@@ -359,7 +343,7 @@ export function TicketImpresion({
             <tr key={l.id}>
               <td className="py-1 pr-2">
                 {l.descripcion}
-                <span className="block text-[10px] opacity-80">
+                <span className="block text-[0.92em]">
                   {cantidad(l.cantidad)} × {soles(l.precio_unitario)}
                 </span>
               </td>
@@ -370,7 +354,7 @@ export function TicketImpresion({
         </tbody>
       </table>
 
-      <div className="space-y-0.5 border-b border-dashed border-black py-2 text-[11px] tabular-nums">
+      <div className="space-y-0.5 border-b border-dashed border-black py-2 text-[1em] tabular-nums">
         <div className="flex justify-between font-bold">
           <span>ARTÍCULOS:</span>
           <span>{totalArticulos}</span>
@@ -384,10 +368,10 @@ export function TicketImpresion({
         {Number(venta.descuento_global) > 0 && (
           <div className="flex justify-between"><span>DESC. GLOBAL:</span><span>-{soles(venta.descuento_global)}</span></div>
         )}
-        <div className="flex justify-between pt-1 text-sm font-bold"><span>TOTAL:</span><span>{soles(venta.total)}</span></div>
+        <div className="flex justify-between pt-1 text-[1.2em] font-bold"><span>TOTAL:</span><span>{soles(venta.total)}</span></div>
       </div>
 
-      <div className="space-y-0.5 border-b border-dashed border-black py-2 text-[11px] tabular-nums">
+      <div className="space-y-0.5 border-b border-dashed border-black py-2 text-[1em] tabular-nums">
         {venta.pagos.map((p) => (
           <div key={p.id}>
             <div className="flex justify-between">
@@ -395,7 +379,7 @@ export function TicketImpresion({
               <span>{soles(p.monto)}</span>
             </div>
             {p.tipo === "EFECTIVO" && p.monto_recibido && Number(p.monto_recibido) > 0 && (
-              <div className="flex justify-between text-[10px]">
+              <div className="flex justify-between text-[0.92em]">
                 <span>PAGÓ CON:</span>
                 <span>{soles(p.monto_recibido)}</span>
               </div>
@@ -410,18 +394,13 @@ export function TicketImpresion({
         )}
       </div>
 
-      <div className="pt-2 text-center text-[10px]">
+      <div className="pt-2 text-center text-[0.92em]">
         <p className="font-bold">{cfg?.ticket_nota_pie || "¡Gracias por tu compra en Cultura Fit!"}</p>
         {cfg?.ticket_mostrar_terminos && cfg.ticket_terminos && (
-          <p className="mt-1 whitespace-pre-line opacity-80">{cfg.ticket_terminos}</p>
-        )}
-        {qrSvg && (
-          <div className="mt-2 flex flex-col items-center">
-            <div className="size-24" dangerouslySetInnerHTML={{ __html: qrSvg }} />
-            <p className="mt-0.5 font-mono text-[10px]">N° {venta.numero_completo}</p>
-          </div>
+          <p className="mt-1 whitespace-pre-line">{cfg.ticket_terminos}</p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

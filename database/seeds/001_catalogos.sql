@@ -62,6 +62,7 @@ INSERT INTO permisos (codigo, modulo, accion, descripcion, orden) VALUES
     ('catalogo.gestionar',               'catalogo',      'gestionar',  'Gestionar categorías, marcas, atributos y SKUs', 45),
     ('proveedores.gestionar',            'proveedores',   'gestionar',  'Gestionar proveedores', 46),
     ('inventario.ver',                   'inventario',    'ver',        'Ver stock y Kardex', 50),
+    ('inventario.ingresar',              'inventario',    'ingresar',   'Ingresar stock (solo entradas, sin retirar)', 50),
     ('inventario.ajustar',               'inventario',    'ajustar',    'Registrar ajustes, mermas y conteos', 51),
     ('inventario.transferir',            'inventario',    'transferir', 'Enviar transferencias entre sucursales', 52),
     ('inventario.recibir',               'inventario',    'recibir',    'Recibir transferencias', 53),
@@ -112,7 +113,7 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'CAJERO', unnest(ARRAY[
-    'dashboard.ver', 'jornadas.ver', 'jornadas.abrir', 'productos.ver', 'inventario.ver',
+    'dashboard.ver', 'jornadas.ver', 'jornadas.abrir', 'productos.ver', 'inventario.ver', 'inventario.ingresar', 'inventario.recibir',
     'ventas.crear', 'ventas.ver', 'ventas.reimprimir', 'ventas.credito',
     'cotizaciones.ver', 'cotizaciones.crear', 'cotizaciones.convertir',
     'turnos.ver', 'turnos.abrir', 'turnos.cerrar', 'caja.ingreso', 'caja.egreso',
@@ -122,7 +123,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'ALMACENERO', unnest(ARRAY[
     'dashboard.ver', 'productos.ver', 'productos.crear', 'productos.editar', 'productos.ver_costos',
-    'catalogo.gestionar', 'proveedores.gestionar', 'inventario.ver', 'inventario.ajustar',
+    'catalogo.gestionar', 'proveedores.gestionar', 'inventario.ver', 'inventario.ingresar', 'inventario.ajustar',
     'inventario.transferir', 'inventario.recibir', 'compras.ver', 'compras.crear', 'cxp.ver', 'reportes.operativos'])
 ON CONFLICT DO NOTHING;
 

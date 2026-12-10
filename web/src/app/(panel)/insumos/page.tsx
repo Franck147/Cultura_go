@@ -1,26 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Plus, Wheat } from "lucide-react";
-import { api, ok } from "@/lib/api/cliente";
-import { useAccion } from "@/lib/acciones";
+import { Building2, Pencil, Plus, Power, Wheat } from "lucide-react";
 import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
-import { cantidad, soles } from "@/lib/formato";
+import { cantidad } from "@/lib/formato";
 import { PaginaAnimada } from "@/components/animacion";
-import { Campo, FormularioAccion, Modal, aCantidad, campo } from "@/components/formulario";
-import { Boton, Encabezado, EsqueletoTabla, Insignia, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import { Boton, Encabezado, EsqueletoTabla, ImagenSegura, Insignia, MensajeError, Tarjeta, Vacio, estiloTabla } from "@/components/ui";
+import { FormRegistroRapido, useAlternarActivo } from "@/components/registro-rapido";
+import type { components } from "@/lib/api/esquema";
 import { ModalStockSucursales } from "@/components/modal-stock-sucursales";
 import { unidadCorta, useProductosDeLinea } from "@/components/recetas";
 
-const UNIDADES = [
-  { codigo: "G", texto: "Gramos (g)" },
-  { codigo: "ML", texto: "Mililitros (ml)" },
-  { codigo: "SRV", texto: "Scoops" },
-  { codigo: "UND", texto: "Unidades" },
-  { codigo: "KG", texto: "Kilogramos (kg)" },
-  { codigo: "L", texto: "Litros (L)" },
-];
 
 /**
  * Ingredientes de batidos y postres (frutos secos, leche, avena…). Se cuentan
@@ -33,6 +24,8 @@ export default function PaginaInsumos() {
   const insumos = useProductosDeLinea("INSUMO");
   const [nuevo, setNuevo] = useState(false);
   const [stockInsumo, setStockInsumo] = useState<{ id: string; nombre: string } | null>(null);
+  const [editar, setEditar] = useState<components["schemas"]["Producto"] | null>(null);
+  const alternar = useAlternarActivo();
   const verCostos = puede("productos.ver_costos");
   const verInventario = puede("inventario.ver");
 
@@ -78,7 +71,12 @@ export default function PaginaInsumos() {
                   const estado = v?.stock?.estado;
                   return (
                     <tr key={p.id} className={estiloTabla.fila}>
-                      <td className={`${estiloTabla.td} font-medium`}>{p.nombre}</td>
+                      <td className={`${estiloTabla.td} font-medium`}>
+                        <span className="flex items-center gap-2.5">
+                          <ImagenSegura url={p.imagenes[0]?.url} alt={p.nombre} className="size-9 shrink-0 rounded-md" />
+                          <span className={p.activo ? "" : "text-tenue line-through"}>{p.nombre}</span>
+                        </span>
+                      </td>
                       <td className={estiloTabla.td}>{unidadCorta(p.unidad_medida)}</td>
                       <td className={`${estiloTabla.td} text-right tabular-nums`}>{cantidad(v?.stock?.disponible)} {unidadCorta(p.unidad_medida)}</td>
                       {verCostos && (
@@ -92,7 +90,17 @@ export default function PaginaInsumos() {
                         </Insignia>
                       </td>
                       {verInventario && (
-                        <td className={`${estiloTabla.td} text-right`}>
+                        <td className={`${estiloTabla.td} text-right whitespace-nowrap`}>
+                          {puede("productos.editar") && (
+                            <>
+                              <button type="button" onClick={() => setEditar(p)} title="Editar nombre, costo, cantidad o foto" className="mr-1.5 inline-flex items-center gap-1 rounded-md border border-borde px-2 py-1 text-xs font-medium text-tenue hover:border-marca hover:text-marca">
+                                <Pencil className="size-3.5" aria-hidden /> Editar
+                              </button>
+                              <button type="button" onClick={() => alternar.mutate(p)} title={p.activo ? "Desactivar" : "Activar"} className="mr-1.5 inline-flex items-center rounded-md border border-borde px-2 py-1 text-xs text-tenue hover:border-marca hover:text-marca">
+                                <Power className="size-3.5" aria-hidden /><span className="sr-only">{p.activo ? "Desactivar" : "Activar"}</span>
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => setStockInsumo({ id: p.id, nombre: p.nombre })}
@@ -112,72 +120,12 @@ export default function PaginaInsumos() {
         )}
       </Tarjeta>
       <p className="mt-3 text-xs text-tenue">
-        Para reponer un insumo registra una compra o un ajuste de inventario. El costo de referencia se usa para estimar el costo de cada receta.
+        Para corregir la cantidad usa «Editar» (se registra como conteo) o «Sedes» para varias sucursales. El costo por unidad se usa para estimar el costo de cada receta.
       </p>
-      {nuevo && <NuevoInsumo onCerrar={() => setNuevo(false)} />}
+      {nuevo && <FormRegistroRapido linea="INSUMO" onCerrar={() => setNuevo(false)} />}
+      {editar && <FormRegistroRapido key={editar.id} linea="INSUMO" producto={editar} onCerrar={() => setEditar(null)} />}
       {stockInsumo && <ModalStockSucursales productoId={stockInsumo.id} nombreInicial={stockInsumo.nombre} onCerrar={() => setStockInsumo(null)} />}
     </PaginaAnimada>
   );
 }
 
-function NuevoInsumo({ onCerrar }: { onCerrar: () => void }) {
-  const { id: sucursalId } = useSucursal();
-  const [nombre, setNombre] = useState("");
-  const [unidad, setUnidad] = useState("G");
-  const [costoPaquete, setCostoPaquete] = useState("");
-  const [contenido, setContenido] = useState("");
-  const [stock, setStock] = useState("");
-
-  // El costo se ingresa como lo compras (S/ 25 la bolsa de 1000 g) y se guarda por unidad base.
-  const costoUnidad = Number(costoPaquete) > 0 && Number(contenido) > 0 ? Number(costoPaquete) / Number(contenido) : 0;
-
-  const accion = useAccion(
-    () => ok(api.POST("/productos", {
-      body: {
-        nombre: nombre.trim(),
-        tipo: "BIEN",
-        linea: "INSUMO",
-        unidad_medida: unidad,
-        variantes: [{
-          precio_venta: "0.00",
-          costo_referencial: costoUnidad.toFixed(6),
-          inventario_inicial: Number(stock) > 0 && sucursalId
-            ? [{ sucursal_id: sucursalId, cantidad: aCantidad(stock), costo_unitario: costoUnidad.toFixed(6) }]
-            : undefined,
-        }],
-      },
-    })),
-    { invalidar: ["productos", "stock"], exito: (p) => `Insumo «${p.nombre}» creado`, alTerminar: onCerrar },
-  );
-
-  return (
-    <Modal titulo="Nuevo insumo" onCerrar={onCerrar}>
-      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Crear insumo">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Campo etiqueta="Nombre" className="sm:col-span-2">
-            <input required minLength={2} maxLength={150} value={nombre} onChange={(e) => setNombre(e.target.value)} className={campo} placeholder="Ej.: Almendras" />
-          </Campo>
-          <Campo etiqueta="Se mide en">
-            <select value={unidad} onChange={(e) => setUnidad(e.target.value)} className={campo}>
-              {UNIDADES.map((u) => <option key={u.codigo} value={u.codigo}>{u.texto}</option>)}
-            </select>
-          </Campo>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Campo etiqueta="Precio de compra (S/)" ayuda="Lo que pagas por el paquete">
-            <input inputMode="decimal" value={costoPaquete} onChange={(e) => setCostoPaquete(e.target.value)} className={campo} placeholder="Ej.: 25.00" />
-          </Campo>
-          <Campo etiqueta={`Contenido del paquete (${unidadCorta(unidad)})`}>
-            <input inputMode="decimal" value={contenido} onChange={(e) => setContenido(e.target.value)} className={campo} placeholder="Ej.: 1000" />
-          </Campo>
-        </div>
-        {costoUnidad > 0 && (
-          <p className="-mt-2 text-xs text-tenue">Costo por {unidadCorta(unidad)}: {soles(costoUnidad)} ({costoUnidad.toFixed(4)})</p>
-        )}
-        <Campo etiqueta={`Stock inicial en esta sucursal (${unidadCorta(unidad)}, opcional)`}>
-          <input inputMode="decimal" value={stock} onChange={(e) => setStock(e.target.value)} className={`${campo} w-40`} placeholder="0" />
-        </Campo>
-      </FormularioAccion>
-    </Modal>
-  );
-}

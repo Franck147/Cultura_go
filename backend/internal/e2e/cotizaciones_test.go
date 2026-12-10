@@ -12,10 +12,7 @@ func TestCotizacionesYConversionAVenta(t *testing.T) {
 	s2 := sucursalPorCodigo(t, admin.Perfil, "S02")
 	k := como(admin, s2)
 
-	rc := k.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "CCOT", "nombre": "Caja Cotización S02"})
-	esperar(t, rc, http.StatusCreated)
-	var caja openapi.Caja
-	rc.json(t, &caja)
+	caja := cajaExclusiva(t, k, "CCOT", "Caja Cotización S02")
 	cajaID := caja.Id.String()
 
 	rs := k.llamar(t, http.MethodPost, "/series", map[string]any{"serie": "TCOT", "caja_id": cajaID})

@@ -45,10 +45,7 @@ func TestSucursalEditableSeReflejaEnComprobante(t *testing.T) {
 		http.StatusBadRequest, "VALIDACION")
 
 	// 2. Venta en esa sucursal: el comprobante trae sus datos
-	rc := k.llamar(t, http.MethodPost, "/cajas", map[string]any{"codigo": "CSUC", "nombre": "Caja ticket S02"})
-	esperar(t, rc, http.StatusCreated)
-	var caja openapi.Caja
-	rc.json(t, &caja)
+	caja := cajaExclusiva(t, k, "CSUC", "Caja ticket S02")
 	cajaID := caja.Id.String()
 	rs := k.llamar(t, http.MethodPost, "/series", map[string]any{"serie": "TSUC", "caja_id": cajaID})
 	esperar(t, rs, http.StatusCreated)
