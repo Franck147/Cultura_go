@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, MessageCircle, Printer, Ruler } from "lucide-react";
 import { jsPDF } from "jspdf";
+import { useQuery } from "@tanstack/react-query";
 import type { components } from "@/lib/api/esquema";
 import { cantidad, fechaHora, soles } from "@/lib/formato";
-import { urlAsset } from "@/lib/api/cliente";
+import { api, ok, urlAsset } from "@/lib/api/cliente";
 import { Boton } from "@/components/ui";
 
 type Venta = components["schemas"]["Venta"];
@@ -51,7 +52,7 @@ function normalizarTelefonoPeru(telefono?: string | null): string | null {
   return null;
 }
 
-export function enlaceWhatsAppTicket(venta: Venta, empresaNombre: string, telefono?: string | null) {
+export function enlaceWhatsAppTicket(venta: Venta, empresaNombre: string, telefono?: string | null, enlaceTicket?: string | null) {
   const pagosTxt =
     venta.pagos.length > 0
       ? venta.pagos.map((p) => `${p.metodo}${p.referencia ? ` (${p.referencia})` : ""}`).join(", ")
@@ -74,11 +75,24 @@ export function enlaceWhatsAppTicket(venta: Venta, empresaNombre: string, telefo
     `Forma de pago: ${pagosTxt}`,
     Number(venta.vuelto) > 0 ? `Vuelto: ${soles(venta.vuelto)}` : null,
     Number(venta.saldo_pendiente) > 0 ? `*Saldo pendiente: ${soles(venta.saldo_pendiente)}*` : null,
+    enlaceTicket ? "" : null,
+    enlaceTicket ? `Tu ticket en PDF: ${enlaceTicket}` : null,
   ].filter((x): x is string => x !== null);
 
   const destino = normalizarTelefonoPeru(telefono ?? venta.cliente?.telefono ?? null);
   const texto = encodeURIComponent(lineas.join("\n"));
   return destino ? `https://wa.me/${destino}?text=${texto}` : `https://wa.me/?text=${texto}`;
+}
+
+/** Enlace público (/t/{token}) para que el cliente vea y descargue su ticket sin iniciar sesión. */
+export function useEnlaceTicket(ventaId: string, sucursalId: string) {
+  const q = useQuery({
+    queryKey: ["enlace-ticket", ventaId],
+    queryFn: () => ok(api.GET("/ventas/{id}/enlace-publico", { params: { path: { id: ventaId }, header: { "X-Sucursal-Id": sucursalId } } })),
+    staleTime: Infinity,
+    retry: 1,
+  });
+  return { enlace: q.data ? `${window.location.origin}/t/${q.data.token}` : null, listo: !q.isPending };
 }
 
 export function tieneTelefonoWhatsApp(venta: Venta, telefono?: string | null) {
@@ -226,6 +240,7 @@ export function AccionesTicket({
   onAlternarAncho,
   telefonoExtra,
   mostrarImprimir = true,
+  enviarAlAbrir = false,
 }: {
   venta: Venta;
   empresa?: Empresa | null;
@@ -233,10 +248,24 @@ export function AccionesTicket({
   onAlternarAncho: () => void;
   telefonoExtra?: string | null;
   mostrarImprimir?: boolean;
+  /** Recién cobrada: si el cliente tiene celular, abre WhatsApp solo con el ticket listo para enviar. */
+  enviarAlAbrir?: boolean;
 }) {
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const tieneNumero = tieneTelefonoWhatsApp(venta, telefonoExtra);
   const nombreEmpresa = empresa?.nombre_comercial ?? "Cultura Fit";
+  const { enlace, listo } = useEnlaceTicket(venta.id, venta.sucursal?.id ?? "");
+  const urlWhatsApp = enlaceWhatsAppTicket(venta, nombreEmpresa, telefonoExtra, enlace);
+  const [bloqueado, setBloqueado] = useState(false);
+  const yaEnviado = useRef(false);
+
+  useEffect(() => {
+    if (!enviarAlAbrir || !tieneNumero || !listo || yaEnviado.current) return;
+    yaEnviado.current = true;
+    // Si el navegador bloquea la ventana emergente, se resalta el botón para tocarlo
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!window.open(urlWhatsApp, "_blank", "noopener")) setBloqueado(true);
+  }, [enviarAlAbrir, tieneNumero, listo, urlWhatsApp]);
 
   async function descargarPdf() {
     setGenerandoPdf(true);
@@ -261,7 +290,7 @@ export function AccionesTicket({
         <Ruler className="size-4" /> Papel {anchoMm} mm
       </Boton>
       <a
-        href={enlaceWhatsAppTicket(venta, nombreEmpresa, telefonoExtra)}
+        href={urlWhatsApp}
         target="_blank"
         rel="noreferrer"
         title={
@@ -269,9 +298,9 @@ export function AccionesTicket({
             ? "Abre el chat del cliente con el resumen de la compra"
             : "El cliente no tiene celular registrado: elige el contacto en WhatsApp"
         }
-        className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-3.5 py-2 text-sm font-medium text-tinta hover:bg-superficie-alt"
+        className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium ${bloqueado ? "animate-pulse border-emerald-600 bg-emerald-600 text-white" : "border-borde bg-superficie text-tinta hover:bg-superficie-alt"}`}
       >
-        <MessageCircle className="size-4 text-emerald-600" />
+        <MessageCircle className={`size-4 ${bloqueado ? "text-white" : "text-emerald-600"}`} />
         {tieneNumero ? "Enviar por WhatsApp" : "Compartir por WhatsApp"}
       </a>
     </div>

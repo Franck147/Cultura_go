@@ -59,6 +59,8 @@ export function ModalStockSucursales({
   const qc = useQueryClient();
   const { id: sucursalActivaId, cabecera, sesion } = useSucursal();
   const puedeAjustar = tienePermiso(sesion, "inventario.ajustar");
+  // Se ven todas las sedes, pero solo se editan las asignadas al usuario
+  const propias = new Set((sesion?.perfil.sucursales ?? []).map((x) => x.id));
 
   const [modo, setModo] = useState<ModoEdicion>("agregar");
   const [cantidades, setCantidades] = useState<Record<string, string>>({});
@@ -513,14 +515,14 @@ export function ModalStockSucursales({
                                     Stock: <strong className="tabular-nums text-tinta">{cantidad(suc.disponible)}</strong>
                                   </span>
                                   <InsigniaStock estado={suc.estado_stock} />
-                                  {!editable && <span>· Mín: {cantidad(suc.stock_minimo)}</span>}
+                                  {!(editable && propias.has(suc.sucursal_id)) && <span>· Mín: {cantidad(suc.stock_minimo)}</span>}
                                   {suc.ubicacion && <span>· Ubic.: {suc.ubicacion}</span>}
                                   {suc.costo_promedio != null && <span>· Costo prom.: {soles(suc.costo_promedio)}</span>}
                                 </div>
                               </div>
                             </div>
 
-                            {editable && (
+                            {editable && propias.has(suc.sucursal_id) && (
                               <div className="flex flex-wrap items-end gap-2 sm:shrink-0">
                                 <label className="space-y-1 text-[11px] text-tenue">
                                   <span className="block">{modo === "agregar" ? "Agregar / quitar" : "Nuevo stock"}</span>

@@ -122,9 +122,8 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)
 SELECT 'ALMACENERO', unnest(ARRAY[
-    'dashboard.ver', 'productos.ver', 'productos.crear', 'productos.editar', 'productos.ver_costos',
-    'catalogo.gestionar', 'proveedores.gestionar', 'inventario.ver', 'inventario.ingresar', 'inventario.ajustar',
-    'inventario.transferir', 'inventario.recibir', 'compras.ver', 'compras.crear', 'cxp.ver', 'reportes.operativos'])
+    'productos.ver', 'inventario.ver', 'inventario.ingresar', 'inventario.ajustar',
+    'inventario.transferir', 'inventario.recibir'])
 ON CONFLICT DO NOTHING;
 
 INSERT INTO permisos_rol_base (rol_codigo, permiso_codigo)

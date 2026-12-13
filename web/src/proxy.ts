@@ -5,7 +5,7 @@ const COOKIE_ACCESS = "cf_access_token";
 const COOKIE_REFRESH = "cf_refresh_token";
 
 /** Pantallas que no requieren sesión. */
-const PUBLICAS = ["/login", "/recuperar-clave", "/invitacion"];
+const PUBLICAS = ["/login", "/recuperar-clave", "/invitacion", "/t"];
 
 /**
  * Sin cookies de sesión, cualquier pantalla del panel redirige al login y

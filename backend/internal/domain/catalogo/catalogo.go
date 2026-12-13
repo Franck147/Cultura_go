@@ -176,11 +176,18 @@ type Imagen struct {
 	Orden      int
 }
 
+// Procedencia del suplemento: fabricado en Perú o importado.
+const (
+	ProcedenciaNacional  = "NACIONAL"
+	ProcedenciaImportado = "IMPORTADO"
+)
+
 type Producto struct {
 	ID              shared.ID
 	EmpresaID       shared.ID
 	Tipo            TipoProducto
 	Linea           Linea
+	Procedencia     string // NACIONAL, IMPORTADO o vacío si no aplica
 	Nombre          string
 	NombreCorto     string
 	Descripcion     string
@@ -227,6 +234,8 @@ func (p *Producto) Normalizar() error {
 		return shared.Validacion("Un batido se arma con su receta", campo("tipo", "un batido es de tipo COMBO"))
 	case (p.Linea == LineaPostre || p.Linea == LineaInsumo) && p.Tipo != TipoBien:
 		return shared.Validacion("Los postres e insumos controlan stock", campo("tipo", "debe ser BIEN"))
+	case p.Procedencia != "" && p.Procedencia != ProcedenciaNacional && p.Procedencia != ProcedenciaImportado:
+		return shared.Validacion("Procedencia inválida", campo("procedencia", "NACIONAL o IMPORTADO"))
 	case !p.Rendimiento.IsPositive():
 		return shared.Validacion("Rendimiento inválido", campo("rendimiento", "debe ser mayor que cero"))
 	}
@@ -349,6 +358,7 @@ type FiltroProductos struct {
 	MarcaID     *shared.ID
 	Tipo        *TipoProducto
 	Linea       *Linea
+	Procedencia *string
 	Vendibles   bool // excluye INSUMO (catálogo del POS)
 	EstadoStock *string
 	Activo      *bool

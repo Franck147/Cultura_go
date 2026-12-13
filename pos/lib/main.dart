@@ -26,6 +26,18 @@ class CulturaPos extends ConsumerWidget {
       theme: temaClaro(),
       darkTheme: temaOscuro(),
       themeMode: themeMode,
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final celular = mq.size.shortestSide < anchoCelular;
+        // El tamaño de letra del sistema (p. ej. Xiaomi lo trae agrandado) se
+        // respeta, pero con tope para que las pantallas no se desarmen.
+        Widget app = MediaQuery(
+          data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: celular ? 1.1 : 1.3)),
+          child: child!,
+        );
+        if (celular) app = Theme(data: temaCompacto(Theme.of(context)), child: app);
+        return app;
+      },
       home: switch (sesion) {
         AsyncData(value: null) => const PantallaLogin(),
         AsyncData() => const PantallaInicio(),

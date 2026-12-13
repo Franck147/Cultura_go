@@ -66,6 +66,15 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
     anterior.current = { usuario: claveUsuario, sucursal: claveSucursal };
   }, [claveUsuario, claveSucursal, queryClient]);
 
+  // Quien no tiene Dashboard (p. ej. el almacenero) entra directo a su primer módulo
+  const destinoInicio =
+    sesion && ruta === "/inicio" && !tienePermiso(sesion, "dashboard.ver")
+      ? TODOS_LOS_ITEMS.find((i) => i.href !== "/inicio" && i.visible((p) => tienePermiso(sesion, p)))?.href
+      : undefined;
+  useEffect(() => {
+    if (destinoInicio) router.replace(destinoInicio);
+  }, [destinoInicio, router]);
+
   useEffect(() => {
     const fuera = (e: MouseEvent) => {
       if (avatarRef.current && !avatarRef.current.contains(e.target as Node)) {
@@ -354,7 +363,9 @@ export function MarcoPanel({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 sm:pb-8">
-          {puedeVerRuta(ruta, puede) ? (
+          {destinoInicio ? (
+            <Cargando />
+          ) : puedeVerRuta(ruta, puede) ? (
             children
           ) : (
             <div className="grid min-h-[50vh] place-items-center">

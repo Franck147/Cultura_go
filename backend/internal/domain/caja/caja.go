@@ -254,7 +254,7 @@ func (m Movimiento) Anulable(turnoAbierto bool) error {
 	case m.DevolucionID != nil || m.CompraID != nil:
 		return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El movimiento pertenece a una devolución o compra; revierta ese documento")
 	case m.TurnoCajaID != nil && !turnoAbierto:
-		return shared.ReglaNegocio(shared.CodigoReglaNegocio, "El turno del movimiento ya fue cerrado y arqueado")
+		return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La caja de ese movimiento ya fue cerrada y arqueada")
 	}
 	return nil
 }

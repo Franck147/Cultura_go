@@ -37,6 +37,11 @@ class _SeccionNav {
 }
 
 // Misma estructura que el panel web (web/src/lib/navegacion.ts); en el POS cada sección es un acordeón.
+
+/// Catálogo: quien vende o gestiona productos. El almacenero solo ve Inventario.
+bool _veCatalogo(Sesion s) =>
+    s.puede('productos.ver') && (s.puede('ventas.crear') || s.puede('productos.crear') || s.puede('productos.editar'));
+
 final _seccionesNav = <_SeccionNav>[
   _SeccionNav('general', 'General', [
     _NavItem('inicio', 'Dashboard', 'Resumen operativo del día', Icons.dashboard_outlined, permiso: (s) => s.puede('dashboard.ver')),
@@ -45,18 +50,18 @@ final _seccionesNav = <_SeccionNav>[
     _NavItem('clientes', 'Clientes', 'Cartera y consulta RENIEC', Icons.people_outline, permiso: (s) => s.puede('clientes.ver')),
   ]),
   _SeccionNav('caja', 'Caja & facturación', [
-    _NavItem('caja', 'Control de caja', 'Turnos, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
+    _NavItem('caja', 'Control de caja', 'Abrir y cerrar caja, arqueos y movimientos', Icons.point_of_sale_outlined, permiso: (s) => s.puede('turnos.ver') || s.puede('jornadas.ver')),
     _NavItem('vender', 'Punto de venta', 'Punto de venta offline-first', Icons.shopping_cart_outlined, permiso: (s) => s.puede('ventas.crear')),
     _NavItem('ventas', 'Historial de ventas', 'Historial, abonos y anulaciones', Icons.receipt_long_outlined, permiso: (s) => s.puede('ventas.ver')),
     _NavItem('gastos', 'Gastos y salidas', 'Egresos y descuentos a clientes', Icons.outbox_outlined, permiso: (s) => s.puede('turnos.ver')),
   ]),
   _SeccionNav('productos', 'Productos & preparados', [
-    _NavItem('productos', 'Productos', 'Catálogo maestro y variantes', Icons.category_outlined, permiso: (s) => s.puede('productos.ver')),
-    _NavItem('combos', 'Combos', 'Packs a precio especial', Icons.inventory_2_outlined, permiso: (s) => s.puede('productos.ver')),
-    _NavItem('batidos', 'Batidos', 'Recetas que se descuentan al vender', Icons.local_drink_outlined, permiso: (s) => s.puede('productos.ver')),
-    _NavItem('postres', 'Postres', 'Recetas por tanda y producción', Icons.cake_outlined, permiso: (s) => s.puede('productos.ver')),
-    _NavItem('insumos', 'Insumos', 'Ingredientes en g, ml o scoops', Icons.grass_outlined, permiso: (s) => s.puede('productos.ver') && s.puede('inventario.ver')),
-    _NavItem('inventario', 'Inventario', 'Stock, Kardex, compras y lotes', Icons.warehouse_outlined, permiso: (s) => s.puede('inventario.ver')),
+    _NavItem('productos', 'Productos', 'Catálogo maestro y variantes', Icons.category_outlined, permiso: _veCatalogo),
+    _NavItem('combos', 'Combos', 'Packs a precio especial', Icons.inventory_2_outlined, permiso: _veCatalogo),
+    _NavItem('batidos', 'Batidos', 'Recetas que se descuentan al vender', Icons.local_drink_outlined, permiso: _veCatalogo),
+    _NavItem('postres', 'Postres', 'Recetas por tanda y producción', Icons.cake_outlined, permiso: _veCatalogo),
+    _NavItem('insumos', 'Insumos', 'Ingredientes en g, ml o scoops', Icons.grass_outlined, permiso: (s) => _veCatalogo(s) && s.puede('inventario.ver')),
+    _NavItem('inventario', 'Inventario', 'Stock, Kardex y transferencias', Icons.warehouse_outlined, permiso: (s) => s.puede('inventario.ver')),
   ]),
   _SeccionNav('administracion', 'Administración', [
     _NavItem('proveedores', 'Proveedores', 'Directorio de compras', Icons.local_shipping_outlined, permiso: (s) => s.puede('proveedores.gestionar')),

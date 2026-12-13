@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { api, ok, ErrorApi } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
-import { useSucursal } from "@/lib/hooks";
+import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad, soles } from "@/lib/formato";
 import { uuidv7 } from "@/lib/uuid";
@@ -28,7 +28,7 @@ import { invalidarRelacionadas } from "@/lib/acciones";
 import { PaginaAnimada } from "@/components/animacion";
 import { Campo, FormularioAccion, Modal, campo } from "@/components/formulario";
 import { AccionesTicket, TicketImpresion, useAnchoTicket } from "@/components/ticket-impresion";
-import { Boton, Cargando, Encabezado, ImagenSegura, Insignia, Tarjeta, Vacio, estiloCampo } from "@/components/ui";
+import { Boton, Cargando, Encabezado, ImagenSegura, Insignia, PaginacionCargarMas, Tarjeta, Vacio, estiloCampo } from "@/components/ui";
 import { CobroModal, type ItemCarrito } from "./cobro-modal";
 import { centimosLinea, limiteStock, totalCentimos } from "./carrito";
 
@@ -78,21 +78,37 @@ function VenderContenido() {
   const metodos = useQuery({
     queryKey: ["metodos-sucursal", sucursalId],
     enabled: !!sucursalId,
-    queryFn: () => ok(api.GET("/sucursales/{id}/metodos-pago", { params: { path: { id: sucursalId } } })),
+    // Ruta de lectura (la de /sucursales/{id} es de configuración y exige metodos_pago.gestionar)
+    queryFn: () => ok(api.GET("/metodos-pago", { params: { header: cabecera } })),
   });
-  const productos = useQuery({
-    queryKey: ["pos-productos", sucursalId, debounced, categoriaId, linea],
-    enabled: !!sucursalId && puede("productos.ver"),
-    queryFn: () =>
+  // Catálogo por páginas de 40: la siguiente se pide sola al acercarse al final de la grilla
+  const productos = usePaginado<Producto>(
+    ["pos-productos", sucursalId, debounced, categoriaId, linea],
+    (cursor) =>
       ok(
         api.GET("/productos", {
           params: {
             header: cabecera,
-            query: { q: debounced || undefined, categoria_id: categoriaId || undefined, linea: linea || undefined, solo_activos: true, vendibles: true, limit: 40 },
+            query: { q: debounced || undefined, categoria_id: categoriaId || undefined, linea: linea || undefined, solo_activos: true, vendibles: true, limit: 40, cursor },
           },
         }),
       ),
-  });
+    !!sucursalId && puede("productos.ver"),
+  );
+  const finGrilla = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = productos;
+  useEffect(() => {
+    const el = finGrilla.current;
+    if (!el || !hasNextPage) return;
+    const obs = new IntersectionObserver(
+      (entradas) => {
+        if (entradas[0]?.isIntersecting && !isFetchingNextPage) void fetchNextPage();
+      },
+      { rootMargin: "600px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   if (!puede("ventas.crear")) {
     return (
@@ -346,12 +362,12 @@ function VenderContenido() {
           <div className="flex flex-wrap items-center gap-2">
             {cajasConTurno.length > 1 && (
               <select
-                aria-label="Caja y turno activo"
+                aria-label="Caja abierta"
                 value={cajaActiva?.id ?? ""}
                 onChange={(e) => setCajaElegidaId(e.target.value)}
                 className={estiloCampo}
               >
-                {!cajaActiva && <option value="">Elegir caja / turno…</option>}
+                {!cajaActiva && <option value="">Elegir caja…</option>}
                 {cajasConTurno.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nombre} · {c.turno_abierto!.abierto_por.nombre}
@@ -373,10 +389,10 @@ function VenderContenido() {
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-4 shrink-0" />
             {faltaElegirCaja
-              ? "Hay varios turnos abiertos en esta sucursal. Selecciona tu caja arriba o abre tu propio turno antes de cobrar."
-              : "La configuración exige un turno de caja abierto para vender en esta sucursal."}
+              ? "Hay varias cajas abiertas en esta sucursal. Selecciona tu caja arriba antes de cobrar."
+              : "Abre la caja para poder vender en esta sucursal."}
           </span>
-          <Link href="/caja" className="font-semibold underline">Abrir turno en Caja</Link>
+          <Link href={puede("jornadas.cerrar") ? "/caja" : "/inicio"} className="font-semibold underline">Abrir caja</Link>
         </div>
       )}
 
@@ -433,11 +449,11 @@ function VenderContenido() {
 
           {productos.isPending ? (
             <Cargando />
-          ) : (productos.data?.data.length ?? 0) === 0 ? (
+          ) : productos.filas.length === 0 ? (
             <Tarjeta><Vacio texto="No hay productos para vender con ese filtro" /></Tarjeta>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-              {productos.data!.data.flatMap((p: Producto) =>
+              {productos.filas.flatMap((p: Producto) =>
                 p.variantes
                   .filter((v) => v.activo)
                   .map((v) => {
@@ -521,6 +537,8 @@ function VenderContenido() {
               )}
             </div>
           )}
+          <div ref={finGrilla} aria-hidden />
+          <PaginacionCargarMas visible={productos.hasNextPage} cargando={productos.isFetchingNextPage} onClick={() => void productos.fetchNextPage()} />
         </div>
 
         <aside className="hidden lg:sticky lg:top-16 lg:block lg:h-[calc(100vh-5.5rem)] lg:overflow-hidden lg:rounded-xl lg:border lg:border-borde lg:bg-superficie lg:shadow-sm">
@@ -616,6 +634,7 @@ function VenderContenido() {
                   anchoMm={anchoTicket}
                   onAlternarAncho={alternarAnchoTicket}
                   telefonoExtra={ultimoTelefonoCliente}
+                  enviarAlAbrir
                 />
                 <div>
                   <Boton type="button" onClick={() => setVentaCreada(null)}>Nueva venta</Boton>

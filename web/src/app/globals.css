@@ -88,16 +88,18 @@ body {
   .ticket-58mm * {
     font-weight: 700 !important;
     color: #000 !important;
+    /* Arial no tiene más grosor que 700: un trazo fino engrosa la letra en la térmica */
+    -webkit-text-stroke: 0.3px #000;
     border-color: #000 !important;
   }
   .ticket-80mm {
     width: 72mm;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.35;
   }
   .ticket-58mm {
     width: 50mm;
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 1.3;
   }
 }

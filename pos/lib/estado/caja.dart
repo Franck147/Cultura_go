@@ -50,7 +50,8 @@ class TurnoLocal {
 
 /// Resultado del cierre: el resumen del servidor si hubo conexión, o null si quedó en cola.
 class CierreTurno {
-  const CierreTurno({this.esperado, this.declarado, this.diferencia});
+  const CierreTurno({this.turnoId, this.esperado, this.declarado, this.diferencia});
+  final String? turnoId;
   final int? esperado, declarado, diferencia;
   bool get enCola => esperado == null;
 }
@@ -99,27 +100,17 @@ class CajaNotifier extends AsyncNotifier<TurnoLocal?> {
       );
     }
     final sync = ref.read(syncProvider.notifier);
-    final jornadaId = const Uuid().v7();
     final turnoId = const Uuid().v7();
     try {
       await sync.enviarPendientes(_sesion.dispositivoId);
-      String jornada;
-      try {
-        jornada = (await _api.get('/jornadas/actual'))['id'] as String;
-      } on ErrorApi catch (e) {
-        if (e.status != 404) rethrow;
-        jornada = (await _api.post('/jornadas', {'id': jornadaId}))['id'] as String;
-      }
+      // El servidor abre (o reutiliza) la jornada del día al abrir la caja.
       final t = await _api.post('/turnos', {'id': turnoId, 'caja_id': _sesion.cajaId, 'monto_inicial': Dinero.api(montoInicial)});
-      await _guardar(TurnoLocal.deApi(t).copiar(jornadaId: jornada));
+      await _guardar(TurnoLocal.deApi(t));
     } on ErrorApi catch (e) {
       if (!e.sinConexion) rethrow;
-      final opJornada = await _db.encolar(const Uuid().v7(), 'jornada.abrir', {'id': jornadaId});
       final opTurno = await _db.encolar(const Uuid().v7(), 'turno.abrir',
-          {'id': turnoId, 'caja_id': _sesion.cajaId, 'monto_inicial': Dinero.api(montoInicial)},
-          dependeDe: [opJornada]);
-      await _guardar(TurnoLocal(
-          id: turnoId, jornadaId: jornadaId, abiertoEn: DateTime.now(), montoInicial: montoInicial, opAbrir: opTurno));
+          {'id': turnoId, 'caja_id': _sesion.cajaId, 'monto_inicial': Dinero.api(montoInicial)});
+      await _guardar(TurnoLocal(id: turnoId, abiertoEn: DateTime.now(), montoInicial: montoInicial, opAbrir: opTurno));
     }
   }
 
@@ -139,6 +130,7 @@ class CajaNotifier extends AsyncNotifier<TurnoLocal?> {
       final r = await _api.post('/turnos/${t.id}/cerrar', datos);
       await _guardar(null);
       return CierreTurno(
+        turnoId: t.id,
         esperado: Dinero.leer(r['monto_esperado']),
         declarado: Dinero.leer(r['monto_final']),
         diferencia: Dinero.leer(r['diferencia']),

@@ -41,7 +41,7 @@ const DESTINOS: Destino[] = [
   { id: "inicio", titulo: "Inicio", subtitulo: "Dashboard operativo del día", href: "/inicio", icono: LayoutDashboard, permiso: "dashboard.ver" },
   { id: "vender", titulo: "Vender (POS)", subtitulo: "Abrir punto de venta rápido", href: "/vender", icono: ShoppingBag, permiso: "ventas.crear" },
   { id: "ventas", titulo: "Ventas", subtitulo: "Historial, devoluciones y abonos", href: "/ventas", icono: Receipt, permiso: "ventas.ver" },
-  { id: "caja", titulo: "Caja y turnos", subtitulo: "Jornadas, arqueos e ingresos/egresos", href: "/caja", icono: Wallet, permiso: "turnos.ver" },
+  { id: "caja", titulo: "Caja", subtitulo: "Abrir y cerrar caja, arqueos e ingresos/egresos", href: "/caja", icono: Wallet, permiso: "jornadas.cerrar" },
   { id: "productos", titulo: "Productos y catálogo", subtitulo: "Precios, variantes, marcas y categorías", href: "/productos", icono: Package, permiso: "productos.ver" },
   { id: "inventario", titulo: "Inventario y compras", subtitulo: "Stock, Kardex, ajustes y transferencias", href: "/inventario", icono: Boxes, permiso: "inventario.ver" },
   { id: "clientes", titulo: "Clientes", subtitulo: "Cartera, créditos y consulta DNI", href: "/clientes", icono: Users, permiso: "clientes.ver" },

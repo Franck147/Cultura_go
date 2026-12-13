@@ -80,6 +80,11 @@ func (s *Servicio) sucursalesPermitidas(ctx context.Context, a shared.Actor, for
 	if !forzarTodas && a.SucursalID != (shared.ID{}) {
 		return []shared.ID{a.SucursalID}, nil
 	}
+	// Quien transfiere stock entre sedes (almacenero) consulta el stock de todas, aunque
+	// esté asignado a una sola: lo necesita para decidir qué enviar. Solo lectura.
+	if a.Tiene("inventario.transferir") {
+		return s.d.Inventario.SucursalesActivas(ctx, a.EmpresaID)
+	}
 	if s.d.Empleados == nil {
 		if a.SucursalID != (shared.ID{}) {
 			return []shared.ID{a.SucursalID}, nil

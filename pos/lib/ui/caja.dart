@@ -10,6 +10,7 @@ import '../estado/caja.dart';
 import '../estado/sesion.dart';
 import '../estado/ventas.dart';
 import '../nucleo/dinero.dart';
+import '../nucleo/pdf_cierre.dart';
 import 'componentes.dart';
 import 'tema.dart';
 import '../nucleo/fechas.dart';
@@ -183,12 +184,6 @@ class PantallaCaja extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  if (sesion.puede('jornadas.cerrar'))
-                    TextButton.icon(
-                      onPressed: () => _cerrarJornada(context, ref),
-                      icon: const Icon(Icons.event_busy_outlined, size: 17),
-                      label: const Text('Cerrar jornada'),
-                    ),
                 ],
               ),
             ),
@@ -203,50 +198,6 @@ class PantallaCaja extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _cerrarJornada(BuildContext context, WidgetRef ref) async {
-    try {
-      final actual = await ref.read(apiProvider).get('/jornadas/actual');
-      if (!context.mounted) return;
-      final obs = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => DialogoCultura(
-          maxAncho: 480,
-          titulo: 'Cerrar jornada',
-          cuerpo: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Ventas hoy: ${actual['cantidad_ventas'] ?? 0} · S/ ${actual['total_ventas'] ?? '0.00'}'),
-              const SizedBox(height: 12),
-              TextField(controller: obs, decoration: const InputDecoration(labelText: 'Observaciones (opcional)')),
-            ],
-          ),
-          acciones: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await ref.read(apiProvider).post('/jornadas/${actual['id']}/cerrar', {
-                    if (obs.text.trim().isNotEmpty) 'observaciones': obs.text.trim(),
-                  });
-                  if (c.mounted) Navigator.pop(c, true);
-                } catch (e) {
-                  if (c.mounted) avisarError(c, e);
-                }
-              },
-              child: const Text('Cerrar jornada'),
-            ),
-          ],
-        ),
-      );
-      obs.dispose();
-      if (ok == true && context.mounted) avisar(context, 'Jornada cerrada');
-    } catch (e) {
-      if (context.mounted) avisarError(context, e);
-    }
   }
 }
 
@@ -293,7 +244,7 @@ class _AbrirCajaState extends ConsumerState<_AbrirCaja> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Abre un turno para empezar a vender. Si la jornada del día no existe, se abre automáticamente.',
+          Text('Abre la caja con el sencillo inicial para empezar a vender.',
               style: TextStyle(color: p.tenue)),
           const SizedBox(height: 16),
           TextField(
@@ -306,7 +257,7 @@ class _AbrirCajaState extends ConsumerState<_AbrirCaja> {
           FilledButton.icon(
             onPressed: _enviando ? null : _abrir,
             icon: const Icon(Icons.lock_open),
-            label: const Text('Abrir turno de caja'),
+            label: const Text('Abrir caja'),
           ),
         ],
       ),
@@ -330,7 +281,7 @@ class _TurnoAbierto extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TarjetaCultura(
-          titulo: 'Turno abierto',
+          titulo: 'Caja abierta',
           acciones: turno.pendiente
               ? const InsigniaCultura(texto: 'Offline', tono: TonoInsignia.azul)
               : const InsigniaCultura(texto: 'Abierto', tono: TonoInsignia.verde),
@@ -342,7 +293,7 @@ class _TurnoAbierto extends ConsumerWidget {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  Expanded(child: KpiCultura(etiqueta: 'Ventas turno', valor: '${validas.length}', icono: Icons.receipt_outlined)),
+                  Expanded(child: KpiCultura(etiqueta: 'Ventas de hoy', valor: '${validas.length}', icono: Icons.receipt_outlined)),
                   const SizedBox(width: 12),
                   Expanded(child: KpiCultura(etiqueta: 'Total vendido', valor: Dinero.mostrar(total), icono: Icons.payments_outlined)),
                 ],
@@ -368,7 +319,7 @@ class _TurnoAbierto extends ConsumerWidget {
                     FilledButton.icon(
                       onPressed: () => _cerrar(context, ref),
                       icon: const Icon(Icons.lock_outline, size: 17),
-                      label: const Text('Cerrar turno'),
+                      label: const Text('Cerrar caja'),
                     ),
                 ],
               ),
@@ -377,9 +328,9 @@ class _TurnoAbierto extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         TarjetaCultura(
-          titulo: 'Ventas del turno',
+          titulo: 'Ventas de la caja',
           child: ventas.isEmpty
-              ? const EstadoVacio(texto: 'Aún no hay ventas en este turno')
+              ? const EstadoVacio(texto: 'Aún no hay ventas en esta caja')
               : Column(
                   children: [
                     for (final v in ventas) ...[
@@ -427,7 +378,7 @@ class _TurnoAbierto extends ConsumerWidget {
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Turno cerrado'),
+        title: const Text('Caja cerrada'),
         content: resultado.enCola
             ? const Text('Cierre guardado sin conexión. El servidor calculará el arqueo al sincronizar.')
             : Column(mainAxisSize: MainAxisSize.min, children: [
@@ -439,6 +390,30 @@ class _TurnoAbierto extends ConsumerWidget {
         actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Aceptar'))],
       ),
     );
+    // PDF de toda la apertura (ventas, arqueo, movimientos) para enviarlo al administrador
+    if (resultado.turnoId != null && context.mounted) await _compartirPdf(context, ref, resultado.turnoId!);
+  }
+
+  Future<void> _compartirPdf(BuildContext context, WidgetRef ref, String turnoId) async {
+    final s = ref.read(sesionActivaProvider);
+    try {
+      avisar(context, 'Generando el PDF del cierre…');
+      await compartirPdfCierre(ref.read(apiProvider), turnoId, empresa: s.empresa, sucursal: s.sucursal);
+    } catch (e) {
+      if (!context.mounted) return;
+      final reintentar = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('No se pudo generar el PDF'),
+          content: Text('$e'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cerrar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Reintentar')),
+          ],
+        ),
+      );
+      if (reintentar == true && context.mounted) await _compartirPdf(context, ref, turnoId);
+    }
   }
 }
 
@@ -639,7 +614,7 @@ class _HojaCierreState extends ConsumerState<_HojaCierre> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Cierre de turno', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.tinta)),
+            Text('Cierre de caja', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.tinta)),
             const SizedBox(height: 4),
             Text('Cuenta el dinero y declara lo que hay. El servidor compara con lo esperado al cerrar.', style: TextStyle(color: p.tenue)),
             const SizedBox(height: 16),
@@ -661,7 +636,7 @@ class _HojaCierreState extends ConsumerState<_HojaCierre> {
               onPressed: _enviando ? null : _confirmar,
               child: _enviando
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
-                  : const Text('Cerrar turno'),
+                  : const Text('Cerrar caja'),
             ),
           ],
         ),

@@ -47,7 +47,7 @@ import {
   type Agrupacion,
 } from "./exportar";
 
-type CategoriaReporte = "Movimientos" | "Ventas y Finanzas" | "Caja y Turnos" | "Inventario" | "Compras";
+type CategoriaReporte = "Movimientos" | "Ventas y Finanzas" | "Caja" | "Inventario" | "Compras";
 
 type TipoReporte =
   | "bitacora-movimientos"
@@ -81,7 +81,7 @@ type DefReporte = {
 const CATEGORIAS_REPORTE: CategoriaReporte[] = [
   "Movimientos",
   "Ventas y Finanzas",
-  "Caja y Turnos",
+  "Caja",
   "Inventario",
   "Compras",
 ];
@@ -102,8 +102,8 @@ const REPORTES: DefReporte[] = [
   { id: "ventas-por-empleado", titulo: "Ventas por empleado", categoria: "Ventas y Finanzas", permiso: "reportes.financieros", usaFechas: true },
   { id: "ventas-por-cliente", titulo: "Ventas por cliente", categoria: "Ventas y Finanzas", permiso: "reportes.financieros", usaFechas: true },
   // 3. Caja y Turnos (2)
-  { id: "jornadas", titulo: "Jornadas", categoria: "Caja y Turnos", permiso: "reportes.financieros", usaFechas: true },
-  { id: "turnos-arqueos", titulo: "Turnos y arqueos", categoria: "Caja y Turnos", permiso: "reportes.financieros", usaFechas: true },
+  { id: "jornadas", titulo: "Resumen diario de caja", categoria: "Caja", permiso: "reportes.financieros", usaFechas: true },
+  { id: "turnos-arqueos", titulo: "Aperturas y arqueos", categoria: "Caja", permiso: "reportes.financieros", usaFechas: true },
   // 4. Inventario (3)
   { id: "inventario-valorizado", titulo: "Inventario valorizado", categoria: "Inventario", permiso: "reportes.operativos", usaFechas: false },
   { id: "bajo-stock", titulo: "Bajo stock", categoria: "Inventario", permiso: "reportes.operativos", usaFechas: false },

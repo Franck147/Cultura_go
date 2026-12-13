@@ -19,7 +19,7 @@ type Ventas struct {
 
 func (h Ventas) Listar(c *gin.Context) {
 	f := domain.FiltroVentas{Desde: queryFecha(c, "desde"), Hasta: queryFecha(c, "hasta"), ClienteID: queryID(c, "cliente_id"),
-		UsuarioID: queryID(c, "usuario_id"), Texto: c.Query("q"), Limite: queryEntero(c, "limit", 50), Cursor: c.Query("cursor")}
+		UsuarioID: queryID(c, "usuario_id"), TurnoID: queryID(c, "turno_id"), Texto: c.Query("q"), Limite: queryEntero(c, "limit", 50), Cursor: c.Query("cursor")}
 	if e := queryTexto(c, "estado"); e != nil {
 		estado := domain.Estado(*e)
 		f.Estado = &estado
@@ -111,6 +111,29 @@ func (h Ventas) Obtener(c *gin.Context) {
 		v, err := h.Svc.Obtener(c.Request.Context(), id)
 		responder(c, http.StatusOK, v, err, aVenta)
 	}
+}
+
+func (h Ventas) EnlacePublico(c *gin.Context) {
+	if id, ok := paramID(c, "id"); ok {
+		token, err := h.Svc.EnlacePublico(c.Request.Context(), id)
+		if err != nil {
+			respuesta.Error(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"token": token})
+	}
+}
+
+// TicketPublico lo abre el cliente desde el enlace de WhatsApp, sin sesión.
+func (h Ventas) TicketPublico(c *gin.Context) {
+	v, e, err := h.Svc.TicketPublico(c.Request.Context(), c.Param("token"))
+	if err != nil {
+		respuesta.Error(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Robots-Tag", "noindex")
+	c.JSON(http.StatusOK, gin.H{"venta": aVenta(v), "empresa": aEmpresa(e)})
 }
 
 func (h Ventas) Abonar(c *gin.Context) {

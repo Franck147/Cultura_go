@@ -11,8 +11,9 @@ class GeneradorEscPos {
   static const List<int> _cmdInit = [0x1B, 0x40];
   static const List<int> _cmdCentro = [0x1B, 0x61, 0x01];
   static const List<int> _cmdIzq = [0x1B, 0x61, 0x00];
-  static const List<int> _cmdNegritaOn = [0x1B, 0x45, 0x01];
-  static const List<int> _cmdNegritaOff = [0x1B, 0x45, 0x00];
+  // Letra oscura en todo el ticket: negrita (ESC E) + doble pasada (ESC G); las
+  // térmicas con poca densidad imprimen así trazos más gruesos y legibles.
+  static const List<int> _cmdTextoOscuro = [0x1B, 0x45, 0x01, 0x1B, 0x47, 0x01];
   static const List<int> _cmdDobleAltoOn = [0x1D, 0x21, 0x01];
   static const List<int> _cmdTamNormal = [0x1D, 0x21, 0x00];
   static const List<int> _cmdCorteParcial = [0x1D, 0x56, 0x42, 0x00];
@@ -28,13 +29,12 @@ class GeneradorEscPos {
     final buf = BytesBuilder();
     buf.add(_cmdInit);
     if (abrirGaveta) buf.add(_cmdGaveta);
+    buf.add(_cmdTextoOscuro);
 
     buf.add(_cmdCentro);
-    buf.add(_cmdNegritaOn);
     buf.add(_cmdDobleAltoOn);
     _linea(buf, empresa.toUpperCase());
     buf.add(_cmdTamNormal);
-    buf.add(_cmdNegritaOff);
 
     final sucursalMap = venta['sucursal'] is Map ? venta['sucursal'] as Map : null;
     final sucursal = (sucursalMap?['nombre'] ?? venta['sucursal_nombre'] ?? '').toString().trim();
@@ -49,7 +49,6 @@ class GeneradorEscPos {
     if (sucEmail.isNotEmpty) _linea(buf, sucEmail);
 
     final numero = (venta['numero_completo'] ?? venta['numero'] ?? venta['numero_ticket'] ?? 'TICKET').toString();
-    final ventaId = (venta['id'] ?? numero).toString();
     _linea(buf, 'NOTA DE VENTA #$numero');
 
     final fecha = _fmtFecha(venta['fecha_emision'] ?? venta['creado_en'] ?? venta['fecha']);
@@ -94,9 +93,9 @@ class GeneradorEscPos {
     }
 
     final total = _num(venta['total']);
-    buf.add(_cmdNegritaOn);
+    buf.add(_cmdDobleAltoOn);
     _fila(buf, 'TOTAL:', 'S/ ${total.toStringAsFixed(2)}');
-    buf.add(_cmdNegritaOff);
+    buf.add(_cmdTamNormal);
 
     final pagos = (venta['pagos'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
     if (pagos.isNotEmpty) {
@@ -126,7 +125,6 @@ class GeneradorEscPos {
     _separador(buf);
     buf.add(_cmdCentro);
     _linea(buf, notaPie?.trim().isNotEmpty == true ? notaPie!.trim() : 'Gracias por su compra');
-    _qr(buf, 'CULTURAFIT:$ventaId:$numero');
     _linea(buf, 'N° $numero');
     _linea(buf, '');
     _linea(buf, '');
@@ -135,34 +133,14 @@ class GeneradorEscPos {
     return buf.toBytes();
   }
 
-  /// Imprime un QR nativo ESC/POS (GS ( k, modelo 2, tamaño 5, nivel M).
-  void _qr(BytesBuilder buf, String contenido) {
-    final datos = contenido.codeUnits.where((c) => c >= 32 && c <= 126).toList();
-    if (datos.isEmpty) return;
-    final len = datos.length + 3;
-    final pL = len & 0xFF;
-    final pH = (len >> 8) & 0xFF;
-    // Seleccionar modelo 2
-    buf.add([0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]);
-    // Tamaño de módulo (5)
-    buf.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x05]);
-    // Nivel de corrección M (49)
-    buf.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]);
-    // Almacenar datos
-    buf.add([0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30]);
-    buf.add(datos);
-    // Imprimir QR
-    buf.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]);
-    buf.addByte(0x0A);
-  }
-
   Uint8List construirPrueba({String empresa = 'Cultura Fit', String nombreImpresora = 'Impresora'}) {
     final buf = BytesBuilder();
     buf.add(_cmdInit);
+    buf.add(_cmdTextoOscuro);
     buf.add(_cmdCentro);
-    buf.add(_cmdNegritaOn);
+    buf.add(_cmdDobleAltoOn);
     _linea(buf, empresa.toUpperCase());
-    buf.add(_cmdNegritaOff);
+    buf.add(_cmdTamNormal);
     _linea(buf, 'PRUEBA DE IMPRESION ESC/POS');
     buf.add(_cmdIzq);
     _separador(buf);

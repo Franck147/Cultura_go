@@ -9,6 +9,7 @@ import { useAccion } from "@/lib/acciones";
 import { actualizarPerfil } from "@/lib/sesion";
 import { avisar } from "@/lib/avisos";
 import { Campo, FormularioAccion, campo } from "@/components/formulario";
+import { reducirImagen } from "@/lib/reducir-imagen";
 import { Cargando, ImagenSegura, Interruptor, MensajeError, Tarjeta } from "@/components/ui";
 
 type Empresa = components["schemas"]["Empresa"];
@@ -68,7 +69,7 @@ function FormEmpresa({ emp }: { emp: Empresa }) {
     setSubiendo(true);
     try {
       const fd = new FormData();
-      fd.append("archivo", archivo);
+      fd.append("archivo", await reducirImagen(archivo));
       const res = await subirArchivo<Empresa>("/empresa/logo", fd);
       setLogoUrl(res.logo_url ?? "");
       await qc.invalidateQueries({ queryKey: ["empresa"] });
@@ -190,13 +191,13 @@ function FormReglas({ cfg }: { cfg: Configuracion }) {
       <FormularioAccion onEnviar={() => guardar.mutate(undefined)} onCancelar={() => {}} enviando={guardar.isPending} error={guardar.error} textoEnviar="Guardar ajustes">
         <Campo etiqueta="Modo de operación de caja">
           <select value={f.modo} onChange={(e) => setF({ ...f, modo: e.target.value as "CON_CAJA" | "LIBRE" })} className={campo}>
-            <option value="CON_CAJA">Con apertura/cierre de jornada y turnos</option>
+            <option value="CON_CAJA">Con apertura y cierre de caja</option>
             <option value="LIBRE">Registro libre</option>
           </select>
         </Campo>
 
         <div className="divide-y divide-borde rounded-xl border border-borde px-4 py-2">
-          <Interruptor activo={f.requiereCaja} onCambiar={(v) => setF({ ...f, requiereCaja: v })} etiqueta="Requerir turno/caja abierta para vender" descripcion="Bloquea el cobro si la sucursal no tiene turno activo." />
+          <Interruptor activo={f.requiereCaja} onCambiar={(v) => setF({ ...f, requiereCaja: v })} etiqueta="Requerir caja abierta para vender" descripcion="Bloquea el cobro si la sucursal no tiene la caja abierta." />
           <Interruptor activo={f.stockNegativo} onCambiar={(v) => setF({ ...f, stockNegativo: v })} etiqueta="Permitir ventas con stock cero o negativo" descripcion="Útil si se regulariza inventario luego de vender." />
           <Interruptor activo={f.nombreCorto} onCambiar={(v) => setF({ ...f, nombreCorto: v })} etiqueta="Usar nombre corto en POS y tickets" descripcion="Prioriza el alias breve cuando esté definido en el producto." />
           <Interruptor activo={f.usarVariantes} onCambiar={(v) => setF({ ...f, usarVariantes: v })} etiqueta="Habilitar variantes de producto" descripcion="Sabores, pesos y formatos por presentación." />

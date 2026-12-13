@@ -225,8 +225,11 @@ type LineaTransferencia = { v: StockVariante; cantidad: string };
 
 export function NuevaTransferencia({ onCerrar }: { onCerrar: () => void }) {
   const { id: origen, cabecera, sesion } = useSucursal();
-  const destinos = (sesion?.perfil.sucursales ?? []).filter((s) => s.id !== origen && s.activo);
-  const [destino, setDestino] = useState(destinos[0]?.id ?? "");
+  // Todas las sedes de la empresa: el almacenero asignado a una sola sede también envía a las demás
+  const sedes = useQuery({ queryKey: ["sucursales-lista"], queryFn: () => ok(api.GET("/sucursales", { params: { query: { todas: true } } })) });
+  const destinos = (sedes.data?.data ?? sesion?.perfil.sucursales ?? []).filter((s) => s.id !== origen && s.activo);
+  const [elegido, setDestino] = useState("");
+  const destino = destinos.some((s) => s.id === elegido) ? elegido : (destinos[0]?.id ?? "");
   const [obs, setObs] = useState("");
   const [despachar, setDespachar] = useState(true);
   const [lineas, setLineas] = useState<LineaTransferencia[]>([]);

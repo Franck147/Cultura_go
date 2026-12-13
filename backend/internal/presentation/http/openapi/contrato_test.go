@@ -62,6 +62,7 @@ func TestOperacionesBienFormadas(t *testing.T) {
 		"cambiarCajeroPorPin": true, "obtenerEmpresa": true, "listarSucursales": true,
 		"listarMetodosPago": true, "listarSeries": true, "listarUbigeos": true,
 		"syncEstado": true, "syncPull": true, "syncPush": true,
+		"obtenerTicketPublico": true, // enlace firmado para el cliente, sin sesión
 	}
 	ids := map[string]bool{}
 	total := 0

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -399,6 +400,76 @@ class DialogoProductoState extends ConsumerState<DialogoProducto> {
     Future.microtask(_cargarDatos);
   }
 
+  /// Crea una categoría o marca (en mayúsculas) sin salir del formulario y la deja elegida.
+  Future<void> _nuevoMaestro({required bool esMarca}) async {
+    final etiqueta = esMarca ? 'marca' : 'categoría';
+    final lista = esMarca ? _marcas : _categorias;
+    final ctrl = TextEditingController();
+    final nombre = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Nueva $etiqueta'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 60,
+          textCapitalization: TextCapitalization.characters,
+          inputFormatters: [_Mayusculas()],
+          decoration: InputDecoration(labelText: 'Nombre', hintText: esMarca ? 'Ej.: OPTIMUM NUTRITION' : 'Ej.: PROTEÍNAS', helperText: 'Se guarda en mayúsculas'),
+          onSubmitted: (v) => Navigator.pop(c, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: Text('Crear $etiqueta')),
+        ],
+      ),
+    );
+    final limpio = (nombre ?? '').trim().toUpperCase();
+    if (!mounted || nombre == null) return;
+    if (limpio.length < 2) {
+      avisar(context, 'El nombre debe tener al menos 2 letras', error: true);
+      return;
+    }
+    // Si ya existe con ese nombre, se usa la existente en vez de duplicarla
+    final existente = lista.where((x) => '${x['nombre']}'.trim().toUpperCase() == limpio).firstOrNull;
+    if (existente != null) {
+      setState(() => esMarca ? _marcaId = '${existente['id']}' : _categoriaId = '${existente['id']}');
+      avisar(context, 'Ya existía «${existente['nombre']}»: quedó elegida');
+      return;
+    }
+    try {
+      final nueva = await ref.read(apiProvider).post(esMarca ? '/marcas' : '/categorias', {'nombre': limpio});
+      if (!mounted) return;
+      setState(() {
+        if (esMarca) {
+          _marcas = [..._marcas, nueva]..sort((a, b) => '${a['nombre']}'.compareTo('${b['nombre']}'));
+          _marcaId = '${nueva['id']}';
+        } else {
+          _categorias = [..._categorias, nueva]..sort((a, b) => '${a['nombre']}'.compareTo('${b['nombre']}'));
+          _categoriaId = '${nueva['id']}';
+        }
+      });
+      avisar(context, '${esMarca ? 'Marca' : 'Categoría'} «$limpio» creada');
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    }
+  }
+
+  Widget _conBotonNuevo(Widget selector, {required bool esMarca, required bool puede}) {
+    if (!puede) return selector;
+    return Row(
+      children: [
+        Expanded(child: selector),
+        const SizedBox(width: 6),
+        IconButton.filledTonal(
+          tooltip: esMarca ? 'Nueva marca' : 'Nueva categoría',
+          onPressed: _cargandoMaestros ? null : () => _nuevoMaestro(esMarca: esMarca),
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    );
+  }
+
   List<ImagenGuardada> _mapearImagenes(Object? raw) {
     final list = (raw as List<dynamic>? ?? const []).whereType<Map>();
     return [
@@ -611,7 +682,8 @@ class DialogoProductoState extends ConsumerState<DialogoProducto> {
           const SizedBox(height: 12),
           FilaResponsiva(
             hijos: [
-              DropdownButtonFormField<String?>(
+              _conBotonNuevo(puede: sesion.puede('catalogo.gestionar'), esMarca: false, DropdownButtonFormField<String?>(
+                key: ValueKey('cat-$_categoriaId-${_categorias.length}'),
                 isExpanded: true,
                 initialValue: _categorias.any((c) => '${c['id']}' == _categoriaId) ? _categoriaId : null,
                 decoration: InputDecoration(
@@ -623,8 +695,9 @@ class DialogoProductoState extends ConsumerState<DialogoProducto> {
                   for (final c in _categorias) DropdownMenuItem<String?>(value: '${c['id']}', child: Text('${c['nombre']}', overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => _categoriaId = v),
-              ),
-              DropdownButtonFormField<String?>(
+              )),
+              _conBotonNuevo(puede: sesion.puede('catalogo.gestionar'), esMarca: true, DropdownButtonFormField<String?>(
+                key: ValueKey('mar-$_marcaId-${_marcas.length}'),
                 isExpanded: true,
                 initialValue: _marcas.any((m) => '${m['id']}' == _marcaId) ? _marcaId : null,
                 decoration: const InputDecoration(labelText: 'Marca'),
@@ -633,7 +706,7 @@ class DialogoProductoState extends ConsumerState<DialogoProducto> {
                   for (final m in _marcas) DropdownMenuItem<String?>(value: '${m['id']}', child: Text('${m['nombre']}', overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => _marcaId = v),
-              ),
+              )),
             ],
           ),
           const SizedBox(height: 12),
@@ -855,4 +928,11 @@ class _StockPorSucursal extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Convierte a mayúsculas mientras se escribe.
+class _Mayusculas extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue anterior, TextEditingValue nuevo) =>
+      nuevo.copyWith(text: nuevo.text.toUpperCase());
 }

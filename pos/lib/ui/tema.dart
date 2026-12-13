@@ -106,8 +106,7 @@ class PaletaCultura extends ThemeExtension<PaletaCultura> {
 
 extension PaletaContexto on BuildContext {
   PaletaCultura get paleta =>
-      Theme.of(this).extension<PaletaCultura>() ??
-      (Theme.of(this).brightness == Brightness.dark ? PaletaCultura.oscuro : PaletaCultura.claro);
+      Theme.of(this).extension<PaletaCultura>() ?? (Theme.of(this).brightness == Brightness.dark ? PaletaCultura.oscuro : PaletaCultura.claro);
 }
 
 ThemeData _tema(Brightness brillo) {
@@ -155,9 +154,7 @@ ThemeData _tema(Brightness brillo) {
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.superficie,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: p.superficie,
@@ -175,9 +172,18 @@ ThemeData _tema(Brightness brillo) {
       filled: true,
       fillColor: p.superficie,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.borde)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.borde)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.marca, width: 1.5)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: p.borde),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: p.borde),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: p.marca, width: 1.5),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -210,20 +216,57 @@ ThemeData _tema(Brightness brillo) {
 ThemeData temaClaro() => _tema(Brightness.light);
 ThemeData temaOscuro() => _tema(Brightness.dark);
 
+/// Pantallas cuyo lado corto es menor a esto se tratan como celular.
+const anchoCelular = 600.0;
+
+/// Variante compacta del tema para celulares: controles más bajos, márgenes
+/// y títulos más chicos, para que entre más contenido en pantalla.
+ThemeData temaCompacto(ThemeData base) {
+  const tamBoton = WidgetStatePropertyAll(Size(48, 40));
+  const relleno = WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14));
+  final t = base.textTheme;
+  return base.copyWith(
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    textTheme: t.copyWith(
+      headlineSmall: t.headlineSmall?.copyWith(fontSize: 20),
+      titleLarge: t.titleLarge?.copyWith(fontSize: 18),
+      titleMedium: t.titleMedium?.copyWith(fontSize: 15),
+    ),
+    appBarTheme: base.appBarTheme.copyWith(
+      toolbarHeight: 50,
+      titleSpacing: 12,
+      titleTextStyle: (t.titleLarge ?? const TextStyle()).copyWith(fontSize: 17, fontWeight: FontWeight.w600, color: base.appBarTheme.foregroundColor),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: base.filledButtonTheme.style?.copyWith(minimumSize: tamBoton, padding: relleno),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: base.outlinedButtonTheme.style?.copyWith(minimumSize: tamBoton, padding: relleno),
+    ),
+    inputDecorationTheme: base.inputDecorationTheme.copyWith(isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+    listTileTheme: base.listTileTheme.copyWith(dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 12)),
+    chipTheme: base.chipTheme.copyWith(padding: const EdgeInsets.symmetric(horizontal: 4), labelPadding: const EdgeInsets.symmetric(horizontal: 6)),
+    navigationBarTheme: base.navigationBarTheme.copyWith(height: 62),
+  );
+}
+
 void avisar(BuildContext context, String mensaje, {bool error = false}) {
   final p = context.paleta;
   final m = ScaffoldMessenger.of(context);
   m.hideCurrentSnackBar();
-  m.showSnackBar(SnackBar(
-    content: Text(mensaje, style: TextStyle(color: error ? p.rojoTexto : p.verdeTexto)),
-    behavior: SnackBarBehavior.floating,
-    backgroundColor: error ? p.rojoFondo : p.verdeFondo,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
-      side: BorderSide(color: error ? p.rojoBorde : p.verdeBorde),
+  m.showSnackBar(
+    SnackBar(
+      content: Text(mensaje, style: TextStyle(color: error ? p.rojoTexto : p.verdeTexto)),
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: error ? p.rojoFondo : p.verdeFondo,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: error ? p.rojoBorde : p.verdeBorde),
+      ),
+      duration: Duration(seconds: error ? 5 : 2),
     ),
-    duration: Duration(seconds: error ? 5 : 2),
-  ));
+  );
 }
 
 void avisarError(BuildContext context, Object e) => avisar(context, ErrorApi.de(e).toString(), error: true);

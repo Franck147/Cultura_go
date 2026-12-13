@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Printer } from "lucide-react";
+import { FileDown, Printer } from "lucide-react";
+import { descargarCierre } from "@/lib/pdf-cierre-caja";
+import { avisar } from "@/lib/avisos";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useSucursal } from "@/lib/hooks";
@@ -26,6 +28,18 @@ function escaparHtml(s: string) {
 export function ReporteCierre({ turno, onCerrar }: { turno: Turno; onCerrar: () => void }) {
   const { id: sucursalId, cabecera, sesion } = useSucursal();
   const hoja = useRef<HTMLDivElement>(null);
+  const [bajando, setBajando] = useState(false);
+  async function bajarPdf() {
+    setBajando(true);
+    try {
+      await descargarCierre(turno.id, cabecera, sesion?.perfil.empresa.nombre_comercial ?? "Cultura Fit",
+        sesion?.perfil.sucursales.find((s) => s.id === sucursalId)?.nombre ?? "");
+    } catch {
+      avisar("No se pudo generar el PDF del cierre", "error");
+    } finally {
+      setBajando(false);
+    }
+  }
   const detalle = useQuery({
     queryKey: ["turnos", turno.id, "detalle", sucursalId],
     queryFn: () => ok(api.GET("/turnos/{id}", { params: { path: { id: turno.id }, header: cabecera } })),
@@ -218,6 +232,7 @@ export function ReporteCierre({ turno, onCerrar }: { turno: Turno; onCerrar: () 
           </div>
           <div className="flex justify-end gap-2">
             <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
+            <Boton variante="secundario" onClick={() => void bajarPdf()} disabled={bajando || !turno.cerrado_en}><FileDown className="size-4" /> {bajando ? "Generando…" : "Descargar PDF"}</Boton>
             <Boton onClick={imprimir}><Printer className="size-4" /> Imprimir reporte</Boton>
           </div>
         </div>

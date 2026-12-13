@@ -9,68 +9,29 @@ import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { uuidv7 } from "@/lib/uuid";
 import { soles } from "@/lib/formato";
+import { avisar } from "@/lib/avisos";
+import { descargarCierre } from "@/lib/pdf-cierre-caja";
 import { Campo, FormularioAccion, Modal, aDinero, campo } from "@/components/formulario";
-import { Cargando, Insignia } from "@/components/ui";
+import { Boton, Cargando, Insignia } from "@/components/ui";
+import { FileDown } from "lucide-react";
 
 type Caja = components["schemas"]["Caja"];
 type Turno = components["schemas"]["Turno"];
-type Jornada = components["schemas"]["Jornada"];
 type Movimiento = components["schemas"]["MovimientoCaja"];
 type Venta = components["schemas"]["Venta"];
 
 const INVALIDAR = ["dashboard", "cajas", "turnos", "jornadas", "jornada-actual", "movimientos", "cajas-kpis"];
-
-// ---------------------------------------------------------------- Jornada
-
-export function AbrirJornada({ onCerrar }: { onCerrar: () => void }) {
-  const { cabecera } = useSucursal();
-  const [monto, setMonto] = useState("0.00");
-  const accion = useAccion(
-    () => ok(api.POST("/jornadas", { params: { header: cabecera }, body: { id: uuidv7(), monto_inicial: aDinero(monto) } })),
-    { invalidar: INVALIDAR, exito: "Jornada abierta", alTerminar: onCerrar },
-  );
-  return (
-    <Modal titulo="Abrir jornada" descripcion="Inicia el día de operación de la sucursal" onCerrar={onCerrar}>
-      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Abrir jornada">
-        <Campo etiqueta="Fondo inicial de la sucursal (S/)">
-          <input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
-        </Campo>
-      </FormularioAccion>
-    </Modal>
-  );
-}
-
-export function CerrarJornada({ jornada, onCerrar }: { jornada: Jornada; onCerrar: () => void }) {
-  const { cabecera } = useSucursal();
-  const [obs, setObs] = useState("");
-  const accion = useAccion(
-    () => ok(api.POST("/jornadas/{id}/cerrar", { params: { path: { id: jornada.id }, header: cabecera }, body: { observaciones: obs || undefined } })),
-    { invalidar: INVALIDAR, exito: (j) => `Jornada cerrada: ${j.cantidad_ventas} ventas por ${soles(j.total_ventas)}`, alTerminar: onCerrar },
-  );
-  return (
-    <Modal titulo="Cerrar jornada" descripcion="Consolida las ventas, ingresos y egresos del día. Primero deben cerrarse todos los turnos." onCerrar={onCerrar}>
-      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Cerrar jornada">
-        <p className="rounded-lg bg-fondo p-3 text-sm">Hasta ahora: <strong>{jornada.cantidad_ventas}</strong> ventas por <strong>{soles(jornada.total_ventas)}</strong>.</p>
-        <Campo etiqueta="Observaciones (opcional)">
-          <textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={3} maxLength={500} className={campo} />
-        </Campo>
-      </FormularioAccion>
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------- Turnos
 
 export function AbrirTurno({ caja, onCerrar }: { caja: Caja; onCerrar: () => void }) {
   const { cabecera } = useSucursal();
   const [monto, setMonto] = useState("0.00");
   const accion = useAccion(
     () => ok(api.POST("/turnos", { params: { header: cabecera }, body: { id: uuidv7(), caja_id: caja.id, monto_inicial: aDinero(monto) } })),
-    { invalidar: INVALIDAR, exito: `Turno abierto en ${caja.nombre}`, alTerminar: onCerrar },
+    { invalidar: INVALIDAR, exito: `${caja.nombre} abierta`, alTerminar: onCerrar },
   );
   return (
-    <Modal titulo={`Abrir turno · ${caja.nombre}`} descripcion="Requiere la jornada de la sucursal abierta" onCerrar={onCerrar}>
-      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Abrir turno">
+    <Modal titulo={`Abrir caja · ${caja.nombre}`} descripcion="Cuenta el sencillo con el que empiezas" onCerrar={onCerrar}>
+      <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Abrir caja">
         <Campo etiqueta="Sencillo inicial en efectivo (S/)">
           <input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} />
         </Campo>
@@ -90,6 +51,21 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
   const [montos, setMontos] = useState<Record<string, string>>({});
   const [obs, setObs] = useState("");
   const [resultado, setResultado] = useState<Turno | null>(null);
+  const [pdf, setPdf] = useState<"generando" | "listo" | "error">("generando");
+  const empresa = sesion?.perfil.empresa.nombre_comercial ?? "Cultura Fit";
+  const sucursal = sesion?.perfil.sucursales.find((s) => s.id === sucursalId)?.nombre ?? "";
+
+  // Al cerrar se descarga el PDF de todo lo que pasó desde la apertura, para enviarlo al administrador
+  async function bajarPdf() {
+    setPdf("generando");
+    try {
+      await descargarCierre(turno.id, cabecera, empresa, sucursal);
+      setPdf("listo");
+    } catch {
+      setPdf("error");
+      avisar("No se pudo generar el PDF del cierre. Vuelve a intentarlo.", "error");
+    }
+  }
 
   const metodos = useQuery({
     queryKey: ["metodos-pago", sucursalId],
@@ -114,13 +90,13 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
         observaciones: obs || undefined,
       },
     })),
-    { invalidar: INVALIDAR, exito: "Turno cerrado", alTerminar: setResultado },
+    { invalidar: INVALIDAR, exito: "Caja cerrada", alTerminar: (r: Turno) => { setResultado(r); void bajarPdf(); } },
   );
 
   if (resultado) {
     const dif = Number(resultado.diferencia ?? 0);
     return (
-      <Modal titulo="Turno cerrado" onCerrar={onCerrar}>
+      <Modal titulo="Caja cerrada" onCerrar={onCerrar}>
         <div className="space-y-4 text-sm">
           <div className={`rounded-lg p-4 text-center ${dif === 0 ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200" : dif < 0 ? "bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"}`}>
             <p className="text-xs uppercase tracking-wide">Diferencia en efectivo</p>
@@ -135,16 +111,22 @@ export function CerrarTurno({ turno, onCerrar }: { turno: Turno; onCerrar: () =>
               ))}
             </tbody>
           </table>
-          <div className="flex justify-end"><button onClick={onCerrar} className="rounded-lg bg-marca px-3.5 py-2 text-sm font-medium text-white hover:bg-marca-oscuro">Listo</button></div>
+          <p className="text-xs text-tenue">
+            {pdf === "generando" ? "Generando el PDF del cierre…" : pdf === "listo" ? "Se descargó el PDF del cierre: envíalo al administrador." : "No se pudo descargar el PDF del cierre."}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Boton variante="secundario" onClick={() => void bajarPdf()} disabled={pdf === "generando"}><FileDown className="size-4" /> Descargar PDF</Boton>
+            <button onClick={onCerrar} className="rounded-lg bg-marca px-3.5 py-2 text-sm font-medium text-white hover:bg-marca-oscuro">Listo</button>
+          </div>
         </div>
       </Modal>
     );
   }
 
   return (
-    <Modal titulo={`Cerrar turno · ${turno.caja.nombre}`} descripcion={supervisa ? "Cierre declarado: ves el esperado de cada método." : "Cierre ciego: cuenta el dinero y declara lo que hay; el esperado se muestra al cerrar."} onCerrar={onCerrar}>
+    <Modal titulo={`Cerrar caja · ${turno.caja.nombre}`} descripcion={supervisa ? "Cierre declarado: ves el esperado de cada método." : "Cierre ciego: cuenta el dinero y declara lo que hay; el esperado se muestra al cerrar."} onCerrar={onCerrar}>
       {metodos.isPending ? <Cargando /> : (
-        <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Cerrar turno">
+        <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Cerrar caja">
           <div className="space-y-3">
             {habilitados.map((m) => (
               <Campo key={m.id} etiqueta={`${m.nombre}${m.tipo === "EFECTIVO" ? " (obligatorio)" : ""}`}
@@ -221,7 +203,7 @@ export function NuevoMovimiento({ turno, onCerrar, tipoInicial = "INGRESO" }: { 
             </select>
           </Campo>
         </div>
-        <Campo etiqueta="Monto (S/)" ayuda={tipo === "EGRESO" ? "Un egreso en efectivo no puede superar el efectivo del turno" : undefined}>
+        <Campo etiqueta="Monto (S/)" ayuda={tipo === "EGRESO" ? "Un egreso en efectivo no puede superar el efectivo de la caja" : undefined}>
           <input inputMode="decimal" required value={monto} onChange={(e) => setMonto(e.target.value)} className={campo} placeholder="0.00" />
         </Campo>
         <Campo etiqueta="Descripción (opcional)"><input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={300} className={campo} /></Campo>
@@ -319,7 +301,7 @@ export function AnularMovimiento({ movimiento, onCerrar }: { movimiento: Movimie
   return (
     <Modal titulo="Anular movimiento" descripcion={`${movimiento.concepto.nombre} · ${soles(movimiento.monto)}`} onCerrar={onCerrar}>
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Anular" peligro>
-        <Campo etiqueta="Motivo" ayuda="Solo se anulan movimientos manuales de un turno abierto">
+        <Campo etiqueta="Motivo" ayuda="Solo se anulan movimientos manuales de la caja abierta">
           <input required minLength={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={campo} />
         </Campo>
       </FormularioAccion>
@@ -353,7 +335,7 @@ export function FormCaja({ caja, onCerrar }: { caja?: Caja; onCerrar: () => void
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} className="size-4 accent-marca" /> Activa
-          {caja?.turno_abierto && <Insignia tono="ambar">Tiene turno abierto</Insignia>}
+          {caja?.turno_abierto && <Insignia tono="ambar">Está abierta</Insignia>}
         </label>
       </FormularioAccion>
     </Modal>

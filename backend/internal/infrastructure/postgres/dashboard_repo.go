@@ -35,6 +35,17 @@ func (r *DashboardRepo) Ventas(ctx context.Context, empresaID shared.ID, sucursa
 	return v, Traducir(err)
 }
 
+func (r *DashboardRepo) VentasTurno(ctx context.Context, empresaID, turnoID, usuarioID shared.ID) (dashboard.Ventas, error) {
+	var v dashboard.Ventas
+	err := Conexion(ctx, r.pool).QueryRow(ctx,
+		`SELECT count(*)::int, coalesce(sum(total), 0),
+		        CASE WHEN count(*) > 0 THEN round(sum(total) / count(*), 2) ELSE 0 END
+		   FROM ventas
+		  WHERE empresa_id = $1 AND turno_caja_id = $2 AND usuario_id = $3 AND estado = 'COMPLETADA'`,
+		empresaID, turnoID, usuarioID).Scan(&v.CantidadVentas, &v.TotalVendido, &v.TicketPromedio)
+	return v, Traducir(err)
+}
+
 func (r *DashboardRepo) Cobros(ctx context.Context, empresaID shared.ID, sucursales []shared.ID, fecha time.Time) ([]dashboard.CobroMetodo, error) {
 	if len(sucursales) == 0 {
 		return []dashboard.CobroMetodo{}, nil
@@ -139,7 +150,11 @@ func (r *DashboardRepo) ResumenMes(ctx context.Context, empresaID shared.ID, suc
 	}
 	rm.Ingresos = totalVentas.Sub(totalDevoluciones).Sub(descGastos)
 	rm.Descuentos = descVentas.Add(descGastos)
-	rm.Utilidad = rm.Ingresos.Sub(rm.GastosOperativos)
+	costo, err := costoDeVentas(ctx, db, empresaID, sucursales, inicio, fin, nil)
+	if err != nil {
+		return rm, err
+	}
+	rm.Utilidad = shared.RedondearMoneda(rm.Ingresos.Sub(costo).Sub(rm.GastosOperativos))
 	return rm, nil
 }
 

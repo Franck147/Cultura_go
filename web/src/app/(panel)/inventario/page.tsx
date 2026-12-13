@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { PackagePlus, ShoppingCart, SlidersHorizontal, Truck } from "lucide-react";
+import Link from "next/link";
+import { FileText, PackagePlus, ShoppingCart, SlidersHorizontal, Truck } from "lucide-react";
 import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { usePaginado, useSucursal } from "@/lib/hooks";
@@ -46,6 +47,9 @@ export default function PaginaInventario() {
         {puede("inventario.ajustar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "ajuste" })}><SlidersHorizontal className="size-4" /> Ajuste</Boton>}
         {puede("inventario.transferir") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "transferencia" })}><Truck className="size-4" /> Transferir</Boton>}
         {puede("compras.crear") && <Boton onClick={() => setDialogo({ tipo: "compra" })}><ShoppingCart className="size-4" /> Registrar compra</Boton>}
+        <Link href="/reportes/productos-sucursales" className="inline-flex items-center gap-2 rounded-lg border border-borde bg-superficie px-4 py-2 text-sm font-medium text-tinta hover:bg-superficie-alt">
+          <FileText className="size-4" /> Stock por sucursal (PDF / Excel)
+        </Link>
       </>} />
 
       <PestanasAnimadas pestanas={pestanas} activa={pestana} onCambiar={setPestana} idGrupo="inventario" />

@@ -9,6 +9,7 @@ import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { uuidv7 } from "@/lib/uuid";
 import { Campo, FormularioAccion, Modal, aCantidad, aDinero, campo } from "@/components/formulario";
+import { reducirImagen } from "@/lib/reducir-imagen";
 import { ImagenSegura } from "@/components/ui";
 
 type Producto = components["schemas"]["Producto"];
@@ -116,7 +117,7 @@ export function FormRegistroRapido({ linea, producto, onCerrar }: { linea: Linea
     }
     if (imagen) {
       const fd = new FormData();
-      fd.append("archivo", imagen);
+      fd.append("archivo", await reducirImagen(imagen));
       fd.append("orden", String(Math.min(5, (producto?.imagenes.length ?? 0) + 1)));
       await subirArchivo(`/productos/${p.id}/imagenes`, fd);
     }

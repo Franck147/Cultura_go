@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../datos/api.dart';
 import '../nucleo/dinero.dart';
+import '../nucleo/reducir_foto.dart';
 import 'tema.dart';
 
 const curvaCultura = Cubic(0.22, 1, 0.36, 1);
@@ -851,6 +852,9 @@ class ImagenGuardada {
 /// Selector de imágenes de producto/combo para tableta y escritorio (cámara, galería o URL).
 /// Si [productoId] es null (alta nueva), mantiene cola local y expone [onCambioPendientes];
 /// si [productoId] existe, sube y elimina directamente contra `/productos/{id}/imagenes`.
+/// Cada producto lleva una sola foto.
+const maxFotosProducto = 1;
+
 class SelectorImagenesProducto extends StatefulWidget {
   const SelectorImagenesProducto({
     super.key,
@@ -872,7 +876,7 @@ class SelectorImagenesProducto extends StatefulWidget {
   /// Sube las fotos encoladas tras crear un producto nuevo.
   static Future<int> subirPendientes(Api api, String productoId, List<ImagenPendiente> lista) async {
     var fallidas = 0;
-    for (var i = 0; i < lista.length && i < 5; i++) {
+    for (var i = 0; i < lista.length && i < maxFotosProducto; i++) {
       final item = lista[i];
       try {
         if (item.bytes != null) {
@@ -918,14 +922,15 @@ class _SelectorImagenesProductoState extends State<SelectorImagenesProducto> {
   int get _totalFotos => _guardadas.length + _pendientes.length;
 
   Future<void> _tomarOSeleccionar(ImageSource fuente) async {
-    if (_totalFotos >= 5) {
-      avisar(context, 'Máximo 5 imágenes por producto', error: true);
+    if (_totalFotos >= maxFotosProducto) {
+      avisar(context, 'Solo una foto por producto: quita la actual para cambiarla', error: true);
       return;
     }
     try {
-      final xfile = await _picker.pickImage(source: fuente, maxWidth: 1400, maxHeight: 1400, imageQuality: 85);
+      final xfile = await _picker.pickImage(source: fuente, maxWidth: 1000, maxHeight: 1000, imageQuality: 80);
       if (xfile == null || !mounted) return;
-      final bytes = await xfile.readAsBytes();
+      // En Windows el selector no achica la foto: se reduce aquí en todos los equipos
+      final bytes = await reducirFoto(await xfile.readAsBytes());
       if (bytes.length > 5 * 1024 * 1024) {
         if (mounted) avisar(context, 'La imagen supera el límite de 5 MB', error: true);
         return;
@@ -963,8 +968,8 @@ class _SelectorImagenesProductoState extends State<SelectorImagenesProducto> {
   }
 
   Future<void> _agregarPorUrl() async {
-    if (_totalFotos >= 5) {
-      avisar(context, 'Máximo 5 imágenes por producto', error: true);
+    if (_totalFotos >= maxFotosProducto) {
+      avisar(context, 'Solo una foto por producto: quita la actual para cambiarla', error: true);
       return;
     }
     final ctrl = TextEditingController();
@@ -1065,7 +1070,7 @@ class _SelectorImagenesProductoState extends State<SelectorImagenesProducto> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Fotos del producto ($_totalFotos/5)',
+                  'Foto del producto ($_totalFotos/$maxFotosProducto)',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.tinta),
                 ),
               ),

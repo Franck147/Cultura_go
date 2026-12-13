@@ -98,14 +98,15 @@ func TestProductoNuevoEnTodasLasSucursalesConStockIndependiente(t *testing.T) {
 	}
 }
 
-// Un usuario limitado a una sucursal no puede cargar stock inicial en otra.
+// Un usuario limitado a una sucursal no puede cargar stock inicial en otra
+// (se prueba con el administrador restringido temporalmente a la Sucursal 1).
 func TestStockInicialSoloEnSucursalesAsignadas(t *testing.T) {
 	ctx := context.Background()
 	var empleadoID, empresaID, s1 string
 	if err := bd.QueryRow(ctx,
 		`SELECT e.id::text, e.empresa_id::text, e.sucursal_predeterminada_id::text
 		   FROM empleados e JOIN usuarios u ON u.id = e.usuario_id
-		  WHERE u.email = 'almacen@culturafit.test'`).Scan(&empleadoID, &empresaID, &s1); err != nil {
+		  WHERE u.email = $1`, adminEmail).Scan(&empleadoID, &empresaID, &s1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bd.Exec(ctx, `UPDATE empleados SET todas_sucursales = false WHERE id = $1`, empleadoID); err != nil {
@@ -120,8 +121,8 @@ func TestStockInicialSoloEnSucursalesAsignadas(t *testing.T) {
 		_, _ = bd.Exec(ctx, `UPDATE empleados SET todas_sucursales = true WHERE id = $1`, empleadoID)
 	})
 
-	almacen := login(t, "almacen@culturafit.test", passwordDemo, nil)
-	k := como(almacen, s1)
+	admin := login(t, adminEmail, passwordDemo, nil)
+	k := como(admin, s1)
 	s2 := idSucursalBD(t, "S02")
 	esperarError(t, k.llamar(t, http.MethodPost, "/productos", map[string]any{"nombre": "Producto ajeno E2E", "variantes": []map[string]any{{
 		"precio_venta": "10.00", "inventario_inicial": []map[string]any{{"sucursal_id": s2, "cantidad": "4"}},

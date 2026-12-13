@@ -240,8 +240,8 @@ export function VistaJornadas({ d }: { d: components["schemas"]["ReporteJornadas
 
 export function VistaTurnosArqueos({ d }: { d: components["schemas"]["ReporteTurnosArqueos"] }) {
   return (
-    <Tarjeta titulo="Turnos de caja y arqueos">
-      {d.items.length === 0 ? <Vacio texto="Sin turnos en el rango" /> : (
+    <Tarjeta titulo="Aperturas de caja y arqueos">
+      {d.items.length === 0 ? <Vacio texto="Sin aperturas de caja en el rango" /> : (
         <div className={estiloTabla.contenedor}>
           <table className={estiloTabla.tabla}>
             <thead><tr>

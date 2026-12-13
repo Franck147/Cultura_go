@@ -112,11 +112,7 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     final res = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => const _SelectorClienteDialog());
     if (res == null || !mounted) return;
     setState(() {
-      _setCliente(
-        res['id'] as String?,
-        res['nombre_razon_social'] as String?,
-        res['telefono'] as String?,
-      );
+      _setCliente(res['id'] as String?, res['nombre_razon_social'] as String?, res['telefono'] as String?);
     });
   }
 
@@ -196,84 +192,79 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
 
     final ancho = MediaQuery.sizeOf(context).width;
     final dividir = ancho >= 980;
+    final celular = ancho < 600;
 
     final catalogoWidget = Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: celular ? const EdgeInsets.fromLTRB(12, 8, 12, 6) : const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (turno == null) ...[
                 BannerAviso(
-                  texto: 'Sin turno de caja abierto en ${s.sucursal}.',
+                  texto: 'La caja de ${s.sucursal} está cerrada.',
                   tono: TonoInsignia.ambar,
                   accion: TextButton(onPressed: widget.irACaja, child: const Text('Abrir en Caja')),
                 ),
                 const SizedBox(height: 10),
               ],
-              Row(children: [
-                Expanded(
-                  child: SearchBar(
-                    controller: _buscar,
-                    focusNode: _foco,
-                    hintText: 'Buscar producto o escanear código + Enter',
-                    leading: const Icon(Icons.search),
-                    trailing: [
-                      IconButton(
-                        tooltip: 'Escanear con cámara',
-                        icon: const Icon(Icons.qr_code_scanner),
-                        onPressed: () async {
-                          final cod = await escanearCodigoConCamara(context);
-                          if (cod != null && cod.isNotEmpty) {
-                            _buscar.text = cod;
-                            await _codigo(cod);
-                          }
-                        },
-                      ),
-                      if (_texto.isNotEmpty)
+              Row(
+                children: [
+                  Expanded(
+                    child: SearchBar(
+                      controller: _buscar,
+                      focusNode: _foco,
+                      hintText: celular ? 'Buscar o escanear' : 'Buscar producto o escanear código + Enter',
+                      constraints: celular ? const BoxConstraints(minHeight: 44, maxHeight: 44) : null,
+                      leading: const Icon(Icons.search),
+                      trailing: [
                         IconButton(
-                          tooltip: 'Limpiar',
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            _buscar.clear();
-                            setState(() => _texto = '');
+                          tooltip: 'Escanear con cámara',
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onPressed: () async {
+                            final cod = await escanearCodigoConCamara(context);
+                            if (cod != null && cod.isNotEmpty) {
+                              _buscar.text = cod;
+                              await _codigo(cod);
+                            }
                           },
                         ),
-                    ],
-                    onChanged: (v) => setState(() => _texto = v),
-                    onSubmitted: _codigo,
-                    elevation: const WidgetStatePropertyAll(0),
+                        if (_texto.isNotEmpty)
+                          IconButton(
+                            tooltip: 'Limpiar',
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _buscar.clear();
+                              setState(() => _texto = '');
+                            },
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _texto = v),
+                      onSubmitted: _codigo,
+                      elevation: const WidgetStatePropertyAll(0),
+                    ),
                   ),
-                ),
-                if (s.puede('ventas.precio_libre')) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: _agregarLibre,
-                    icon: const Icon(Icons.add, size: 17),
-                    label: const Text('Libre'),
-                  ),
+                  if (s.puede('ventas.precio_libre')) ...[
+                    const SizedBox(width: 8),
+                    if (celular)
+                      IconButton.outlined(tooltip: 'Producto libre', onPressed: _agregarLibre, icon: const Icon(Icons.add, size: 20))
+                    else
+                      OutlinedButton.icon(onPressed: _agregarLibre, icon: const Icon(Icons.add, size: 17), label: const Text('Libre')),
+                  ],
                 ],
-              ]),
+              ),
               if (cats.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                SizedBox(height: celular ? 8 : 10),
                 SizedBox(
-                  height: 36,
+                  height: celular ? 32 : 36,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      ChoiceChip(
-                        label: const Text('Todas'),
-                        selected: _categoriaId == null,
-                        onSelected: (_) => setState(() => _categoriaId = null),
-                      ),
+                      ChoiceChip(label: const Text('Todas'), selected: _categoriaId == null, onSelected: (_) => setState(() => _categoriaId = null)),
                       for (final c in cats) ...[
                         const SizedBox(width: 6),
-                        ChoiceChip(
-                          label: Text(c.nombre),
-                          selected: _categoriaId == c.id,
-                          onSelected: (_) => setState(() => _categoriaId = c.id),
-                        ),
+                        ChoiceChip(label: Text(c.nombre), selected: _categoriaId == c.id, onSelected: (_) => setState(() => _categoriaId = c.id)),
                       ],
                     ],
                   ),
@@ -288,162 +279,130 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
               : switch (resultados) {
                   AsyncData(:final value) when value.isEmpty => EstadoVacio(texto: 'Sin resultados para "$_texto"'),
                   AsyncData(:final value) => LayoutBuilder(
-                      builder: (_, constraints) {
-                        final w = constraints.maxWidth;
-                        if (w >= 420) {
-                          return GridView.builder(
-                            padding: EdgeInsets.fromLTRB(16, 4, 16, dividir ? 16 : 96),
-                            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 225,
-                              crossAxisSpacing: 10,
-                              mainAxisSpacing: 10,
-                              mainAxisExtent: 192,
-                            ),
-                            itemCount: value.length,
-                            itemBuilder: (_, i) {
-                              final item = value[i];
-                              final enCarrito = carrito.where((l) => !l.esLibre && l.item.varianteId == item.varianteId).firstOrNull?.cantidad ?? 0;
-                              final stock = item.stockSku == null ? null : (item.stockSku! / item.factor).floor();
-                              return InkWell(
+                    builder: (_, constraints) {
+                      // En celular: siempre 2 columnas, más juntas y bajas
+                      final angosto = constraints.maxWidth < 420;
+                      return GridView.builder(
+                        padding: angosto ? EdgeInsets.fromLTRB(12, 2, 12, dividir ? 12 : 88) : EdgeInsets.fromLTRB(16, 4, 16, dividir ? 16 : 96),
+                        gridDelegate: angosto
+                            ? const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, mainAxisExtent: 176)
+                            : const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 225,
+                                crossAxisSpacing: 10,
+                                mainAxisSpacing: 10,
+                                mainAxisExtent: 192,
+                              ),
+                        itemCount: value.length,
+                        itemBuilder: (_, i) {
+                          final item = value[i];
+                          final enCarrito = carrito.where((l) => !l.esLibre && l.item.varianteId == item.varianteId).firstOrNull?.cantidad ?? 0;
+                          final stock = item.stockSku == null ? null : (item.stockSku! / item.factor).floor();
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _agregar(item),
+                            child: Container(
+                              padding: EdgeInsets.all(angosto ? 9 : 11),
+                              decoration: BoxDecoration(
+                                color: enCarrito > 0 ? p.marcaSuave : p.superficie,
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: () => _agregar(item),
-                                child: Container(
-                                  padding: const EdgeInsets.all(11),
-                                  decoration: BoxDecoration(
-                                    color: enCarrito > 0 ? p.marcaSuave : p.superficie,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: enCarrito > 0 ? p.marca : p.borde, width: enCarrito > 0 ? 1.8 : 1),
-                                  ),
-                                  child: Column(
+                                border: Border.all(color: enCarrito > 0 ? p.marca : p.borde, width: enCarrito > 0 ? 1.8 : 1),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
+                                      ImagenRed(api: api, url: item.imagenUrl, tamano: 42),
                                       Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          ImagenRed(api: api, url: item.imagenUrl, tamano: 42),
-                                          Row(children: [
-                                            if (stock != null)
-                                              InsigniaCultura(
-                                                texto: '$stock',
-                                                tono: stock <= 0 ? TonoInsignia.rojo : stock <= 3 ? TonoInsignia.ambar : TonoInsignia.verde,
-                                              ),
-                                            if (enCarrito > 0) ...[
-                                              const SizedBox(width: 4),
-                                              CircleAvatar(
-                                                radius: 11,
-                                                backgroundColor: p.marca,
-                                                child: Text('$enCarrito', style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w700)),
-                                              ),
-                                            ],
-                                          ]),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Expanded(
-                                        child: Text(
-                                          item.nombre,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.tinta),
-                                        ),
-                                      ),
-                                      Text(
-                                        Dinero.mostrar(item.precio),
-                                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.marca, fontFeatures: const [FontFeature.tabularFigures()]),
-                                      ),
-                                      if (enCarrito > 0) ...[
-                                        const SizedBox(height: 6),
-                                        Row(
-                                          children: [
-                                            _botonMiniCarrito(
-                                              p,
-                                              icono: Icons.remove,
-                                              tooltip: 'Quitar 1',
-                                              onTap: () => _cambiarCantidad(item.varianteId, enCarrito - 1),
+                                          if (stock != null)
+                                            InsigniaCultura(
+                                              texto: '$stock',
+                                              tono: stock <= 0
+                                                  ? TonoInsignia.rojo
+                                                  : stock <= 3
+                                                  ? TonoInsignia.ambar
+                                                  : TonoInsignia.verde,
                                             ),
-                                            Expanded(
-                                              child: Center(
-                                                child: Text(
-                                                  '$enCarrito',
-                                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
-                                                ),
-                                              ),
-                                            ),
-                                            _botonMiniCarrito(
-                                              p,
-                                              icono: Icons.add,
-                                              tooltip: 'Agregar 1',
-                                              onTap: () => _agregar(item),
-                                            ),
+                                          if (enCarrito > 0) ...[
                                             const SizedBox(width: 4),
-                                            _botonMiniCarrito(
-                                              p,
-                                              icono: Icons.close,
-                                              tooltip: 'Deseleccionar',
-                                              fondo: p.rojoFondo,
-                                              tint: p.rojoTexto,
-                                              onTap: () => _cambiarCantidad(item.varianteId, 0),
+                                            CircleAvatar(
+                                              radius: 11,
+                                              backgroundColor: p.marca,
+                                              child: Text(
+                                                '$enCarrito',
+                                                style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w700),
+                                              ),
                                             ),
                                           ],
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ],
                                   ),
-                                ),
-                              );
-                            },
-                          );
-                        }
-                        return ListView.separated(
-                          padding: const EdgeInsets.only(bottom: 96),
-                          itemCount: value.length,
-                          separatorBuilder: (_, _) => Divider(height: 1, indent: 16, color: p.borde),
-                          itemBuilder: (_, i) {
-                            final item = value[i];
-                            final enCarrito = carrito.where((l) => !l.esLibre && l.item.varianteId == item.varianteId).firstOrNull?.cantidad ?? 0;
-                            final stock = item.stockSku == null ? null : (item.stockSku! / item.factor).floor();
-                            return ListTile(
-                              onTap: () => _agregar(item),
-                              leading: ImagenRed(api: api, url: item.imagenUrl, tamano: 42),
-                              title: Text(item.nombre, maxLines: 2, overflow: TextOverflow.ellipsis),
-                              subtitle: Text([if (stock != null) stock <= 0 ? 'Sin stock' : 'Stock: $stock', if (item.codigo != null) item.codigo!].join(' · ')),
-                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                Text(Dinero.mostrar(item.precio), style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
-                                if (enCarrito > 0) ...[
-                                  const SizedBox(width: 8),
-                                  _botonMiniCarrito(
-                                    p,
-                                    icono: Icons.remove,
-                                    tooltip: 'Quitar 1',
-                                    onTap: () => _cambiarCantidad(item.varianteId, enCarrito - 1),
+                                  SizedBox(height: angosto ? 6 : 8),
+                                  Expanded(
+                                    child: Text(
+                                      item.nombre,
+                                      maxLines: angosto ? 3 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.tinta),
+                                    ),
                                   ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                                    child: Text('$enCarrito', style: TextStyle(fontWeight: FontWeight.w700, color: p.marca)),
+                                  Text(
+                                    Dinero.mostrar(item.precio),
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.marca,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
                                   ),
-                                  _botonMiniCarrito(
-                                    p,
-                                    icono: Icons.add,
-                                    tooltip: 'Agregar 1',
-                                    onTap: () => _agregar(item),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  _botonMiniCarrito(
-                                    p,
-                                    icono: Icons.close,
-                                    tooltip: 'Deseleccionar',
-                                    fondo: p.rojoFondo,
-                                    tint: p.rojoTexto,
-                                    onTap: () => _cambiarCantidad(item.varianteId, 0),
-                                  ),
+                                  if (enCarrito > 0) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        _botonMiniCarrito(
+                                          p,
+                                          icono: Icons.remove,
+                                          tooltip: 'Quitar 1',
+                                          onTap: () => _cambiarCantidad(item.varianteId, enCarrito - 1),
+                                        ),
+                                        Expanded(
+                                          child: Center(
+                                            child: Text(
+                                              '$enCarrito',
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: p.tinta,
+                                                fontFeatures: const [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        _botonMiniCarrito(p, icono: Icons.add, tooltip: 'Agregar 1', onTap: () => _agregar(item)),
+                                        const SizedBox(width: 4),
+                                        _botonMiniCarrito(
+                                          p,
+                                          icono: Icons.close,
+                                          tooltip: 'Deseleccionar',
+                                          fondo: p.rojoFondo,
+                                          tint: p.rojoTexto,
+                                          onTap: () => _cambiarCantidad(item.varianteId, 0),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ],
-                              ]),
-                            );
-                          },
-                        );
-                      },
-                    ),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
                   AsyncError(:final error) => Center(child: Text('$error')),
                   _ => const Center(child: CircularProgressIndicator()),
                 },
@@ -465,7 +424,10 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Vender · ${s.sucursal}'),
-        actions: [IndicadorConexion(alTocar: widget.irASincronizar), const SizedBox(width: 4)],
+        actions: [
+          IndicadorConexion(alTocar: widget.irASincronizar),
+          const SizedBox(width: 4),
+        ],
       ),
       body: dividir
           ? Row(
@@ -473,7 +435,10 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
                 Expanded(child: catalogoWidget),
                 Container(
                   width: ancho >= 1180 ? 380 : 330,
-                  decoration: BoxDecoration(color: p.superficie, border: Border(left: BorderSide(color: p.borde))),
+                  decoration: BoxDecoration(
+                    color: p.superficie,
+                    border: Border(left: BorderSide(color: p.borde)),
+                  ),
                   child: panelCarrito,
                 ),
               ],
@@ -487,37 +452,47 @@ class _PantallaVenderState extends ConsumerState<PantallaVender> {
                 top: false,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                  decoration: BoxDecoration(border: Border(top: BorderSide(color: p.borde))),
-                  child: Row(children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => _PantallaCarritoMovil(
-                              clienteNombreListenable: _clienteNombreVN,
-                              onElegirCliente: _elegirCliente,
-                              onQuitarCliente: () => setState(() => _setCliente(null, null, null)),
-                              descGlobalCtrl: _descGlobal,
-                              obsCtrl: _obs,
-                              descuentoGlobalCentimos: _descuentoGlobalCentimos,
-                              onCambioDescuento: () => setState(() {}),
-                              onCobrar: () => _iniciarCobro(volverInicio: true),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: p.borde)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => _PantallaCarritoMovil(
+                                clienteNombreListenable: _clienteNombreVN,
+                                onElegirCliente: _elegirCliente,
+                                onQuitarCliente: () => setState(() => _setCliente(null, null, null)),
+                                descGlobalCtrl: _descGlobal,
+                                obsCtrl: _obs,
+                                descuentoGlobalCentimos: _descuentoGlobalCentimos,
+                                onCambioDescuento: () => setState(() {}),
+                                onCobrar: () => _iniciarCobro(volverInicio: true),
+                              ),
                             ),
                           ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('${carrito.fold(0, (s, l) => s + l.cantidad)} ítems', style: TextStyle(fontSize: 12, color: p.tenue)),
+                              Text(
+                                Dinero.mostrar(totalDe(carrito, descuentoGlobal: _descuentoGlobalCentimos)),
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                          Text('${carrito.fold(0, (s, l) => s + l.cantidad)} ítems', style: TextStyle(fontSize: 12, color: p.tenue)),
-                          Text(Dinero.mostrar(totalDe(carrito, descuentoGlobal: _descuentoGlobalCentimos)),
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
-                        ]),
                       ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () => _iniciarCobro(volverInicio: false),
-                      icon: const Icon(Icons.payments_outlined, size: 18),
-                      label: const Text('Cobrar'),
-                    ),
-                  ]),
+                      FilledButton.icon(
+                        onPressed: () => _iniciarCobro(volverInicio: false),
+                        icon: const Icon(Icons.payments_outlined, size: 18),
+                        label: const Text('Cobrar'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             )
@@ -594,23 +569,24 @@ class _PanelCarrito extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-          child: Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: onElegirCliente,
-                icon: const Icon(Icons.person_outline, size: 17),
-                label: Text(clienteNombre ?? 'Público general (cliente)', overflow: TextOverflow.ellipsis),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onElegirCliente,
+                  icon: const Icon(Icons.person_outline, size: 17),
+                  label: Text(clienteNombre ?? 'Público general (cliente)', overflow: TextOverflow.ellipsis),
+                ),
               ),
-            ),
-            if (onQuitarCliente != null)
-              IconButton(onPressed: onQuitarCliente, icon: const Icon(Icons.close, size: 18)),
-            if (carrito.isNotEmpty)
-              IconButton(
-                tooltip: 'Vaciar carrito',
-                onPressed: cart.vaciar,
-                icon: Icon(Icons.delete_sweep_outlined, color: p.rojoTexto),
-              ),
-          ]),
+              if (onQuitarCliente != null) IconButton(onPressed: onQuitarCliente, icon: const Icon(Icons.close, size: 18)),
+              if (carrito.isNotEmpty)
+                IconButton(
+                  tooltip: 'Vaciar carrito',
+                  onPressed: cart.vaciar,
+                  icon: Icon(Icons.delete_sweep_outlined, color: p.rojoTexto),
+                ),
+            ],
+          ),
         ),
         Divider(height: 1, color: p.borde),
         Expanded(
@@ -624,57 +600,76 @@ class _PanelCarrito extends ConsumerWidget {
                     final l = carrito[i];
                     return Container(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: p.superficieAlt, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.borde)),
+                      decoration: BoxDecoration(
+                        color: p.superficieAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.borde),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(children: [
-                            Expanded(child: Text(l.descripcionLibre ?? l.item.nombre, style: TextStyle(fontWeight: FontWeight.w500, color: p.tinta))),
-                            IconButton(
-                              tooltip: 'Quitar',
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close, size: 16),
-                              onPressed: () => cart.cambiar(l.item.varianteId, 0),
-                            ),
-                          ]),
-                          Row(children: [
-                            IconButton.outlined(
-                              tooltip: 'Disminuir cantidad',
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.remove, size: 15),
-                              onPressed: () => cart.cambiar(l.item.varianteId, l.cantidad - 1),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              child: Text('${l.cantidad}', style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
-                            ),
-                            IconButton.outlined(
-                              tooltip: 'Aumentar cantidad',
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.add, size: 15),
-                              onPressed: () {
-                                final aviso = cart.cambiar(l.item.varianteId, l.cantidad + 1);
-                                if (aviso != null) avisar(context, aviso, error: true);
-                              },
-                            ),
-                            const Spacer(),
-                            if (sesion.puede('ventas.precio_libre'))
-                              IconButton(
-                                tooltip: 'Editar precio',
-                                visualDensity: VisualDensity.compact,
-                                icon: Icon(Icons.tune, size: 17, color: p.tenue),
-                                onPressed: () => showDialog<void>(
-                                  context: context,
-                                  builder: (_) => _DialogoAjusteLinea(
-                                    linea: l,
-                                    puedePrecio: sesion.puede('ventas.precio_libre'),
-                                    puedeDesc: false,
-                                    alGuardar: (pu, desc) => cart.actualizarPrecioYDescuento(l.item.varianteId, precioUnitario: pu, descuento: desc),
-                                  ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l.descripcionLibre ?? l.item.nombre,
+                                  style: TextStyle(fontWeight: FontWeight.w500, color: p.tinta),
                                 ),
                               ),
-                            Text(Dinero.mostrar(l.total), style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-                          ]),
+                              IconButton(
+                                tooltip: 'Quitar',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () => cart.cambiar(l.item.varianteId, 0),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: [
+                              IconButton.outlined(
+                                tooltip: 'Disminuir cantidad',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.remove, size: 15),
+                                onPressed: () => cart.cambiar(l.item.varianteId, l.cantidad - 1),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  '${l.cantidad}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
+                                ),
+                              ),
+                              IconButton.outlined(
+                                tooltip: 'Aumentar cantidad',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.add, size: 15),
+                                onPressed: () {
+                                  final aviso = cart.cambiar(l.item.varianteId, l.cantidad + 1);
+                                  if (aviso != null) avisar(context, aviso, error: true);
+                                },
+                              ),
+                              const Spacer(),
+                              if (sesion.puede('ventas.precio_libre'))
+                                IconButton(
+                                  tooltip: 'Editar precio',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(Icons.tune, size: 17, color: p.tenue),
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    builder: (_) => _DialogoAjusteLinea(
+                                      linea: l,
+                                      puedePrecio: sesion.puede('ventas.precio_libre'),
+                                      puedeDesc: false,
+                                      alGuardar: (pu, desc) => cart.actualizarPrecioYDescuento(l.item.varianteId, precioUnitario: pu, descuento: desc),
+                                    ),
+                                  ),
+                                ),
+                              Text(
+                                Dinero.mostrar(l.total),
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     );
@@ -683,24 +678,33 @@ class _PanelCarrito extends ConsumerWidget {
         ),
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: p.superficie, border: Border(top: BorderSide(color: p.borde))),
+          decoration: BoxDecoration(
+            color: p.superficie,
+            border: Border(top: BorderSide(color: p.borde)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(controller: obsCtrl, decoration: const InputDecoration(labelText: 'Observación (opcional)', isDense: true)),
+              TextField(
+                controller: obsCtrl,
+                decoration: const InputDecoration(labelText: 'Observación (opcional)', isDense: true),
+              ),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Total', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.tinta)),
-                  Text(Dinero.mostrar(total), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.marca, fontFeatures: const [FontFeature.tabularFigures()])),
+                  Text(
+                    'Total',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.tinta),
+                  ),
+                  Text(
+                    Dinero.mostrar(total),
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.marca, fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
-              FilledButton(
-                onPressed: carrito.isEmpty ? null : onCobrar,
-                child: Text('Cobrar ${Dinero.mostrar(total)}'),
-              ),
+              FilledButton(onPressed: carrito.isEmpty ? null : onCobrar, child: Text('Cobrar ${Dinero.mostrar(total)}')),
             ],
           ),
         ),
@@ -738,12 +742,23 @@ class _DialogoLibreState extends State<_DialogoLibre> {
       cuerpo: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(controller: _desc, decoration: const InputDecoration(labelText: 'Descripción')),
+          TextField(
+            controller: _desc,
+            decoration: const InputDecoration(labelText: 'Descripción'),
+          ),
           const SizedBox(height: 12),
           FilaResponsiva(
             hijos: [
-              TextField(controller: _cant, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cantidad')),
-              TextField(controller: _precio, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio S/')),
+              TextField(
+                controller: _cant,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Cantidad'),
+              ),
+              TextField(
+                controller: _precio,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Precio S/'),
+              ),
             ],
           ),
         ],
@@ -810,10 +825,18 @@ class _DialogoAjusteLineaState extends State<_DialogoAjusteLinea> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.puedePrecio)
-            TextField(controller: _precio, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio unitario S/')),
+            TextField(
+              controller: _precio,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Precio unitario S/'),
+            ),
           if (widget.puedePrecio && widget.puedeDesc) const SizedBox(height: 12),
           if (widget.puedeDesc)
-            TextField(controller: _desc, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Descuento de línea S/')),
+            TextField(
+              controller: _desc,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Descuento de línea S/'),
+            ),
         ],
       ),
       acciones: [
@@ -831,10 +854,7 @@ class _DialogoAjusteLineaState extends State<_DialogoAjusteLinea> {
               avisar(context, 'El descuento debe estar entre S/ 0.00 y ${Dinero.mostrar(subtotal)}', error: true);
               return;
             }
-            widget.alGuardar(
-              widget.puedePrecio ? pu : null,
-              widget.puedeDesc ? desc : null,
-            );
+            widget.alGuardar(widget.puedePrecio ? pu : null, widget.puedeDesc ? desc : null);
             Navigator.pop(context);
           },
           child: const Text('Aplicar'),
@@ -912,12 +932,9 @@ class _SelectorClienteDialogState extends ConsumerState<_SelectorClienteDialog> 
   Future<void> _registrarDesdeReniec() async {
     setState(() => _registrando = true);
     try {
-      final c = await ref.read(ventasProvider).crearClienteRapido(
-            nombreRazonSocial: '${_reniec!['nombre_razon_social']}',
-            dni: _q,
-            telefono: _tel.text,
-            fuenteDatos: 'RENIEC',
-          );
+      final c = await ref
+          .read(ventasProvider)
+          .crearClienteRapido(nombreRazonSocial: '${_reniec!['nombre_razon_social']}', dni: _q, telefono: _tel.text, fuenteDatos: 'RENIEC');
       if (mounted) Navigator.pop(context, c);
     } catch (e) {
       if (mounted) avisarError(context, e);
@@ -929,43 +946,56 @@ class _SelectorClienteDialogState extends ConsumerState<_SelectorClienteDialog> 
   Widget _tarjetaReniec(BuildContext context) {
     final p = context.paleta;
     Widget caja(List<Widget> hijos) => Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: p.marcaSuave, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.marca.withValues(alpha: 0.4))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: hijos),
-        );
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.marcaSuave,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.marca.withValues(alpha: 0.4)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: hijos),
+    );
     if (_consultando) {
       return caja([
-        Row(children: [
-          const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-          const SizedBox(width: 10),
-          Expanded(child: Text('El DNI $_q no está registrado: buscando en RENIEC…', style: TextStyle(color: p.tenue))),
-        ]),
+        Row(
+          children: [
+            const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('El DNI $_q no está registrado: buscando en RENIEC…', style: TextStyle(color: p.tenue)),
+            ),
+          ],
+        ),
       ]);
     }
     if (_reniec != null) {
       return caja([
         Text('No está registrado · RENIEC encontró:', style: TextStyle(fontSize: 12, color: p.tenue)),
         const SizedBox(height: 2),
-        Text('${_reniec!['nombre_razon_social']}'.toUpperCase(), style: TextStyle(fontWeight: FontWeight.w700, color: p.tinta)),
+        Text(
+          '${_reniec!['nombre_razon_social']}'.toUpperCase(),
+          style: TextStyle(fontWeight: FontWeight.w700, color: p.tinta),
+        ),
         Text('DNI $_q', style: TextStyle(fontSize: 12, color: p.tenue)),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _tel,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'WhatsApp / Teléfono (opcional)', isDense: true),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _tel,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'WhatsApp / Teléfono (opcional)', isDense: true),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: _registrando ? null : _registrarDesdeReniec,
-            icon: const Icon(Icons.person_add_alt_1, size: 18),
-            label: Text(_registrando ? 'Registrando…' : 'Registrar y usar'),
-          ),
-        ]),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: _registrando ? null : _registrarDesdeReniec,
+              icon: const Icon(Icons.person_add_alt_1, size: 18),
+              label: Text(_registrando ? 'Registrando…' : 'Registrar y usar'),
+            ),
+          ],
+        ),
       ]);
     }
     return caja([
@@ -992,23 +1022,25 @@ class _SelectorClienteDialogState extends ConsumerState<_SelectorClienteDialog> 
       titulo: 'Seleccionar cliente',
       cuerpo: Column(
         children: [
-          Row(children: [
-            Expanded(
-              child: TextField(
-                autofocus: true,
-                onChanged: _buscar,
-                decoration: const InputDecoration(labelText: 'DNI o nombre', prefixIcon: Icon(Icons.search)),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  autofocus: true,
+                  onChanged: _buscar,
+                  decoration: const InputDecoration(labelText: 'DNI o nombre', prefixIcon: Icon(Icons.search)),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed: () async {
-                await abrirDialogoClienteRapido(context);
-                _buscar(_q);
-              },
-              child: const Text('+ Nuevo'),
-            ),
-          ]),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () async {
+                  await abrirDialogoClienteRapido(context);
+                  _buscar(_q);
+                },
+                child: const Text('+ Nuevo'),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           if (mostrarReniec) _tarjetaReniec(context),
           Expanded(

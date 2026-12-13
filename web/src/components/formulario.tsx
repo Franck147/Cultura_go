@@ -8,6 +8,10 @@ import { ErrorApi } from "@/lib/api/cliente";
 import { CURVA } from "./animacion";
 import { MensajeError, estiloCampo } from "./ui";
 
+// Ventanas abiertas, de abajo hacia arriba: Escape solo cierra la última.
+const pilaModales: number[] = [];
+let siguienteModal = 0;
+
 export function Modal({ titulo, descripcion, onCerrar, children, ancho = "max-w-lg" }: {
   titulo: string; descripcion?: string; onCerrar: () => void; children: ReactNode; ancho?: string;
 }) {
@@ -17,10 +21,15 @@ export function Modal({ titulo, descripcion, onCerrar, children, ancho = "max-w-
     cerrar.current = onCerrar;
   });
   useEffect(() => {
-    const tecla = (e: KeyboardEvent) => e.key === "Escape" && cerrar.current();
+    const id = ++siguienteModal;
+    pilaModales.push(id);
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && pilaModales[pilaModales.length - 1] === id && cerrar.current();
     document.addEventListener("keydown", tecla);
     ref.current?.querySelector<HTMLElement>("form input, form select, form textarea")?.focus();
-    return () => document.removeEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("keydown", tecla);
+      pilaModales.splice(pilaModales.indexOf(id), 1);
+    };
   }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4 print:hidden" role="dialog" aria-modal="true" aria-label={titulo}>

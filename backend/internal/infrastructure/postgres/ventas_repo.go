@@ -318,8 +318,9 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 		                                      coalesce(v.cliente_nombre, '') || ' ' || coalesce(v.cliente_numero_documento, ''))
 		                         LIKE '%' || f_normalizar($9::text) || '%')
 		  AND ($10::timestamptz IS NULL OR (v.fecha_emision, v.id) < ($10::timestamptz, $11::uuid))
+		  AND ($14::uuid IS NULL OR v.turno_caja_id = $14::uuid)
 		ORDER BY v.fecha_emision DESC, v.id DESC LIMIT $12`,
-		f.EmpresaID, sucursal, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, fechaCursor, idCursor, limite+1, sucursales)
+		f.EmpresaID, sucursal, f.Desde, f.Hasta, estado, f.ClienteID, f.UsuarioID, f.ConSaldo, f.Texto, fechaCursor, idCursor, limite+1, sucursales, f.TurnoID)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -333,21 +334,24 @@ func (r *VentasRepo) Listar(ctx context.Context, f ventas.FiltroVentas) ([]venta
 
 // Resumen: KPIs del historial. Devoluciones = devoluciones parciales/totales
 // registradas en el rango (las anulaciones ya excluyen la venta de los ingresos).
-func (r *VentasRepo) Resumen(ctx context.Context, empresaID, sucursalID shared.ID, desde, hasta time.Time) (ventas.Resumen, error) {
+func (r *VentasRepo) Resumen(ctx context.Context, empresaID, sucursalID shared.ID, desde, hasta time.Time, turnoID, usuarioID *shared.ID) (ventas.Resumen, error) {
 	var res ventas.Resumen
 	err := Conexion(ctx, r.pool).QueryRow(ctx,
 		`WITH v AS (
 		     SELECT id, total, estado FROM ventas
 		      WHERE empresa_id = $1 AND sucursal_id = $2 AND estado <> 'BORRADOR'
-		        AND fecha_negocio BETWEEN $3::date AND $4::date)
+		        AND fecha_negocio BETWEEN $3::date AND $4::date
+		        AND ($5::uuid IS NULL OR turno_caja_id = $5::uuid)
+		        AND ($6::uuid IS NULL OR usuario_id = $6::uuid))
 		 SELECT count(*) FILTER (WHERE estado = 'COMPLETADA')::int,
 		        coalesce(sum(total) FILTER (WHERE estado = 'COMPLETADA'), 0),
 		        coalesce((SELECT sum(d.cantidad) FROM venta_detalles d JOIN v ON v.id = d.venta_id WHERE v.estado = 'COMPLETADA'), 0),
 		        coalesce((SELECT sum(dv.total) FROM devoluciones dv
 		                   WHERE dv.empresa_id = $1 AND dv.sucursal_id = $2 AND dv.estado = 'REGISTRADA' AND dv.tipo <> 'ANULACION'
-		                     AND dv.fecha_negocio BETWEEN $3::date AND $4::date), 0),
+		                     AND dv.fecha_negocio BETWEEN $3::date AND $4::date
+		                     AND ($5::uuid IS NULL OR dv.venta_id IN (SELECT id FROM v))), 0),
 		        count(*) FILTER (WHERE estado = 'ANULADA')::int
-		   FROM v`, empresaID, sucursalID, desde, hasta).
+		   FROM v`, empresaID, sucursalID, desde, hasta, turnoID, usuarioID).
 		Scan(&res.CantidadVentas, &res.Ingresos, &res.ProductosVendidos, &res.Devoluciones, &res.Anuladas)
 	if err != nil {
 		return res, Traducir(err)

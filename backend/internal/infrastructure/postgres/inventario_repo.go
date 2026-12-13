@@ -827,3 +827,14 @@ func (r *InventarioRepo) Producciones(ctx context.Context, f inventario.FiltroDo
 	xs, sig := paginar(xs, limite, func(x inventario.Produccion) string { return idACursor(x.ID) })
 	return xs, sig, nil
 }
+
+// SucursalesActivas: todas las sedes activas de la empresa (para quien mueve stock entre ellas).
+func (r *InventarioRepo) SucursalesActivas(ctx context.Context, empresaID shared.ID) ([]shared.ID, error) {
+	filas, err := Conexion(ctx, r.pool).Query(ctx,
+		`SELECT id FROM sucursales WHERE empresa_id = $1 AND activo AND deleted_at IS NULL ORDER BY codigo`, empresaID)
+	if err != nil {
+		return nil, Traducir(err)
+	}
+	ids, err := pgx.CollectRows(filas, pgx.RowTo[shared.ID])
+	return ids, Traducir(err)
+}

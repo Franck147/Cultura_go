@@ -156,7 +156,7 @@ func (s *Servicio) ActualizarCaja(ctx context.Context, id shared.ID, cmd CajaCmd
 		}
 		if cmd.Activo != nil {
 			if !*cmd.Activo && c.TurnoAbierto != nil {
-				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La caja tiene un turno abierto; ciérrelo antes de desactivarla")
+				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La caja está abierta; ciérrela antes de desactivarla")
 			}
 			if *cmd.Activo && !c.Activo {
 				otra, err := s.otraCajaActiva(ctx, a, c.ID)
@@ -293,6 +293,9 @@ func (s *Servicio) CerrarJornada(ctx context.Context, id shared.ID, observacione
 		if err := EnSucursal(a, j.SucursalID); err != nil {
 			return err
 		}
+		if j.Estado != "ABIERTA" { // ya la cerró el cierre de caja
+			return nil
+		}
 		return s.d.Caja.CerrarJornada(ctx, id, a.UsuarioID, observaciones)
 	})
 	if err != nil {
@@ -303,12 +306,57 @@ func (s *Servicio) CerrarJornada(ctx context.Context, id shared.ID, observacione
 
 // ---------------------------------------------------------------- Turnos
 
+// SoloSuCaja: quien no supervisa la caja (el cajero) solo ve lo que hizo
+// durante la apertura de caja en curso de su sucursal.
+func SoloSuCaja(a shared.Actor) bool { return !a.Tiene(PermisoSupervisar) }
+
+// TurnoAbiertoSucursal: la caja abierta de la sucursal activa (solo se permite
+// una por sucursal); nil si no hay ninguna.
+func (s *Servicio) TurnoAbiertoSucursal(ctx context.Context, a shared.Actor) (*domain.Turno, error) {
+	return TurnoAbiertoEn(ctx, s.d.Caja, a)
+}
+
+func TurnoAbiertoEn(ctx context.Context, repo domain.Repositorio, a shared.Actor) (*domain.Turno, error) {
+	if a.SucursalID == (shared.ID{}) {
+		return nil, nil
+	}
+	cs, err := repo.Cajas(ctx, a.EmpresaID, a.SucursalID)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cs {
+		if c.TurnoAbierto != nil {
+			return c.TurnoAbierto, nil
+		}
+	}
+	return nil, nil
+}
+
+// TurnoPropio: el cajero solo puede pedir el detalle (ventas, movimientos) de
+// una apertura de caja de su sucursal que abrió él; sirve para su reporte de cierre.
+func TurnoPropio(ctx context.Context, repo domain.Repositorio, a shared.Actor, turnoID shared.ID) error {
+	t, err := repo.Turno(ctx, a.EmpresaID, turnoID)
+	if err != nil {
+		return err
+	}
+	if err := EnSucursal(a, t.SucursalID); err != nil {
+		return err
+	}
+	if t.AbiertoPorID != a.UsuarioID {
+		return shared.SinPermiso(shared.CodigoSinPermiso, "Solo puedes ver el reporte de las cajas que abriste")
+	}
+	return nil
+}
+
 func (s *Servicio) Turnos(ctx context.Context, f domain.FiltroTurnos) (application.Pagina[domain.Turno], error) {
 	a, err := actor(ctx)
 	if err != nil {
 		return application.Pagina[domain.Turno]{}, err
 	}
 	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	if SoloSuCaja(a) {
+		f.Estado = "ABIERTO" // el historial de aperturas y cierres es del supervisor
+	}
 	items, sig, err := s.d.Caja.Turnos(ctx, f)
 	for i := range items {
 		items[i] = items[i].ParaVer(a.Tiene(PermisoSupervisar))
@@ -373,7 +421,7 @@ func (s *Servicio) AbrirTurno(ctx context.Context, cmd AbrirTurno) (domain.Turno
 			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La caja "+c.Nombre+" está inactiva")
 		}
 		if c.TurnoAbierto != nil {
-			return shared.Conflicto(shared.CodigoDuplicado, "La caja "+c.Nombre+" ya tiene un turno abierto por "+c.TurnoAbierto.AbiertoPor)
+			return shared.Conflicto(shared.CodigoDuplicado, "La caja "+c.Nombre+" ya está abierta por "+c.TurnoAbierto.AbiertoPor)
 		}
 		cs, err := s.d.Caja.Cajas(ctx, a.EmpresaID, a.SucursalID)
 		if err != nil {
@@ -381,14 +429,11 @@ func (s *Servicio) AbrirTurno(ctx context.Context, cmd AbrirTurno) (domain.Turno
 		}
 		for _, otra := range cs {
 			if otra.ID != c.ID && otra.TurnoAbierto != nil {
-				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La sucursal ya tiene un turno abierto en la caja "+otra.Nombre+
+				return shared.ReglaNegocio(shared.CodigoReglaNegocio, "La sucursal ya tiene abierta la caja "+otra.Nombre+
 					": solo se permite una caja abierta por sucursal")
 			}
 		}
-		j, err := s.d.Caja.JornadaAbierta(ctx, a.SucursalID)
-		if esNoEncontrado(err) {
-			return shared.ReglaNegocio(shared.CodigoReglaNegocio, "Abra primero la jornada de la sucursal")
-		}
+		j, err := s.jornadaParaTurno(ctx, a, t.MontoInicial)
 		if err != nil {
 			return err
 		}
@@ -407,6 +452,53 @@ func (s *Servicio) AbrirTurno(ctx context.Context, cmd AbrirTurno) (domain.Turno
 	}
 	t, err = s.d.Caja.Turno(ctx, a.EmpresaID, t.ID)
 	return t.ParaVer(a.Tiene(PermisoSupervisar)), false, err
+}
+
+// jornadaParaTurno: la jornada se gestiona sola al abrir y cerrar la caja.
+// Usa la jornada abierta de hoy; si no hay, la abre. Una jornada de un día
+// anterior que quedó abierta (sin turnos, ya verificado) se cierra primero.
+// Debe llamarse dentro de la transacción de AbrirTurno.
+func (s *Servicio) jornadaParaTurno(ctx context.Context, a shared.Actor, montoInicial shared.Decimal) (domain.Jornada, error) {
+	hoy := shared.FechaNegocio(s.d.Reloj.Ahora())
+	j, err := s.d.Caja.JornadaAbierta(ctx, a.SucursalID)
+	switch {
+	case err == nil && !j.FechaOperacion.Before(hoy):
+		return j, nil
+	case err == nil:
+		if err := s.d.Caja.CerrarJornada(ctx, j.ID, a.UsuarioID, "Cerrada automáticamente al abrir la caja de un nuevo día"); err != nil {
+			return j, err
+		}
+	case !esNoEncontrado(err):
+		return j, err
+	}
+	j = domain.Jornada{ID: shared.NuevoID(), EmpresaID: a.EmpresaID, SucursalID: a.SucursalID,
+		AbiertaPorID: a.UsuarioID, FechaOperacion: hoy, MontoInicial: montoInicial}
+	if err := s.d.Caja.AbrirJornada(ctx, j); err != nil {
+		return j, err
+	}
+	return j, nil
+}
+
+// cerrarJornadaSiLibre cierra la jornada del turno recién cerrado cuando ya no
+// queda ninguna caja abierta en la sucursal. Dentro de la transacción de CerrarTurno.
+func (s *Servicio) cerrarJornadaSiLibre(ctx context.Context, a shared.Actor, t domain.Turno) error {
+	if t.JornadaID == nil {
+		return nil
+	}
+	j, err := s.d.Caja.Jornada(ctx, a.EmpresaID, *t.JornadaID)
+	if err != nil || j.Estado != "ABIERTA" {
+		return err
+	}
+	cs, err := s.d.Caja.Cajas(ctx, a.EmpresaID, t.SucursalID)
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		if c.TurnoAbierto != nil {
+			return nil
+		}
+	}
+	return s.d.Caja.CerrarJornada(ctx, j.ID, a.UsuarioID, "")
 }
 
 func (s *Servicio) turnoExistente(ctx context.Context, a shared.Actor, id shared.ID) (domain.Turno, bool, error) {
@@ -435,7 +527,7 @@ func (s *Servicio) ResumenTurno(ctx context.Context, id shared.ID) ([]domain.Res
 		return nil, err
 	}
 	if t.Abierto() && !a.Tiene(PermisoSupervisar) {
-		return nil, shared.SinPermiso(shared.CodigoSinPermiso, "Cierre ciego: el esperado se muestra al cerrar el turno")
+		return nil, shared.SinPermiso(shared.CodigoSinPermiso, "Cierre ciego: el esperado se muestra al cerrar la caja")
 	}
 	return s.d.Caja.ResumenTurno(ctx, id)
 }
@@ -464,10 +556,10 @@ func (s *Servicio) CerrarTurno(ctx context.Context, cmd CerrarTurno) (domain.Tur
 			return err
 		}
 		if !t.Abierto() {
-			return shared.Conflicto(shared.CodigoYaAplicado, "El turno ya está cerrado")
+			return shared.Conflicto(shared.CodigoYaAplicado, "La caja ya está cerrada")
 		}
 		if t.AbiertoPorID != a.UsuarioID && !a.Tiene(PermisoSupervisar) {
-			return shared.SinPermiso(shared.CodigoSinPermiso, "Solo quien abrió el turno o un supervisor puede cerrarlo")
+			return shared.SinPermiso(shared.CodigoSinPermiso, "Solo quien abrió la caja o un supervisor puede cerrarla")
 		}
 		rs, err := s.d.Caja.ResumenTurno(ctx, t.ID)
 		if err != nil {
@@ -489,7 +581,10 @@ func (s *Servicio) CerrarTurno(ctx context.Context, cmd CerrarTurno) (domain.Tur
 		if err := domain.ValidarDeclarado(rs, cmd.Declarado); err != nil {
 			return err
 		}
-		return s.d.Caja.CerrarTurno(ctx, t.ID, a.UsuarioID, cmd.TipoCierre, cmd.Declarado, cmd.Conteo, cmd.Observaciones)
+		if err := s.d.Caja.CerrarTurno(ctx, t.ID, a.UsuarioID, cmd.TipoCierre, cmd.Declarado, cmd.Conteo, cmd.Observaciones); err != nil {
+			return err
+		}
+		return s.cerrarJornadaSiLibre(ctx, a, t)
 	})
 	if err != nil {
 		return domain.Turno{}, err
@@ -527,7 +622,7 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 		}
 		if !t.Abierto() {
 			if !offline {
-				return nil, cajaCerrada("El turno de caja indicado ya está cerrado")
+				return nil, cajaCerrada("La caja indicada ya está cerrada")
 			}
 			// Venta tardía: ocurrió durante el turno y llegó después del cierre
 			if fecha != nil && t.CerradoEn != nil && !fecha.After(*t.CerradoEn) {
@@ -583,7 +678,7 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 				return &abiertos[0], nil
 			}
 			if len(abiertos) > 1 {
-				return nil, cajaCerrada("Hay varios turnos abiertos en la sucursal; abra su propio turno o indique el turno de caja")
+				return nil, cajaCerrada("Hay varias cajas abiertas en la sucursal; indique la caja")
 			}
 		}
 	}
@@ -601,7 +696,7 @@ func (s *Servicio) TurnoOperativo(ctx context.Context, turnoID *shared.ID, offli
 		return nil, err
 	}
 	if empresa.Configuracion.RequiereCajaAbierta {
-		return nil, cajaCerrada("No hay un turno de caja abierto; abra la caja antes de operar")
+		return nil, cajaCerrada("La caja está cerrada; ábrala antes de operar")
 	}
 	return nil, nil
 }
@@ -622,6 +717,18 @@ func (s *Servicio) Movimientos(ctx context.Context, f domain.FiltroMovimientos) 
 		return application.Pagina[domain.Movimiento]{}, err
 	}
 	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	if SoloSuCaja(a) && f.TurnoID != nil {
+		// Reporte de cierre de una apertura que él mismo abrió
+		if err := TurnoPropio(ctx, s.d.Caja, a, *f.TurnoID); err != nil {
+			return application.Pagina[domain.Movimiento]{}, err
+		}
+	} else if SoloSuCaja(a) {
+		t, err := s.TurnoAbiertoSucursal(ctx, a)
+		if err != nil || t == nil {
+			return application.Pagina[domain.Movimiento]{Items: []domain.Movimiento{}}, err
+		}
+		f.TurnoID = &t.ID
+	}
 	items, sig, err := s.d.Caja.Movimientos(ctx, f)
 	return application.Pagina[domain.Movimiento]{Items: items, Siguiente: sig}, err
 }

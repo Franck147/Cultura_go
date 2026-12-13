@@ -1,6 +1,8 @@
 -- =============================================================================
 -- Cultura Fit · 004 · Catálogo real e imágenes WebP migradas de CULTURAFIT
--- Contiene 18 categorías y 90 productos deduplicados (idempotente).
+-- Contiene 55 productos deduplicados (idempotente); los otros 35 del sistema anterior
+-- pasaron a 005_catalogo_productos_fotos.sql como productos con sabores y presentaciones. Al final se reorganiza:
+-- categoría = tipo de producto, marca en su tabla y procedencia NACIONAL/IMPORTADO.
 -- Depende de las imágenes WebP en backend/uploads/catalogo/culturafit/.
 -- =============================================================================
 
@@ -66,7 +68,10 @@ BEGIN
           FROM categorias
          WHERE empresa_id = v_empresa AND f_normalizar(nombre) = f_normalizar(r_cat.nombre) AND deleted_at IS NULL
          LIMIT 1;
-        IF v_cat_id IS NULL THEN
+        -- Si la categoría antigua ya fue retirada por la reorganización, no se recrea.
+        IF v_cat_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM categorias WHERE empresa_id = v_empresa AND f_normalizar(nombre) = f_normalizar(r_cat.nombre)
+        ) THEN
             INSERT INTO categorias (empresa_id, nombre, orden, activo)
             VALUES (v_empresa, r_cat.nombre, r_cat.orden, r_cat.activo)
             RETURNING id INTO v_cat_id;
@@ -111,7 +116,6 @@ BEGIN
             (36, 6, 'Cla', 50.00::numeric, 80.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789150440_288.webp', 'catalogo/culturafit/prod_1789150440_288.webp', 500, 500, 104140),
             (38, 2, 'L-carnitine 3000', 65.00::numeric, 120.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789950603_850.webp', 'catalogo/culturafit/prod_1789950603_850.webp', 147, 500, 64198),
             (40, 2, 'L-carnitine pastillas1000', 60.00::numeric, 100.00::numeric, 4::numeric, true, '/uploads/catalogo/culturafit/prod_1789950663_263.webp', 'catalogo/culturafit/prod_1789950663_263.webp', 447, 447, 38726),
-            (41, 11, 'Psychotic red 30 serv', 100.00::numeric, 150.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789951150_500.webp', 'catalogo/culturafit/prod_1789951150_500.webp', 343, 500, 154544),
             (42, 11, 'Psychotic Saw', 140.00::numeric, 180.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789951193_652.webp', 'catalogo/culturafit/prod_1789951193_652.webp', 367, 500, 130802),
             (43, 11, 'Psychotic Test', 140.00::numeric, 180.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789951221_267.webp', 'catalogo/culturafit/prod_1789951221_267.webp', 280, 500, 116856),
             (44, 11, 'Psychotic Black', 110.00::numeric, 140.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1789951164_169.webp', 'catalogo/culturafit/prod_1789951164_169.webp', 405, 500, 119608),
@@ -119,54 +123,20 @@ BEGIN
             (47, 16, 'Hyde', 100.00::numeric, 140.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1789950540_157.webp', 'catalogo/culturafit/prod_1789950540_157.webp', 225, 225, 36688),
             (48, 6, 'Pre boost', 72.00::numeric, 120.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789950962_201.webp', 'catalogo/culturafit/prod_1789950962_201.webp', 500, 500, 152946),
             (49, 3, 'Nox rage', 67.00::numeric, 110.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789950771_375.webp', 'catalogo/culturafit/prod_1789950771_375.webp', 500, 500, 94036),
-            (50, 3, 'Agresive Pump', 70.00::numeric, 110.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789150231_793.webp', 'catalogo/culturafit/prod_1789150231_793.webp', 500, 500, 83500),
-            (51, 16, 'Joker', 125.00::numeric, 180.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789950577_734.webp', 'catalogo/culturafit/prod_1789950577_734.webp', 461, 500, 263522),
-            (52, 16, 'Maniac', 120.00::numeric, 170.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789950746_632.webp', 'catalogo/culturafit/prod_1789950746_632.webp', 432, 500, 192986),
             (53, 16, 'C4 Sport 30 Serv', 107.00::numeric, 150.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1789150370_628.webp', 'catalogo/culturafit/prod_1789150370_628.webp', 443, 500, 116524),
             (54, 16, 'C4 Original 60 Serv', 150.00::numeric, 190.00::numeric, 0::numeric, true, '/uploads/catalogo/culturafit/prod_1789150327_860.webp', 'catalogo/culturafit/prod_1789150327_860.webp', 379, 500, 184620),
             (55, 16, 'Out Rage', 115.00::numeric, 160.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789950860_310.webp', 'catalogo/culturafit/prod_1789950860_310.webp', 447, 447, 194726),
-            (56, 4, 'BigM 2kg', 0.00::numeric, 85.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1789953175_527.webp', 'catalogo/culturafit/prod_1789953175_527.webp', 500, 500, 89914),
-            (57, 4, 'BigM 3kg', 0.00::numeric, 110.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789953243_224.webp', 'catalogo/culturafit/prod_1789953243_224.webp', 500, 500, 89984),
-            (58, 4, 'BigM 5kg', 0.00::numeric, 150.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789953322_562.webp', 'catalogo/culturafit/prod_1789953322_562.webp', 500, 500, 89984),
             (59, 4, 'Soja Complex 1k', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789953467_181.webp', 'catalogo/culturafit/prod_1789953467_181.webp', 500, 500, 90262),
-            (60, 4, 'Iso Whey 90 1.1 Kg', 0.00::numeric, 120.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789953610_434.webp', 'catalogo/culturafit/prod_1789953610_434.webp', 286, 500, 81428),
-            (61, 4, 'Iso Whey 90 2.5 kg', 0.00::numeric, 250.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789953718_949.webp', 'catalogo/culturafit/prod_1789953718_949.webp', 333, 500, 106572),
-            (62, 4, 'Iso Whey 90 5kg', 0.00::numeric, 380.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789953839_647.webp', 'catalogo/culturafit/prod_1789953839_647.webp', 420, 500, 96570),
-            (63, 4, 'Nitro Whey 5kg', 0.00::numeric, 280.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954004_681.webp', 'catalogo/culturafit/prod_1789954004_681.webp', 269, 500, 86788),
-            (64, 4, 'Nitro Whey 2.5 kg', 0.00::numeric, 180.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954040_598.webp', 'catalogo/culturafit/prod_1789954040_598.webp', 312, 500, 104648),
-            (65, 4, 'Nitro Whey 1kg', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954125_812.webp', 'catalogo/culturafit/prod_1789954125_812.webp', 269, 500, 86788),
-            (66, 4, 'Whey Pro 3 kg', 0.00::numeric, 160.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954337_144.webp', 'catalogo/culturafit/prod_1789954337_144.webp', 500, 500, 82844),
-            (67, 4, 'Whey Pro 5 kg', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954363_209.webp', 'catalogo/culturafit/prod_1789954363_209.webp', 268, 500, 87696),
-            (68, 4, 'Whey Pro 1.1 kg', 0.00::numeric, 90.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954440_984.webp', 'catalogo/culturafit/prod_1789954440_984.webp', 268, 500, 87696),
-            (69, 4, 'FEM PRO 1.1 KG', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954775_358.webp', 'catalogo/culturafit/prod_1789954775_358.webp', 447, 447, 84750),
             (70, 4, 'Fitfem Iso Fit 1.1 Kg', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1789954852_744.webp', 'catalogo/culturafit/prod_1789954852_744.webp', 286, 500, 101408),
             (71, 4, 'Carbo Plex 5kg', 0.00::numeric, 110.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1790005185_474.webp', 'catalogo/culturafit/prod_1790005185_474.webp', 500, 497, 89080),
             (72, 4, 'Carbo Plex 2kg', 0.00::numeric, 70.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1790005299_504.webp', 'catalogo/culturafit/prod_1790005299_504.webp', 500, 496, 90636),
             (73, 4, 'Maltodex 5kg', 0.00::numeric, 100.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1790005492_171.webp', 'catalogo/culturafit/prod_1790005492_171.webp', 492, 500, 88844),
-            (74, 4, 'Pro Mass XL 2kg', 0.00::numeric, 90.00::numeric, 2::numeric, true, '/uploads/catalogo/culturafit/prod_1790005737_562.webp', 'catalogo/culturafit/prod_1790005737_562.webp', 317, 500, 127646),
-            (75, 4, 'Pro Mass XL 3kg', 0.00::numeric, 110.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1790006591_644.webp', 'catalogo/culturafit/prod_1790006591_644.webp', 486, 500, 120316),
-            (76, 4, 'Lady Gain', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790446507_630.webp', 'catalogo/culturafit/prod_1790446507_630.webp', 447, 447, 69820),
             (77, 4, 'Lady pro', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790446585_496.webp', 'catalogo/culturafit/prod_1790446585_496.webp', 500, 500, 95118),
             (78, 4, 'Testo Zma pro', 0.00::numeric, 120.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790446768_135.webp', 'catalogo/culturafit/prod_1790446768_135.webp', 410, 500, 95962),
-            (79, 4, 'one whey isolate', 0.00::numeric, 120.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790446927_329.webp', 'catalogo/culturafit/prod_1790446927_329.webp', 500, 500, 80238),
-            (80, 4, 'one whey pro', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790446990_489.webp', 'catalogo/culturafit/prod_1790446990_489.webp', 500, 500, 82136),
-            (81, 4, 'whey powder', 0.00::numeric, 90.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447094_220.webp', 'catalogo/culturafit/prod_1790447094_220.webp', 447, 447, 52144),
-            (82, 4, 'One Mass', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447337_422.webp', 'catalogo/culturafit/prod_1790447337_422.webp', 288, 500, 74800),
             (83, 4, 'Collagen one', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447432_557.webp', 'catalogo/culturafit/prod_1790447432_557.webp', 447, 447, 63648),
-            (84, 4, 'Bcaa 1 kg', 0.00::numeric, 120.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447531_226.webp', 'catalogo/culturafit/prod_1790447531_226.webp', 245, 500, 80586),
-            (85, 4, 'Bcaa 500 gr 85.00', 0.00::numeric, 85.00::numeric, 1::numeric, true, '/uploads/catalogo/culturafit/prod_1790447644_774.webp', 'catalogo/culturafit/prod_1790447644_774.webp', 447, 447, 62646),
             (86, 4, 'One pre 500 gr', 0.00::numeric, 85.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447701_983.webp', 'catalogo/culturafit/prod_1790447701_983.webp', 354, 500, 103322),
             (87, 4, 'One pre 1 kg', 0.00::numeric, 110.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447749_564.webp', 'catalogo/culturafit/prod_1790447749_564.webp', 500, 500, 88762),
-            (88, 4, 'Pro Mass XL 5kg', 0.00::numeric, 200.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447802_741.webp', 'catalogo/culturafit/prod_1790447802_741.webp', 486, 500, 120316),
-            (89, 4, '100%Whey 1kg', 0.00::numeric, 100.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447860_795.webp', 'catalogo/culturafit/prod_1790447860_795.webp', 334, 500, 52868),
-            (90, 4, '100 %whey 3 kg', 0.00::numeric, 160.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447905_493.webp', 'catalogo/culturafit/prod_1790447905_493.webp', 500, 500, 109960),
-            (91, 4, 'Iso pro 1 kg', 0.00::numeric, 110.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447949_325.webp', 'catalogo/culturafit/prod_1790447949_325.webp', 500, 500, 107948),
-            (92, 4, 'Iso Pro 3 kg', 0.00::numeric, 230.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790447991_420.webp', 'catalogo/culturafit/prod_1790447991_420.webp', 500, 500, 117386),
-            (93, 4, 'Hydro 2.5 lb', 0.00::numeric, 220.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790448299_878.webp', 'catalogo/culturafit/prod_1790448299_878.webp', 315, 500, 108050),
-            (94, 4, 'Hydro 5.5 lb', 0.00::numeric, 320.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790448355_586.webp', 'catalogo/culturafit/prod_1790448355_586.webp', 405, 500, 147768),
-            (95, 4, 'Supreme mass', 0.00::numeric, 180.00::numeric, 3::numeric, true, '/uploads/catalogo/culturafit/prod_1790448515_878.webp', 'catalogo/culturafit/prod_1790448515_878.webp', 340, 500, 75542),
-            (96, 17, 'BATIDO PROTEICO', 10.00::numeric, 13.00::numeric, 8::numeric, true, NULL::text, NULL::text, NULL::smallint, NULL::smallint, NULL::integer),
-            (97, 18, 'PRO STAR WEY 5LB', 120.00::numeric, 150.00::numeric, 20::numeric, true, NULL::text, NULL::text, NULL::smallint, NULL::smallint, NULL::integer)
+            (96, 17, 'BATIDO PROTEICO', 10.00::numeric, 13.00::numeric, 8::numeric, true, NULL::text, NULL::text, NULL::smallint, NULL::smallint, NULL::integer)
         ) AS p(legacy_id, cat_id, nombre, pc, pv, stock_inicial, activo, img_url, img_key, ancho, alto, peso_bytes)
     LOOP
         v_sku_cod := 'CF-REAL-' || lpad(r_prod.legacy_id::text, 3, '0');
@@ -218,5 +188,147 @@ BEGIN
     END IF;
 
     RAISE NOTICE 'Seed catálogo real CULTURAFIT aplicado (empresa %)', v_empresa;
+END;
+$$;
+
+-- =============================================================================
+-- Reorganización del catálogo (requiere la migración 024):
+--   · Categoría = tipo de producto (Proteínas, Creatinas, Pre-entrenos…)
+--   · Marca en la tabla marcas
+--   · Procedencia NACIONAL / IMPORTADO (NULL = por confirmar)
+-- Las categorías antiguas con nombre de marca quedan retiradas si se vacían.
+-- =============================================================================
+DO $$
+DECLARE
+    v_empresa uuid;
+    r         record;
+    v_cat     uuid;
+    v_marca   uuid;
+BEGIN
+    SELECT id INTO v_empresa FROM empresas WHERE ruc = '20000000001' AND activo ORDER BY created_at LIMIT 1;
+    IF v_empresa IS NULL THEN
+        SELECT id INTO v_empresa FROM empresas WHERE activo ORDER BY created_at LIMIT 1;
+    END IF;
+    IF v_empresa IS NULL THEN
+        RETURN;
+    END IF;
+
+    -- Categorías por tipo de producto
+    FOR r IN SELECT * FROM (VALUES
+        ('PROTEÍNAS', 1, true), ('CREATINAS', 2, true), ('GANADORES DE PESO', 3, true), ('PRE-ENTRENOS', 4, true),
+        ('QUEMADORES', 5, false), ('AMINOÁCIDOS', 6, false), ('CARBOHIDRATOS', 7, false),
+        ('POTENCIADORES DE TESTOSTERONA', 8, false), ('VITAMINAS Y SALUD', 9, false), ('BEBIDAS', 10, false)
+    ) AS c(nombre, orden, favorito) LOOP
+        IF NOT EXISTS (SELECT 1 FROM categorias WHERE empresa_id = v_empresa AND f_normalizar(nombre) = f_normalizar(r.nombre) AND deleted_at IS NULL) THEN
+            INSERT INTO categorias (empresa_id, nombre, orden, favorito) VALUES (v_empresa, r.nombre, r.orden, r.favorito);
+        END IF;
+    END LOOP;
+
+    -- Marcas
+    FOR r IN SELECT * FROM (VALUES
+        ('UNIVERSE NUTRITION'), ('INNOVATE NUTRITION'), ('ADN'), ('FITFEM'), ('LEVEL PRO'), ('YAVA LABS'),
+        ('DRAGON PHARMA'), ('ULTIMATE NUTRITION'), ('OPTIMUM NUTRITION'), ('RONNIE COLEMAN'), ('DYMATIZE'),
+        ('APPLIED NUTRITION'), ('INSANE LABS'), ('KEVIN LEVRONE'), ('SCITEC NUTRITION'), ('PROSUPPS'),
+        ('CELLUCOR'), ('NUTREX')
+    ) AS m(nombre) LOOP
+        IF NOT EXISTS (SELECT 1 FROM marcas WHERE empresa_id = v_empresa AND f_normalizar(nombre) = f_normalizar(r.nombre) AND deleted_at IS NULL) THEN
+            INSERT INTO marcas (empresa_id, nombre) VALUES (v_empresa, r.nombre);
+        END IF;
+    END LOOP;
+
+    -- Producto (por código legado) → categoría, marca, procedencia
+    FOR r IN SELECT * FROM (VALUES
+        (1, 'CREATINAS', 'LEVEL PRO', NULL), (2, 'CREATINAS', 'LEVEL PRO', NULL),
+        (3, 'CREATINAS', 'UNIVERSE NUTRITION', 'NACIONAL'), (4, 'CREATINAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (5, 'CREATINAS', 'INSANE LABS', 'IMPORTADO'),
+        (6, 'CREATINAS', 'RONNIE COLEMAN', 'IMPORTADO'), (7, 'CREATINAS', 'RONNIE COLEMAN', 'IMPORTADO'),
+        (8, 'CREATINAS', 'YAVA LABS', NULL),
+        (9, 'CREATINAS', 'DRAGON PHARMA', 'IMPORTADO'), (10, 'CREATINAS', 'DRAGON PHARMA', 'IMPORTADO'),
+        (11, 'CREATINAS', 'DYMATIZE', 'IMPORTADO'),
+        (12, 'CREATINAS', 'KEVIN LEVRONE', 'IMPORTADO'), (13, 'CREATINAS', 'KEVIN LEVRONE', 'IMPORTADO'),
+        (14, 'CREATINAS', 'ULTIMATE NUTRITION', 'IMPORTADO'), (15, 'CREATINAS', 'ULTIMATE NUTRITION', 'IMPORTADO'),
+        (16, 'CREATINAS', 'ULTIMATE NUTRITION', 'IMPORTADO'), (17, 'CREATINAS', 'ULTIMATE NUTRITION', 'IMPORTADO'),
+        (19, 'CREATINAS', 'APPLIED NUTRITION', 'IMPORTADO'), (20, 'CREATINAS', 'APPLIED NUTRITION', 'IMPORTADO'),
+        (21, 'CREATINAS', 'APPLIED NUTRITION', 'IMPORTADO'), (22, 'CREATINAS', 'APPLIED NUTRITION', 'IMPORTADO'),
+        (23, 'CREATINAS', 'OPTIMUM NUTRITION', 'IMPORTADO'), (24, 'CREATINAS', 'OPTIMUM NUTRITION', 'IMPORTADO'),
+        (25, 'CREATINAS', 'OPTIMUM NUTRITION', 'IMPORTADO'),
+        (27, 'CREATINAS', 'INNOVATE NUTRITION', 'NACIONAL'),
+        (28, 'CREATINAS', 'SCITEC NUTRITION', 'IMPORTADO'),
+        (30, 'QUEMADORES', 'NUTREX', 'IMPORTADO'), (31, 'QUEMADORES', 'NUTREX', 'IMPORTADO'),
+        (32, 'QUEMADORES', 'DRAGON PHARMA', 'IMPORTADO'), (33, 'QUEMADORES', 'KEVIN LEVRONE', 'IMPORTADO'),
+        (34, 'QUEMADORES', 'DRAGON PHARMA', 'IMPORTADO'), (36, 'QUEMADORES', 'LEVEL PRO', NULL),
+        (38, 'QUEMADORES', 'NUTREX', 'IMPORTADO'), (40, 'QUEMADORES', 'ULTIMATE NUTRITION', 'IMPORTADO'),
+        (41, 'PRE-ENTRENOS', 'INSANE LABS', 'IMPORTADO'), (44, 'PRE-ENTRENOS', 'INSANE LABS', 'IMPORTADO'),
+        (42, 'POTENCIADORES DE TESTOSTERONA', 'INSANE LABS', 'IMPORTADO'),
+        (43, 'POTENCIADORES DE TESTOSTERONA', 'INSANE LABS', 'IMPORTADO'),
+        (45, 'PRE-ENTRENOS', 'INSANE LABS', 'IMPORTADO'), (47, 'PRE-ENTRENOS', 'PROSUPPS', 'IMPORTADO'),
+        (48, 'PRE-ENTRENOS', 'LEVEL PRO', NULL),
+        (49, 'PRE-ENTRENOS', 'UNIVERSE NUTRITION', 'NACIONAL'), (50, 'PRE-ENTRENOS', NULL, NULL),
+        (51, 'PRE-ENTRENOS', NULL, NULL), (52, 'PRE-ENTRENOS', NULL, NULL),
+        (53, 'PRE-ENTRENOS', 'CELLUCOR', 'IMPORTADO'), (54, 'PRE-ENTRENOS', 'CELLUCOR', 'IMPORTADO'),
+        (55, 'PRE-ENTRENOS', NULL, NULL),
+        (56, 'GANADORES DE PESO', 'UNIVERSE NUTRITION', 'NACIONAL'), (57, 'GANADORES DE PESO', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (58, 'GANADORES DE PESO', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (59, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (60, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'), (61, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (62, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (63, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'), (64, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (65, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (66, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'), (67, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (68, 'PROTEÍNAS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (69, 'PROTEÍNAS', 'FITFEM', 'NACIONAL'), (70, 'PROTEÍNAS', 'FITFEM', 'NACIONAL'),
+        (71, 'CARBOHIDRATOS', 'UNIVERSE NUTRITION', 'NACIONAL'), (72, 'CARBOHIDRATOS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (73, 'CARBOHIDRATOS', 'UNIVERSE NUTRITION', 'NACIONAL'),
+        (74, 'GANADORES DE PESO', 'ADN', 'NACIONAL'), (75, 'GANADORES DE PESO', 'ADN', 'NACIONAL'),
+        (88, 'GANADORES DE PESO', 'ADN', 'NACIONAL'),
+        (76, 'GANADORES DE PESO', 'INNOVATE NUTRITION', 'NACIONAL'), (77, 'PROTEÍNAS', 'INNOVATE NUTRITION', 'NACIONAL'),
+        (78, 'POTENCIADORES DE TESTOSTERONA', NULL, 'NACIONAL'),
+        (79, 'PROTEÍNAS', 'INNOVATE NUTRITION', 'NACIONAL'), (80, 'PROTEÍNAS', 'INNOVATE NUTRITION', 'NACIONAL'),
+        (81, 'PROTEÍNAS', NULL, 'NACIONAL'),
+        (82, 'GANADORES DE PESO', 'INNOVATE NUTRITION', 'NACIONAL'),
+        (83, 'VITAMINAS Y SALUD', 'INNOVATE NUTRITION', 'NACIONAL'),
+        (84, 'AMINOÁCIDOS', NULL, 'NACIONAL'), (85, 'AMINOÁCIDOS', NULL, 'NACIONAL'),
+        (86, 'PRE-ENTRENOS', 'INNOVATE NUTRITION', 'NACIONAL'), (87, 'PRE-ENTRENOS', 'INNOVATE NUTRITION', 'NACIONAL'),
+        (89, 'PROTEÍNAS', NULL, 'NACIONAL'), (90, 'PROTEÍNAS', NULL, 'NACIONAL'),
+        (91, 'PROTEÍNAS', 'ADN', 'NACIONAL'), (92, 'PROTEÍNAS', 'ADN', 'NACIONAL'),
+        (93, 'PROTEÍNAS', NULL, 'NACIONAL'), (94, 'PROTEÍNAS', NULL, 'NACIONAL'),
+        (95, 'GANADORES DE PESO', NULL, 'NACIONAL'),
+        (96, 'BEBIDAS', NULL, NULL),
+        (97, 'PROTEÍNAS', 'ULTIMATE NUTRITION', 'IMPORTADO')
+    ) AS x(legacy_id, categoria, marca, procedencia) LOOP
+        SELECT id INTO v_cat FROM categorias
+         WHERE empresa_id = v_empresa AND f_normalizar(nombre) = f_normalizar(r.categoria) AND deleted_at IS NULL LIMIT 1;
+        v_marca := NULL;
+        IF r.marca IS NOT NULL THEN
+            SELECT id INTO v_marca FROM marcas
+             WHERE empresa_id = v_empresa AND f_normalizar(nombre) = f_normalizar(r.marca) AND deleted_at IS NULL LIMIT 1;
+        END IF;
+        -- Solo completa lo que falta o lo que venía del esquema antiguo: no pisa una
+        -- marca o procedencia que el usuario ya haya corregido desde el panel.
+        UPDATE productos p
+           SET categoria_id = v_cat,
+               marca_id     = coalesce(p.marca_id, v_marca),
+               procedencia  = coalesce(p.procedencia, r.procedencia),
+               updated_at   = now()
+          FROM producto_variantes v
+         WHERE v.producto_id = p.id AND p.empresa_id = v_empresa AND p.deleted_at IS NULL
+           AND v.codigo = 'CF-REAL-' || lpad(r.legacy_id::text, 3, '0')
+           AND (p.categoria_id IS DISTINCT FROM v_cat
+                OR (p.marca_id IS NULL AND v_marca IS NOT NULL)
+                OR (p.procedencia IS NULL AND r.procedencia IS NOT NULL));
+    END LOOP;
+
+    -- Retira las categorías antiguas (marcas u origen usados como categoría) ya vacías
+    UPDATE categorias c
+       SET deleted_at = now(), activo = false
+     WHERE c.empresa_id = v_empresa AND c.deleted_at IS NULL
+       AND f_normalizar(c.nombre) IN (SELECT f_normalizar(n) FROM unnest(ARRAY[
+           'Dragon Pharma', 'Ultimate Nutrition', 'Optimum Nutrition', '1.- Proteínas Nacionales', 'Roni Colleman',
+           'Lvl Pro', 'Dymatize', 'Applied Nutrition', 'C4', 'Innova Nutrition', 'Insane Labs', 'Kevin Levrone',
+           'Scitec Nutrition', 'Yava Labs', 'ProSupps', 'Pre-entrenos', 'JUGOS', 'PROTEINAS IMPORTADAS']) AS n)
+       AND f_normalizar(c.nombre) NOT IN (SELECT f_normalizar('PRE-ENTRENOS'))
+       AND NOT EXISTS (SELECT 1 FROM productos p WHERE p.categoria_id = c.id AND p.deleted_at IS NULL);
+
+    RAISE NOTICE 'Catálogo reorganizado por tipo, marca y procedencia (empresa %)', v_empresa;
 END;
 $$;

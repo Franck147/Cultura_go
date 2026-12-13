@@ -85,6 +85,8 @@ func CompletarTendenciaMensual(puntos []PuntoMensual, hasta time.Time, meses int
 
 type Repositorio interface {
 	Ventas(ctx context.Context, empresaID shared.ID, sucursales []shared.ID, fecha time.Time) (Ventas, error)
+	// VentasTurno: lo vendido por un usuario en una apertura de caja
+	VentasTurno(ctx context.Context, empresaID, turnoID, usuarioID shared.ID) (Ventas, error)
 	Cobros(ctx context.Context, empresaID shared.ID, sucursales []shared.ID, fecha time.Time) ([]CobroMetodo, error)
 	Tendencia(ctx context.Context, empresaID shared.ID, sucursales []shared.ID, desde, hasta time.Time) ([]PuntoTendencia, error)
 	TendenciaMensual(ctx context.Context, empresaID shared.ID, sucursales []shared.ID, desde, hasta time.Time) ([]PuntoMensual, error)

@@ -1378,6 +1378,9 @@ paths:
         - name: linea
           in: query
           schema: { $ref: '#/components/schemas/LineaProducto' }
+        - name: procedencia
+          in: query
+          schema: { $ref: '#/components/schemas/Procedencia' }
         - name: vendibles
           in: query
           description: Solo lo que se ofrece en el POS (excluye la línea INSUMO)
@@ -2056,6 +2059,10 @@ paths:
         - name: usuario_id
           in: query
           schema: { $ref: '#/components/schemas/Uuid' }
+        - name: turno_id
+          in: query
+          description: Solo ventas de una apertura de caja (el cajero, solo de las que él abrió)
+          schema: { $ref: '#/components/schemas/Uuid' }
         - name: con_saldo
           in: query
           description: Solo ventas al crédito con saldo pendiente
@@ -2135,6 +2142,52 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Venta' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /ventas/{id}/enlace-publico:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Ventas]
+      operationId: obtenerEnlacePublicoVenta
+      summary: Token del enlace público del ticket (para enviarlo al cliente por WhatsApp)
+      x-permiso: ventas.ver
+      parameters:
+        - $ref: '#/components/parameters/SucursalActiva'
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Token firmado; el ticket se ve en /t/{token} sin iniciar sesión
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /tickets/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string, minLength: 40, maxLength: 80, pattern: '^[A-Za-z0-9_-]+$' }
+    get:
+      tags: [Ventas]
+      operationId: obtenerTicketPublico
+      summary: Ticket de una venta para el cliente (enlace firmado, sin sesión)
+      security: []
+      responses:
+        default: { $ref: '#/components/responses/Error' }
+        '200':
+          description: Venta y datos de la empresa para mostrar o descargar el ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [venta, empresa]
+                properties:
+                  venta: { $ref: '#/components/schemas/Venta' }
+                  empresa: { $ref: '#/components/schemas/Empresa' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
   /ventas/{id}/pagos:
     parameters:
@@ -3669,6 +3722,10 @@ components:
       description: >
         GENERAL (tienda; los combos son tipo COMBO), BATIDO (tipo COMBO: su receta se descuenta al vender),
         POSTRE (tipo BIEN: su receta se consume al registrar una producción) o INSUMO (tipo BIEN, fuera del POS).
+    Procedencia:
+      type: string
+      enum: [NACIONAL, IMPORTADO]
+      description: Origen del suplemento (fabricado en Perú o importado)
     EstadoStock: { type: string, enum: [OK, BAJO, SIN_STOCK] }
     EstadoVenta: { type: string, enum: [COMPLETADA, ANULADA] }
     EstadoPago: { type: string, enum: [PAGADO, PARCIAL, PENDIENTE] }
@@ -4488,6 +4545,7 @@ components:
         id: { $ref: '#/components/schemas/Uuid' }
         tipo: { $ref: '#/components/schemas/TipoProducto' }
         linea: { $ref: '#/components/schemas/LineaProducto' }
+        procedencia: { $ref: '#/components/schemas/Procedencia', nullable: true }
         nombre: { type: string }
         nombre_corto: { type: string, nullable: true }
         descripcion: { type: string, nullable: true }
@@ -4594,6 +4652,7 @@ components:
       properties:
         tipo: { $ref: '#/components/schemas/TipoProducto' }
         linea: { $ref: '#/components/schemas/LineaProducto' }
+        procedencia: { $ref: '#/components/schemas/Procedencia' }
         nombre: { type: string, minLength: 2, maxLength: 150 }
         nombre_corto: { type: string, maxLength: 40 }
         descripcion: { type: string, maxLength: 2000 }
@@ -4624,6 +4683,8 @@ components:
         marca_id: { $ref: '#/components/schemas/Uuid' }
         quitar_categoria: { type: boolean, description: Deja el producto sin categoría }
         quitar_marca: { type: boolean, description: Deja el producto sin marca }
+        procedencia: { $ref: '#/components/schemas/Procedencia' }
+        quitar_procedencia: { type: boolean, description: Deja el producto sin procedencia }
         activo: { type: boolean }
         variantes:
           type: array

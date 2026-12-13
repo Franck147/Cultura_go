@@ -104,7 +104,7 @@ export function AnularVenta({ venta, onCerrar }: { venta: Venta; onCerrar: () =>
             <input type="checkbox" checked={reembolsar} onChange={(e) => setReembolsar(e.target.checked)} className="mt-0.5 size-4 accent-marca" />
             <span>
               Devolver al cliente lo cobrado ({soles(netoReembolso)}
-              {descuentoCaja > 0 ? `, descontando ${soles(descuentoCaja)} de descuento en caja` : ""}) como egreso del turno abierto.
+              {descuentoCaja > 0 ? `, descontando ${soles(descuentoCaja)} de descuento en caja` : ""}) como egreso de la caja abierta.
             </span>
           </label>
         )}

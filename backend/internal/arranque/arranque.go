@@ -137,7 +137,7 @@ func Construir(o Opciones) (*gin.Engine, error) {
 		Tx: tx, Clientes: postgres.NuevoClientesRepo(p), Consultor: consultorDNI})
 	ventasRepo := postgres.NuevoVentasRepo(p)
 	ventas := ventasapp.NuevoServicio(ventasapp.Dependencias{
-		Tx: tx, Ventas: ventasRepo, Caja: caja, CajaRepo: cajaRepo, Contexto: consultas, Empleados: empleados})
+		Tx: tx, Ventas: ventasRepo, Caja: caja, CajaRepo: cajaRepo, Contexto: consultas, Empleados: empleados, SecretoTicket: o.SecretoJWT})
 	cotizaciones := cotizacionesapp.NuevoServicio(cotizacionesapp.Dependencias{
 		Tx: tx, Cotizaciones: cotRepo, VentasRepo: ventasRepo, VentasSvc: ventas, Contexto: consultas})
 	cxp := cxpapp.NuevoServicio(cxpapp.Dependencias{
