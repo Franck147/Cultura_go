@@ -240,6 +240,8 @@ func NuevoRouter(d Dependencias) (*gin.Engine, error) {
 		api.POST("/ventas", h.Crear)
 		api.GET("/ventas/resumen", h.Resumen)
 		api.GET("/ventas/:id", h.Obtener)
+		api.GET("/ventas/:id/enlace-publico", h.EnlacePublico)
+		api.GET("/tickets/:token", h.TicketPublico)
 		api.POST("/ventas/:id/pagos", h.Abonar)
 		api.POST("/ventas/:id/anular", h.Anular)
 		api.POST("/ventas/:id/devoluciones", h.Devolver)

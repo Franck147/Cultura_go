@@ -19,11 +19,12 @@ func TestReportesJSONYCSV(t *testing.T) {
 	kc := como(cajero, "")
 	kal := como(almacen, "")
 
-	// Permisos: cajero no ve reportes; almacenero ve operativos pero no financieros
+	// Permisos: ni el cajero ni el almacenero (solo stock entre sucursales) ven reportes
 	esperarError(t, kc.llamar(t, http.MethodGet, "/reportes/ventas-diarias", nil), http.StatusForbidden, "SIN_PERMISO")
 	esperarError(t, kc.llamar(t, http.MethodGet, "/reportes/inventario-valorizado", nil), http.StatusForbidden, "SIN_PERMISO")
 	esperarError(t, kal.llamar(t, http.MethodGet, "/reportes/ventas-diarias", nil), http.StatusForbidden, "SIN_PERMISO")
-	esperar(t, kal.llamar(t, http.MethodGet, "/reportes/bajo-stock", nil), http.StatusOK)
+	esperarError(t, kal.llamar(t, http.MethodGet, "/reportes/bajo-stock", nil), http.StatusForbidden, "SIN_PERMISO")
+	esperarError(t, kal.llamar(t, http.MethodGet, "/reportes/inventario-valorizado", nil), http.StatusForbidden, "SIN_PERMISO")
 
 	// Preparar una venta y una compra en Sucursal 3 para poblar reportes
 	var cajas3 struct{ Data []openapi.Caja }
@@ -92,11 +93,6 @@ func TestReportesJSONYCSV(t *testing.T) {
 	ka.llamar(t, http.MethodGet, "/reportes/ventas-por-producto", nil).json(t, &vp)
 	if len(vp.Items) == 0 || vp.Items[0].UtilidadBruta == nil {
 		t.Errorf("reporte por producto debe incluir utilidad bruta para admin: %+v", vp)
-	}
-	var ivSinCostos openapi.ReporteInventarioValorizado
-	kal.llamar(t, http.MethodGet, "/reportes/inventario-valorizado", nil).json(t, &ivSinCostos)
-	if ivSinCostos.TotalValorizado == nil {
-		t.Errorf("almacenero con ver_costos debe ver TotalValorizado")
 	}
 
 	rutas := []string{

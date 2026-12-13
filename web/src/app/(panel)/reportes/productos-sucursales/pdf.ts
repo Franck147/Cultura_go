@@ -120,6 +120,24 @@ export async function generarPdfProductosSucursales(o: {
     y += altoFila;
   });
 
+  // Fila de totales: unidades por sucursal (sin combos calculados)
+  if (y + altoFila + 1 > alto - m - 6) {
+    doc.addPage();
+    cabeceraPagina(false);
+  }
+  doc.setFillColor(222, 236, 229);
+  doc.rect(m, y, util, altoFila + 1, "F");
+  doc.setFont("helvetica", "bold").setFontSize(fuente).setTextColor(20, 20, 20);
+  const sumas = o.sucursales.map((_, k) => o.filas.reduce((t, f) => t + (f.total == null ? 0 : f.porSucursal[k]), 0));
+  let xt = m;
+  cols.forEach((c, ci) => {
+    const esSede = ci >= 4 && ci < 4 + n;
+    const t = ci === 0 ? "Total unidades" : esSede ? num(sumas[ci - 4]) : ci === 4 + n ? num(sumas.reduce((a, b) => a + b, 0)) : "";
+    if (t) doc.text(t, c.derecha ? xt + c.w - 1 : xt + 1, y + 4.6, { align: c.derecha ? "right" : "left" });
+    xt += c.w;
+  });
+  doc.setFont("helvetica", "normal");
+
   const paginas = doc.getNumberOfPages();
   for (let p = 1; p <= paginas; p++) {
     doc.setPage(p);

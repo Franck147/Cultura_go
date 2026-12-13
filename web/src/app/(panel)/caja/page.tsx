@@ -2,20 +2,19 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownUp, CalendarCheck, CalendarX, Download, EyeOff, FileText, Lock, Pencil, Plus, Unlock } from "lucide-react";
-import { api, ok, ErrorApi } from "@/lib/api/cliente";
+import { ArrowDownUp, Download, EyeOff, FileText, Lock, Pencil, Plus, Unlock } from "lucide-react";
+import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
-import { AbrirJornada, AbrirTurno, AnularMovimiento, CerrarJornada, CerrarTurno, FormCaja, NuevoMovimiento } from "./acciones";
+import { AbrirTurno, AnularMovimiento, CerrarTurno, FormCaja, NuevoMovimiento } from "./acciones";
 import { ReporteCierre } from "./reporte-cierre";
 import { usePaginado, useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
-import { duracion, fecha, fechaHora, soles } from "@/lib/formato";
+import { fechaHora, soles } from "@/lib/formato";
 import { PaginaAnimada, PestanasAnimadas } from "@/components/animacion";
 import { Boton, Esqueleto, EsqueletoTabla, Encabezado, Insignia, Kpi, MensajeError, Tarjeta, Vacio, estiloCampo, estiloTabla } from "@/components/ui";
 
 const PESTANAS = [
-  { id: "turnos", etiqueta: "Cajas y turnos" },
-  { id: "jornadas", etiqueta: "Jornadas" },
+  { id: "turnos", etiqueta: "Caja y cierres" },
   { id: "movimientos", etiqueta: "Movimientos" },
 ] as const;
 
@@ -24,7 +23,7 @@ type Caja = components["schemas"]["Caja"];
 type Turno = components["schemas"]["Turno"];
 type Movimiento = components["schemas"]["MovimientoCaja"];
 type Dialogo =
-  | { tipo: "abrir-jornada" } | { tipo: "cerrar-jornada" } | { tipo: "caja"; caja?: Caja }
+  | { tipo: "caja"; caja?: Caja }
   | { tipo: "abrir-turno"; caja: Caja } | { tipo: "cerrar-turno"; turno: Turno } | { tipo: "movimiento"; turno: Turno }
   | { tipo: "anular"; movimiento: Movimiento };
 
@@ -36,17 +35,6 @@ export default function PaginaCaja() {
   const [pestana, setPestana] = useState<Pestana>("turnos");
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const cerrar = () => setDialogo(null);
-  const jornada = useQuery({
-    queryKey: ["jornada-actual", id],
-    queryFn: async () => {
-      try {
-        return await ok(api.GET("/jornadas/actual", { params: { header: cabecera } }));
-      } catch (e) {
-        if (e instanceof ErrorApi && e.status === 404) return null;
-        throw e;
-      }
-    },
-  });
   const kpis = useQuery({
     queryKey: ["cajas-kpis", id],
     queryFn: () => ok(api.GET("/cajas/kpis", { params: { header: cabecera } })),
@@ -62,16 +50,9 @@ export default function PaginaCaja() {
 
   return (
     <PaginaAnimada>
-      <Encabezado titulo="Caja" descripcion="Cajas registradoras, jornadas, turnos con arqueo y movimientos de efectivo" acciones={<>
+      <Encabezado titulo="Caja" descripcion="Apertura y cierre de caja con arqueo, y movimientos de efectivo" acciones={<>
         {puede("cajas.gestionar") && cajas.data && !tieneCajaActiva && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "caja" })}><Plus className="size-4" /> Nueva caja</Boton>}
-        {jornada.data === null && puede("jornadas.abrir") && <Boton onClick={() => setDialogo({ tipo: "abrir-jornada" })}><CalendarCheck className="size-4" /> Abrir jornada</Boton>}
-        {jornada.data && puede("jornadas.cerrar") && <Boton variante="secundario" onClick={() => setDialogo({ tipo: "cerrar-jornada" })}><CalendarX className="size-4" /> Cerrar jornada</Boton>}
       </>} />
-      {jornada.data !== undefined && (
-        <p className={`mb-4 rounded-lg px-4 py-2.5 text-sm ${jornada.data ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"}`}>
-          {jornada.data ? <>Jornada del {fecha(jornada.data.fecha_operacion)} abierta por {jornada.data.abierta_por.nombre} desde {fechaHora(jornada.data.abierta_en)}</> : "No hay jornada abierta: ábrela para poder abrir turnos y vender."}
-        </p>
-      )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {veFinanzas && <Kpi etiqueta="Cajas activas" valor={kpis.data?.cajas_totales ?? "…"} />}
         {veFinanzas && <Kpi etiqueta="Aperturas de hoy" valor={kpis.data?.aperturas_hoy ?? "…"} />}
@@ -82,11 +63,8 @@ export default function PaginaCaja() {
       <PestanasAnimadas pestanas={PESTANAS} activa={pestana} onCambiar={setPestana} idGrupo="caja" />
 
       {pestana === "turnos" && <CajasYTurnos onDialogo={setDialogo} />}
-      {pestana === "jornadas" && <Jornadas />}
       {pestana === "movimientos" && <Movimientos onAnular={(movimiento) => setDialogo({ tipo: "anular", movimiento })} />}
 
-      {dialogo?.tipo === "abrir-jornada" && <AbrirJornada onCerrar={cerrar} />}
-      {dialogo?.tipo === "cerrar-jornada" && jornada.data && <CerrarJornada jornada={jornada.data} onCerrar={cerrar} />}
       {dialogo?.tipo === "caja" && <FormCaja caja={dialogo.caja} onCerrar={cerrar} />}
       {dialogo?.tipo === "abrir-turno" && <AbrirTurno caja={dialogo.caja} onCerrar={cerrar} />}
       {dialogo?.tipo === "cerrar-turno" && <CerrarTurno turno={dialogo.turno} onCerrar={cerrar} />}
@@ -147,7 +125,7 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
                 <p className="font-semibold">{c.nombre}</p>
                 <p className="font-mono text-xs text-tenue">{c.codigo}</p>
               </div>
-              {!c.activo ? <Insignia>Inactiva</Insignia> : c.turno_abierto ? <Insignia tono="verde">Turno abierto</Insignia> : <Insignia tono="ambar">Cerrada</Insignia>}
+              {!c.activo ? <Insignia>Inactiva</Insignia> : c.turno_abierto ? <Insignia tono="verde">Abierta</Insignia> : <Insignia tono="ambar">Cerrada</Insignia>}
             </div>
             {c.turno_abierto && (
               <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
@@ -161,22 +139,22 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
               </dl>
             )}
             <div className="mt-4 flex flex-wrap gap-2 border-t border-borde pt-3">
-              {c.activo && !c.turno_abierto && puede("turnos.abrir") && <button className={botonChico} onClick={() => onDialogo({ tipo: "abrir-turno", caja: c })}><Unlock className="size-3.5" /> Abrir turno</button>}
+              {c.activo && !c.turno_abierto && puede("turnos.abrir") && <button className={botonChico} onClick={() => onDialogo({ tipo: "abrir-turno", caja: c })}><Unlock className="size-3.5" /> Abrir caja</button>}
               {c.turno_abierto && (puede("caja.ingreso") || puede("caja.egreso")) && <button className={botonChico} onClick={() => onDialogo({ tipo: "movimiento", turno: c.turno_abierto! })}><ArrowDownUp className="size-3.5" /> Ingreso / egreso</button>}
-              {c.turno_abierto && puede("turnos.cerrar") && <button className={botonChico} onClick={() => onDialogo({ tipo: "cerrar-turno", turno: c.turno_abierto! })}><Lock className="size-3.5" /> Cerrar turno</button>}
+              {c.turno_abierto && puede("turnos.cerrar") && <button className={botonChico} onClick={() => onDialogo({ tipo: "cerrar-turno", turno: c.turno_abierto! })}><Lock className="size-3.5" /> Cerrar caja</button>}
               {puede("cajas.gestionar") && <button className={`${botonChico} ml-auto`} onClick={() => onDialogo({ tipo: "caja", caja: c })} aria-label={`Editar ${c.nombre}`}><Pencil className="size-3.5" /></button>}
             </div>
           </div>
         ))}
       </div>
 
-      <Tarjeta titulo="Turnos y cierres de caja" acciones={
+      <Tarjeta titulo="Aperturas y cierres de caja" acciones={
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <select aria-label="Caja" value={cajaId} onChange={(e) => setCajaId(e.target.value)} className={estiloCampo}>
             <option value="">Todas las cajas</option>
             {(cajas.data?.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           </select>
-          <select aria-label="Estado del turno" value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)} className={estiloCampo}>
+          <select aria-label="Estado de la caja" value={estado} onChange={(e) => setEstado(e.target.value as typeof estado)} className={estiloCampo}>
             <option value="">Todos</option><option value="ABIERTO">Abiertos</option><option value="CERRADO">Cerrados</option>
           </select>
           <input type="date" aria-label="Desde" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className={estiloCampo} />
@@ -184,8 +162,8 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
           <Boton variante="secundario" onClick={exportarCsv} disabled={turnos.filas.length === 0}><Download className="size-4" /> CSV</Boton>
         </div>
       }>
-        {!supervisa && <p className="mb-4 text-xs text-tenue">Cierre ciego: el esperado de los turnos abiertos solo lo ven los supervisores.</p>}
-        {turnos.isPending ? <EsqueletoTabla /> : turnos.error ? <MensajeError error={turnos.error} /> : turnos.filas.length === 0 ? <Vacio texto="Sin turnos" /> : (
+        {!supervisa && <p className="mb-4 text-xs text-tenue">Cierre ciego: el esperado de la caja abierta solo lo ven los supervisores.</p>}
+        {turnos.isPending ? <EsqueletoTabla /> : turnos.error ? <MensajeError error={turnos.error} /> : turnos.filas.length === 0 ? <Vacio texto="Aún no hay aperturas de caja" /> : (
           <div className={estiloTabla.contenedor}>
             <table className={estiloTabla.tabla}>
               <thead><tr>
@@ -231,42 +209,6 @@ function CajasYTurnos({ onDialogo }: { onDialogo: (d: Dialogo) => void }) {
       </Tarjeta>
       {reporte && <ReporteCierre turno={reporte} onCerrar={() => setReporte(null)} />}
     </div>
-  );
-}
-
-function Jornadas() {
-  const { id, cabecera } = useSucursal();
-  const jornadas = usePaginado(["jornadas", id], (cursor) =>
-    ok(api.GET("/jornadas", { params: { header: cabecera, query: { limit: 20, cursor } } })),
-  );
-  return (
-    <Tarjeta titulo="Jornadas de la sucursal">
-      {jornadas.isPending ? <EsqueletoTabla /> : jornadas.error ? <MensajeError error={jornadas.error} /> : jornadas.filas.length === 0 ? <Vacio texto="Sin jornadas" /> : (
-        <div className={estiloTabla.contenedor}>
-          <table className={estiloTabla.tabla}>
-            <thead><tr>
-              <th className={estiloTabla.th}>Día</th><th className={estiloTabla.th}>Estado</th><th className={estiloTabla.th}>Abierta por</th><th className={estiloTabla.th}>Duración</th>
-              <th className={`${estiloTabla.th} text-right`}>Ventas</th><th className={`${estiloTabla.th} text-right`}>Total vendido</th><th className={`${estiloTabla.th} text-right`}>Ingresos</th><th className={`${estiloTabla.th} text-right`}>Egresos</th>
-            </tr></thead>
-            <tbody>
-              {jornadas.filas.map((j) => (
-                <tr key={j.id} className={estiloTabla.fila}>
-                  <td className={estiloTabla.td}>{fecha(j.fecha_operacion)}</td>
-                  <td className={estiloTabla.td}>{j.estado === "ABIERTA" ? <Insignia tono="verde">Abierta</Insignia> : <Insignia>Cerrada</Insignia>}</td>
-                  <td className={estiloTabla.td}>{j.abierta_por.nombre}<p className="text-xs text-tenue">{fechaHora(j.abierta_en)}</p></td>
-                  <td className={estiloTabla.td}>{duracion(j.duracion_segundos)}</td>
-                  <td className={`${estiloTabla.td} text-right tabular-nums`}>{j.cantidad_ventas}</td>
-                  <td className={`${estiloTabla.td} text-right tabular-nums font-medium`}>{soles(j.total_ventas)}</td>
-                  <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(j.total_ingresos)}</td>
-                  <td className={`${estiloTabla.td} text-right tabular-nums`}>{soles(j.total_egresos)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {jornadas.hasNextPage && <div className="flex justify-center p-4"><Boton variante="secundario" onClick={() => jornadas.fetchNextPage()}>Cargar más</Boton></div>}
-        </div>
-      )}
-    </Tarjeta>
   );
 }
 

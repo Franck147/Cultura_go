@@ -6,6 +6,7 @@ package catalogo
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -69,8 +70,18 @@ type CambiosCategoria struct {
 	Orden                             *int
 }
 
+// mayusculas: categorías y marcas se guardan en mayúsculas para que el catálogo
+// no tenga duplicados como "Optimum" y "OPTIMUM".
+func mayusculas(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := strings.ToUpper(strings.TrimSpace(*p))
+	return &v
+}
+
 func aplicarCategoria(c *domain.Categoria, k CambiosCategoria) {
-	asignar(&c.Nombre, k.Nombre)
+	asignar(&c.Nombre, mayusculas(k.Nombre))
 	asignar(&c.Descripcion, k.Descripcion)
 	asignar(&c.Color, k.Color)
 	asignar(&c.Icono, k.Icono)
@@ -159,7 +170,7 @@ func (s *Servicio) GuardarMarca(ctx context.Context, id *shared.ID, k CambiosMar
 				return err
 			}
 		}
-		asignar(&m.Nombre, k.Nombre)
+		asignar(&m.Nombre, mayusculas(k.Nombre))
 		asignar(&m.Descripcion, k.Descripcion)
 		asignar(&m.LogoURL, k.LogoURL)
 		asignar(&m.Activo, k.Activo)
@@ -363,24 +374,24 @@ type ComponenteCmd struct {
 }
 
 type VarianteCmd struct {
-	ID                *shared.ID
-	Codigo, Nombre    *string
-	ValorIDs          *[]shared.ID
-	PrecioVenta       shared.Decimal
-	PrecioMinimo      *shared.Decimal
-	CostoReferencial  *shared.Decimal
-	CodigosBarra      *[]string
-	SkuID             *shared.ID
-	FactorSku         *shared.Decimal
-	ControlaLotes     *bool
-	Componentes       *[]ComponenteCmd
-	Receta            *[]ComponenteCmd
-	PreciosSucursal   *[]domain.PrecioSucursal
+	ID               *shared.ID
+	Codigo, Nombre   *string
+	ValorIDs         *[]shared.ID
+	PrecioVenta      shared.Decimal
+	PrecioMinimo     *shared.Decimal
+	CostoReferencial *shared.Decimal
+	CodigosBarra     *[]string
+	SkuID            *shared.ID
+	FactorSku        *shared.Decimal
+	ControlaLotes    *bool
+	Componentes      *[]ComponenteCmd
+	Receta           *[]ComponenteCmd
+	PreciosSucursal  *[]domain.PrecioSucursal
 	// QuitarPreciosSucursal: sucursales que vuelven al precio general.
 	QuitarPreciosSucursal []shared.ID
-	InventarioInicial []InventarioInicial
-	EsPrincipal       *bool
-	Activo            *bool
+	InventarioInicial     []InventarioInicial
+	EsPrincipal           *bool
+	Activo                *bool
 }
 
 type ImagenCmd struct {
@@ -397,6 +408,8 @@ type ProductoCmd struct {
 	Rendimiento                      *shared.Decimal
 	CategoriaID, MarcaID             *shared.ID
 	QuitarCategoria, QuitarMarca     bool
+	Procedencia                      *string
+	QuitarProcedencia                bool
 	UnidadMedida                     *string
 	Activo                           *bool
 	Variantes                        []VarianteCmd
@@ -740,6 +753,10 @@ func aplicarCabecera(p *domain.Producto, c ProductoCmd) {
 	}
 	if c.QuitarMarca {
 		p.MarcaID = nil
+	}
+	asignar(&p.Procedencia, c.Procedencia)
+	if c.QuitarProcedencia {
+		p.Procedencia = ""
 	}
 }
 

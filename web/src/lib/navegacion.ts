@@ -25,6 +25,10 @@ import {
 
 export type Puede = (permiso: string) => boolean;
 
+/** Catálogo (productos, combos, batidos, postres, insumos): quien vende o gestiona productos. El almacenero solo ve Inventario. */
+const veCatalogo: (puede: Puede) => boolean = (puede) =>
+  puede("productos.ver") && (puede("ventas.crear") || puede("productos.crear") || puede("productos.editar"));
+
 export type ItemMenu = {
   href: string;
   etiqueta: string;
@@ -55,7 +59,7 @@ export const MENU_SECCIONES: SeccionMenu[] = [
     id: "caja",
     etiqueta: "Caja & facturación",
     items: [
-      { href: "/caja", etiqueta: "Control de caja", icono: Wallet, visible: (puede) => puede("turnos.ver") || puede("jornadas.ver") },
+      { href: "/caja", etiqueta: "Control de caja", icono: Wallet, visible: (puede) => puede("jornadas.cerrar") }, // el cajero abre y cierra desde Inicio
       { href: "/vender", etiqueta: "Punto de venta", icono: ShoppingCart, visible: (puede) => puede("ventas.crear") },
       { href: "/ventas", etiqueta: "Historial de ventas", icono: Receipt, visible: (puede) => puede("ventas.ver") },
       { href: "/gastos", etiqueta: "Gastos y salidas", icono: WalletCards, visible: (puede) => puede("turnos.ver") },
@@ -65,11 +69,11 @@ export const MENU_SECCIONES: SeccionMenu[] = [
     id: "productos",
     etiqueta: "Productos & preparados",
     items: [
-      { href: "/productos", etiqueta: "Productos", icono: Package, visible: (puede) => puede("productos.ver") },
-      { href: "/combos", etiqueta: "Combos", icono: PackageOpen, visible: (puede) => puede("productos.ver") },
-      { href: "/batidos", etiqueta: "Batidos", icono: CupSoda, visible: (puede) => puede("productos.ver") },
-      { href: "/postres", etiqueta: "Postres", icono: CakeSlice, visible: (puede) => puede("productos.ver") },
-      { href: "/insumos", etiqueta: "Insumos", icono: Wheat, visible: (puede) => puede("productos.ver") && puede("inventario.ver") },
+      { href: "/productos", etiqueta: "Productos", icono: Package, visible: veCatalogo },
+      { href: "/combos", etiqueta: "Combos", icono: PackageOpen, visible: veCatalogo },
+      { href: "/batidos", etiqueta: "Batidos", icono: CupSoda, visible: veCatalogo },
+      { href: "/postres", etiqueta: "Postres", icono: CakeSlice, visible: veCatalogo },
+      { href: "/insumos", etiqueta: "Insumos", icono: Wheat, visible: (puede) => veCatalogo(puede) && puede("inventario.ver") },
       { href: "/inventario", etiqueta: "Inventario", icono: Boxes, visible: (puede) => puede("inventario.ver") },
     ],
   },

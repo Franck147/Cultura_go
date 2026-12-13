@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -490,7 +491,17 @@ func (r *ReportesRepo) ResumenFinanciero(ctx context.Context, f reportes.FiltroR
 		res.TicketPromedio = shared.RedondearMoneda(res.VentasNetas.Div(shared.DecimalEntero(res.CantidadVentas)))
 	}
 	res.TotalGastos = res.GastosOperativos.Add(descEnGasto)
-	res.UtilidadNeta = res.VentasNetas.Sub(res.GastosOperativos)
+	// La utilidad descuenta el costo de lo vendido (menos lo devuelto que volvió
+	// al stock). Antes solo restaba los gastos y el margen salía cerca del 100 %.
+	// Filtrando por método de pago es una vista de cobros: no se imputa costo.
+	var costoVentas shared.Decimal
+	if f.MetodoPagoID == nil {
+		var err error
+		if costoVentas, err = costoDeVentas(ctx, db, f.EmpresaID, f.Sucursales, f.Desde, f.Hasta, f.UsuarioID); err != nil {
+			return res, err
+		}
+	}
+	res.UtilidadNeta = shared.RedondearMoneda(res.VentasNetas.Sub(costoVentas).Sub(res.GastosOperativos))
 	if res.VentasNetas.IsPositive() {
 		pct := res.UtilidadNeta.Div(res.VentasNetas).InexactFloat64() * 100
 		res.MargenRentabilidad = math.Round(pct*100) / 100
@@ -616,14 +627,22 @@ func (r *ReportesRepo) ResumenFinanciero(ctx context.Context, f reportes.FiltroR
 		var x reportes.CajeroRendimientoItem
 		err := row.Scan(&x.UsuarioID, &x.Nombre, &x.Email, &x.Rol, &x.CantidadVentas, &x.TotalRecaudado,
 			&x.TicketPromedio, &x.Efectivo, &x.Tarjeta, &x.YapePlin, &x.Transferencia, &x.Otros)
-		if sumVentas.IsPositive() {
-			pct := x.TotalRecaudado.Div(sumVentas).InexactFloat64() * 100
-			x.ParticipacionPorc = math.Round(pct*100) / 100
-		}
 		return x, err
 	})
 	if err != nil {
 		return res, Traducir(err)
+	}
+	// La participación se mide sobre lo recaudado por todos (misma base que cada
+	// fila); sobre las ventas netas superaba el 100 % cuando había devoluciones.
+	var totalRecaudado shared.Decimal
+	for _, x := range res.PorCajero {
+		totalRecaudado = totalRecaudado.Add(x.TotalRecaudado)
+	}
+	if totalRecaudado.IsPositive() {
+		for i := range res.PorCajero {
+			pct := res.PorCajero[i].TotalRecaudado.Div(totalRecaudado).InexactFloat64() * 100
+			res.PorCajero[i].ParticipacionPorc = math.Round(pct*100) / 100
+		}
 	}
 
 	// Listado de tickets
@@ -1268,4 +1287,26 @@ func (r *ReportesRepo) CuentasPorPagar(ctx context.Context, f reportes.FiltroRan
 			&x.FechaEmision, &x.FechaVencimiento, &x.Estado, &x.MontoTotal, &x.MontoPagado, &x.Saldo)
 	})
 	return res, Traducir(err)
+}
+
+// costoDeVentas: costo de lo vendido en el rango (ventas completadas, menos lo
+// devuelto que volvió al stock). Lo usan el resumen financiero y el dashboard.
+func costoDeVentas(ctx context.Context, db DBTX, empresaID shared.ID, sucursales []shared.ID, desde, hasta time.Time, usuarioID *shared.ID) (shared.Decimal, error) {
+	var costo shared.Decimal
+	err := db.QueryRow(ctx,
+		`SELECT coalesce(sum((d.cantidad - coalesce(dv.devuelto, 0)) * coalesce(d.costo_unitario, 0)), 0)
+		   FROM venta_detalles d
+		   JOIN ventas v ON v.id = d.venta_id
+		   LEFT JOIN LATERAL (
+		        SELECT sum(dd.cantidad) AS devuelto
+		          FROM devolucion_detalles dd
+		          JOIN devoluciones de ON de.id = dd.devolucion_id
+		         WHERE dd.venta_detalle_id = d.id AND dd.reintegra_stock
+		           AND de.estado = 'REGISTRADA' AND de.tipo <> 'ANULACION'
+		   ) dv ON true
+		  WHERE v.empresa_id = $1 AND v.sucursal_id = ANY($2) AND v.estado = 'COMPLETADA'
+		    AND v.fecha_negocio BETWEEN $3::date AND $4::date
+		    AND ($5::uuid IS NULL OR v.usuario_id = $5::uuid)`,
+		empresaID, sucursales, desde, hasta, usuarioID).Scan(&costo)
+	return costo, Traducir(err)
 }

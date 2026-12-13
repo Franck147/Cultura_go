@@ -474,7 +474,8 @@ func (s *Servicio) SucursalesLista(ctx context.Context, todas bool) ([]Sucursal,
 	if err != nil {
 		return nil, err
 	}
-	if todas && a.Tiene("sucursales.gestionar") {
+	// Quien transfiere stock necesita ver todas las sedes como destino
+	if todas && (a.Tiene("sucursales.gestionar") || a.Tiene("inventario.transferir")) {
 		return s.cfg.TodasSucursales(ctx, a.EmpresaID)
 	}
 	e, err := s.empleados.PorUsuarioYEmpresa(ctx, a.UsuarioID, a.EmpresaID)

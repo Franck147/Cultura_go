@@ -385,6 +385,7 @@ type Repositorio interface {
 	Stock(ctx context.Context, f FiltroStock) ([]StockVariante, string, error)
 	StockGlobal(ctx context.Context, f FiltroStockGlobal) ([]StockGlobalItem, string, error)
 	StockProductoSucursales(ctx context.Context, empresaID, productoID shared.ID, sucursales []shared.ID) (StockProductoSucursales, error)
+	SucursalesActivas(ctx context.Context, empresaID shared.ID) ([]shared.ID, error)
 	// ConfigurarStock: un campo nil conserva su valor actual.
 	ConfigurarStock(ctx context.Context, empresaID, sucursalID, skuID shared.ID, minimo, maximo *shared.Decimal, ubicacion *string) (StockConfig, error)
 	Kardex(ctx context.Context, f FiltroKardex) ([]MovimientoKardex, string, error)

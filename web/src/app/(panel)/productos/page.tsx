@@ -38,6 +38,7 @@ function ProductosContenido() {
   const [estado, setEstado] = useState<EstadoStock | "">("");
   const [categoriaId, setCategoriaId] = useState("");
   const [marcaId, setMarcaId] = useState("");
+  const [procedencia, setProcedencia] = useState<"" | "NACIONAL" | "IMPORTADO">("");
 
   const kpis = useQuery({
     queryKey: ["productos-kpis", id],
@@ -46,7 +47,7 @@ function ProductosContenido() {
   const categorias = useQuery({ queryKey: ["categorias", "activas"], queryFn: () => ok(api.GET("/categorias", { params: { query: { activo: true } } })) });
   const marcas = useQuery({ queryKey: ["marcas", "activas"], queryFn: () => ok(api.GET("/marcas", { params: { query: { activo: true } } })) });
 
-  const lista = usePaginado(["productos", id, busqueda, estado, categoriaId, marcaId], (cursor) =>
+  const lista = usePaginado(["productos", id, busqueda, estado, categoriaId, marcaId, procedencia], (cursor) =>
     ok(api.GET("/productos", {
       params: {
         header: cabecera,
@@ -55,6 +56,7 @@ function ProductosContenido() {
           estado_stock: estado || undefined,
           categoria_id: categoriaId || undefined,
           marca_id: marcaId || undefined,
+          procedencia: procedencia || undefined,
           limit: 25,
           cursor,
         },
@@ -117,6 +119,11 @@ function ProductosContenido() {
                 {(marcas.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
               </select>
             </label>
+            <label className="space-y-1 text-xs text-tenue">Procedencia
+              <select value={procedencia} onChange={(e) => setProcedencia(e.target.value as typeof procedencia)} className={`${estiloCampo} block`}>
+                <option value="">Todas</option><option value="NACIONAL">Nacional</option><option value="IMPORTADO">Importado</option>
+              </select>
+            </label>
             <label className="space-y-1 text-xs text-tenue">Stock
               <select value={estado} onChange={(e) => setEstado(e.target.value as EstadoStock | "")} className={`${estiloCampo} block`}>
                 <option value="">Todos</option><option value="OK">Con stock</option><option value="BAJO">Stock bajo</option><option value="SIN_STOCK">Sin stock</option>
@@ -126,11 +133,11 @@ function ProductosContenido() {
           </form>
 
           {lista.isPending ? <EsqueletoTabla /> : lista.error ? <MensajeError error={lista.error} /> : lista.filas.length === 0 ? (
-            busqueda || estado || categoriaId || marcaId ? (
+            busqueda || estado || categoriaId || marcaId || procedencia ? (
               <Vacio
                 texto="No hay productos con esos filtros"
                 accion={
-                  <Boton variante="secundario" onClick={() => { setTexto(""); setBusqueda(""); setEstado(""); setCategoriaId(""); setMarcaId(""); }}>
+                  <Boton variante="secundario" onClick={() => { setTexto(""); setBusqueda(""); setEstado(""); setCategoriaId(""); setMarcaId(""); setProcedencia(""); }}>
                     Limpiar filtros
                   </Boton>
                 }
@@ -161,7 +168,7 @@ function ProductosContenido() {
                             <ImagenSegura url={p.imagenes[0]?.url} alt={p.nombre} className="size-10" />
                             <div>
                               <p className="font-medium text-tinta">{p.nombre}</p>
-                              <p className="text-xs text-tenue">{p.marca?.nombre ?? "Sin marca"}{p.tipo !== "BIEN" && ` · ${p.tipo === "COMBO" ? "Combo" : "Servicio"}`}</p>
+                              <p className="text-xs text-tenue">{p.marca?.nombre ?? "Sin marca"}{p.procedencia && ` · ${p.procedencia === "NACIONAL" ? "Nacional" : "Importado"}`}{p.tipo !== "BIEN" && ` · ${p.tipo === "COMBO" ? "Combo" : "Servicio"}`}</p>
                             </div>
                           </div>
                         </td>

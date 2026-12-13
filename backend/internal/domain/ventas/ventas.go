@@ -181,6 +181,7 @@ type FiltroVentas struct {
 	Estado       *Estado
 	ClienteID    *shared.ID
 	UsuarioID    *shared.ID
+	TurnoID      *shared.ID // solo las ventas de esa apertura de caja
 	ConSaldo     bool
 	Texto        string
 	Limite       int
@@ -204,7 +205,8 @@ type Repositorio interface {
 	Confirmar(ctx context.Context, id shared.ID, permitirNegativo bool) error
 	PorID(ctx context.Context, empresaID, id shared.ID) (Venta, error)
 	Listar(ctx context.Context, f FiltroVentas) ([]Venta, string, error)
-	Resumen(ctx context.Context, empresaID, sucursalID shared.ID, desde, hasta time.Time) (Resumen, error)
+	// turnoID/usuarioID (opcionales) acotan el resumen a una apertura de caja y a quien vendió
+	Resumen(ctx context.Context, empresaID, sucursalID shared.ID, desde, hasta time.Time, turnoID, usuarioID *shared.ID) (Resumen, error)
 	InsertarPago(ctx context.Context, empresaID, sucursalID, ventaID shared.ID, p Pago) error
 	Anular(ctx context.Context, ventaID, usuarioID shared.ID, motivo string, turnoID *shared.ID) error
 	InsertarDevolucion(ctx context.Context, d Devolucion) error

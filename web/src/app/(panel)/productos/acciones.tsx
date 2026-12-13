@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ImagePlus, Link2, Plus, Trash2 } from "lucide-react";
+import { Building2, Camera, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
 import { api, ok, subirArchivo } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { invalidarRelacionadas, useAccion } from "@/lib/acciones";
@@ -10,6 +11,7 @@ import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
 import { cantidad } from "@/lib/formato";
 import { avisar } from "@/lib/avisos";
+import { reducirImagen } from "@/lib/reducir-imagen";
 import { BuscadorProducto } from "@/components/buscador-producto";
 import { Campo, FormularioAccion, Modal, aCantidad, aDinero, campo } from "@/components/formulario";
 import { Boton, ImagenSegura } from "@/components/ui";
@@ -35,14 +37,139 @@ function useMaestros() {
   };
 }
 
-function SelectorMaestro({ etiqueta, valor, onCambio, opciones }: { etiqueta: string; valor: string; onCambio: (v: string) => void; opciones: { id: string; nombre: string }[] }) {
+/** Alta rápida de categoría o marca sin salir del formulario del producto (se guardan en mayúsculas). */
+function useCrearMaestro() {
+  const qc = useQueryClient();
+  const { sesion } = useSucursal();
+  const puede = tienePermiso(sesion, "catalogo.gestionar");
+  const crear = (ruta: "/categorias" | "/marcas", clave: string) => async (nombre: string, descripcion?: string) => {
+    const nuevo = await ok(api.POST(ruta, { body: { nombre: nombre.trim().toUpperCase(), descripcion: descripcion?.trim() || undefined } }));
+    await qc.invalidateQueries({ queryKey: [clave] });
+    return nuevo.id;
+  };
+  return {
+    categoria: puede ? crear("/categorias", "categorias") : undefined,
+    marca: puede ? crear("/marcas", "marcas") : undefined,
+  };
+}
+
+type CrearMaestro = (nombre: string, descripcion?: string) => Promise<string>;
+
+function SelectorMaestro({ etiqueta, valor, onCambio, opciones, crear }: {
+  etiqueta: string;
+  valor: string;
+  onCambio: (v: string) => void;
+  opciones: { id: string; nombre: string }[];
+  crear?: CrearMaestro;
+}) {
+  const [abierto, setAbierto] = useState(false);
   return (
-    <Campo etiqueta={etiqueta}>
-      <select value={valor} onChange={(e) => onCambio(e.target.value)} className={campo}>
+    <div>
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="text-sm font-medium text-tinta">{etiqueta}</span>
+        {crear && (
+          <button type="button" onClick={() => setAbierto(true)} className="inline-flex items-center gap-1 text-xs font-medium text-marca hover:underline">
+            <Plus className="size-3.5" /> Nueva
+          </button>
+        )}
+      </div>
+      <select value={valor} onChange={(e) => onCambio(e.target.value)} className={campo} aria-label={etiqueta}>
         <option value="">— Sin {etiqueta.toLowerCase()} —</option>
         {opciones.map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
       </select>
-    </Campo>
+      {abierto && crear && (
+        <NuevoMaestro etiqueta={etiqueta} opciones={opciones} crear={crear}
+          onListo={(id) => { onCambio(id); setAbierto(false); }} onCerrar={() => setAbierto(false)} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Ventana emergente encima del formulario del producto. Va en un portal a
+ * <body> (fuera del modal padre) y frena el submit para no enviar el producto.
+ */
+function NuevoMaestro({ etiqueta, opciones, crear, onListo, onCerrar }: {
+  etiqueta: string;
+  opciones: { id: string; nombre: string }[];
+  crear: CrearMaestro;
+  onListo: (id: string) => void;
+  onCerrar: () => void;
+}) {
+  const [nombre, setNombre] = useState("");
+  const [descripcion, setDescripcion] = useState("");
+  const limpio = nombre.trim().toUpperCase();
+  const existente = opciones.find((o) => o.nombre.trim().toUpperCase() === limpio);
+  const accion = useAccion(
+    async () => (existente ? existente.id : crear(limpio, descripcion)),
+    { invalidar: [], exito: existente ? undefined : `${etiqueta} «${limpio}» creada`, alTerminar: onListo },
+  );
+  return createPortal(
+    <div onSubmit={(e) => e.stopPropagation()}>
+      <Modal titulo={`Nueva ${etiqueta.toLowerCase()}`} descripcion="Se guarda en mayúsculas y queda elegida en el producto" onCerrar={onCerrar}>
+        <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending}
+          deshabilitado={limpio.length < 2} error={accion.error} textoEnviar={existente ? "Usar la existente" : `Crear ${etiqueta.toLowerCase()}`}>
+          <Campo etiqueta="Nombre" ayuda={existente ? `Ya existe «${existente.nombre}»: se usará esa.` : undefined}>
+            <input required minLength={2} maxLength={60} value={nombre} onChange={(e) => setNombre(e.target.value.toUpperCase())}
+              placeholder={etiqueta === "Marca" ? "Ej.: OPTIMUM NUTRITION" : "Ej.: PROTEÍNAS"} className={`${campo} uppercase`} />
+          </Campo>
+          {!existente && (
+            <Campo etiqueta="Descripción (opcional)">
+              <input maxLength={300} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} className={campo} />
+            </Campo>
+          )}
+        </FormularioAccion>
+      </Modal>
+    </div>,
+    document.body,
+  );
+}
+
+type FotoNueva = { archivo: File; vista: string };
+/** Cada producto lleva una sola foto. */
+const MAX_FOTOS = 1;
+
+/** Foto elegida antes de crear el producto: de la galería o tomada con la cámara del celular. */
+function FotosNuevoProducto({ fotos, onCambio }: { fotos: FotoNueva[]; onCambio: (f: FotoNueva[]) => void }) {
+  const foto = fotos[0];
+  const elegir = (lista: FileList | null) => {
+    const archivo = [...(lista ?? [])].find((a) => a.type.startsWith("image/"));
+    if (!archivo) return;
+    if (foto) URL.revokeObjectURL(foto.vista);
+    onCambio([{ archivo, vista: URL.createObjectURL(archivo) }]);
+  };
+  const quitar = () => {
+    if (foto) URL.revokeObjectURL(foto.vista);
+    onCambio([]);
+  };
+  const boton = "inline-flex cursor-pointer items-center gap-2 rounded-lg border border-borde bg-superficie px-3.5 py-2 text-sm font-medium text-tinta hover:bg-superficie-alt";
+  return (
+    <fieldset className="space-y-3 rounded-lg border border-borde p-4">
+      <legend className="px-1 text-sm font-medium">Foto del producto (opcional)</legend>
+      <div className="flex flex-wrap items-center gap-4">
+        {foto && (
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element -- vista previa local (blob:) */}
+            <img src={foto.vista} alt="Foto del producto" className="size-24 rounded-lg border border-borde object-cover" />
+            <button type="button" onClick={quitar} aria-label="Quitar foto"
+              className="absolute -right-2 -top-2 rounded-full border border-borde bg-superficie p-0.5 text-tenue shadow hover:text-red-600">
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <label className={boton}>
+            <ImagePlus className="size-4" /> {foto ? "Cambiar de galería" : "Subir de galería"}
+            <input type="file" accept="image/*" className="sr-only" onChange={(e) => { elegir(e.target.files); e.target.value = ""; }} />
+          </label>
+          <label className={boton}>
+            <Camera className="size-4" /> {foto ? "Tomar otra foto" : "Tomar foto"}
+            <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { elegir(e.target.files); e.target.value = ""; }} />
+          </label>
+        </div>
+      </div>
+      {!foto && <p className="text-xs text-tenue">Una foto por producto. Se achica y optimiza sola antes de guardarse.</p>}
+    </fieldset>
   );
 }
 
@@ -58,13 +185,15 @@ export function NuevoProducto({ onCerrar, linea }: { onCerrar: () => void; linea
   const esPostre = linea === "POSTRE";
   const { id: sucursalId, sesion } = useSucursal();
   const { categorias, marcas } = useMaestros();
+  const crearMaestro = useCrearMaestro();
   const [f, setF] = useState({
     nombre: "", nombreCorto: "", descripcion: "", tipo: "BIEN" as "BIEN" | "SERVICIO" | "COMBO",
-    unidad: "UND", categoria: "", marca: "",
+    unidad: "UND", categoria: "", marca: "", procedencia: "" as "" | "NACIONAL" | "IMPORTADO",
     codigo: "", barras: "", precio: "", costo: "", lotes: false,
     costoStock: "", lote: "", vence: "",
   });
   const [componentes, setComponentes] = useState<{ varianteId: string; nombre: string; cantidad: string }[]>([]);
+  const [fotos, setFotos] = useState<FotoNueva[]>([]);
   // El producto se crea en el catálogo de la empresa (aparece en todas las
   // sucursales); el stock de apertura de cada sucursal es independiente.
   const sedes = [...(sesion?.perfil.sucursales ?? [])]
@@ -79,7 +208,7 @@ export function NuevoProducto({ onCerrar, linea }: { onCerrar: () => void; linea
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
 
-  const accion = useAccion(() => {
+  const accion = useAccion(async () => {
     const variante: ProductoCrear["variantes"][number] = {
       precio_venta: aDinero(f.precio),
       codigo: f.codigo.trim() || undefined,
@@ -114,15 +243,32 @@ export function NuevoProducto({ onCerrar, linea }: { onCerrar: () => void; linea
         unidad_medida: f.tipo === "SERVICIO" ? "SRV" : f.unidad,
         categoria_id: f.categoria || undefined,
         marca_id: f.marca || undefined,
+        procedencia: f.procedencia || undefined,
         variantes: [variante],
       },
-    }));
+    })).then(async (p) => {
+      // Las fotos se suben ya con el producto creado; si alguna falla, el producto queda igual
+      let fallidas = 0;
+      for (const [i, foto] of fotos.slice(0, MAX_FOTOS).entries()) {
+        try {
+          const fd = new FormData();
+          fd.append("archivo", await reducirImagen(foto.archivo));
+          fd.append("orden", String(i + 1));
+          await subirArchivo<Imagen>(`/productos/${p.id}/imagenes`, fd);
+        } catch {
+          fallidas++;
+        }
+      }
+      if (fallidas > 0) avisar("La foto no se pudo subir; agrégala desde el detalle del producto", "error");
+      fotos.forEach((x) => URL.revokeObjectURL(x.vista));
+      return p;
+    });
   }, { invalidar: [...INVALIDAR, "postres"], exito: (p) => `${esPostre ? "Postre" : "Producto"} «${p.nombre}» creado`, alTerminar: onCerrar });
 
   return (
     <Modal
       titulo={esPostre ? "Nuevo postre" : "Nuevo producto"}
-      descripcion={esPostre ? "Se vende como producto con stock propio en cada sucursal. Las fotos se agregan al editarlo." : "Las imágenes y variantes adicionales se gestionan al abrir el detalle del producto"}
+      descripcion={esPostre ? "Se vende como producto con stock propio en cada sucursal." : "Las variantes adicionales se gestionan al abrir el detalle del producto"}
       onCerrar={onCerrar}
       ancho="max-w-2xl"
     >
@@ -139,8 +285,13 @@ export function NuevoProducto({ onCerrar, linea }: { onCerrar: () => void; linea
               </select>
             </Campo>
           )}
-          <SelectorMaestro etiqueta="Categoría" valor={f.categoria} onCambio={(v) => setF({ ...f, categoria: v })} opciones={categorias} />
-          <SelectorMaestro etiqueta="Marca" valor={f.marca} onCambio={(v) => setF({ ...f, marca: v })} opciones={marcas} />
+          <SelectorMaestro etiqueta="Categoría" valor={f.categoria} onCambio={(v) => setF((x) => ({ ...x, categoria: v }))} opciones={categorias} crear={crearMaestro.categoria} />
+          <SelectorMaestro etiqueta="Marca" valor={f.marca} onCambio={(v) => setF((x) => ({ ...x, marca: v }))} opciones={marcas} crear={crearMaestro.marca} />
+          {!esPostre && <Campo etiqueta="Procedencia">
+            <select value={f.procedencia} onChange={(e) => setF((x) => ({ ...x, procedencia: e.target.value as typeof x.procedencia }))} className={campo}>
+              <option value="">Sin indicar</option><option value="NACIONAL">Nacional</option><option value="IMPORTADO">Importado</option>
+            </select>
+          </Campo>}
           {f.tipo !== "SERVICIO" && (
             <Campo etiqueta="Unidad de medida">
               <select value={f.unidad} onChange={set("unidad")} className={campo}>
@@ -152,6 +303,8 @@ export function NuevoProducto({ onCerrar, linea }: { onCerrar: () => void; linea
             <textarea rows={2} maxLength={2000} value={f.descripcion} onChange={set("descripcion")} className={campo} />
           </Campo>
         </div>
+
+        <FotosNuevoProducto fotos={fotos} onCambio={setFotos} />
 
         <fieldset className="grid gap-4 rounded-lg border border-borde p-4 sm:grid-cols-2">
           <legend className="px-1 text-sm font-medium">Precio y códigos</legend>
@@ -288,6 +441,7 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
   const qc = useQueryClient();
   const { id: sucursalId, sesion } = useSucursal();
   const { categorias, marcas, atributos, skus } = useMaestros();
+  const crearMaestro = useCrearMaestro();
   const verCostos = tienePermiso(sesion, "productos.ver_costos");
   const puedeEliminar = tienePermiso(sesion, "productos.eliminar");
 
@@ -297,6 +451,7 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
   const [descripcion, setDescripcion] = useState(producto.descripcion ?? "");
   const [categoria, setCategoria] = useState(producto.categoria?.id ?? "");
   const [marca, setMarca] = useState(producto.marca?.id ?? "");
+  const [procedencia, setProcedencia] = useState<"" | "NACIONAL" | "IMPORTADO">(producto.procedencia ?? "");
   const [activo, setActivo] = useState(producto.activo);
   const [variantes, setVariantes] = useState<VarianteForm[]>(() =>
     producto.variantes.map((v) => ({
@@ -335,6 +490,8 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
             marca_id: marca || undefined,
             quitar_categoria: !categoria && producto.categoria ? true : undefined,
             quitar_marca: !marca && producto.marca ? true : undefined,
+            procedencia: procedencia || undefined,
+            quitar_procedencia: !procedencia && producto.procedencia ? true : undefined,
             variantes_eliminar: variantesEliminar.length > 0 ? variantesEliminar : undefined,
             variantes: variantes.map((v): VarianteInput => ({
               id: v.id,
@@ -374,8 +531,8 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
     setSubiendo(true);
     try {
       const fd = new FormData();
-      fd.append("archivo", archivo);
-      fd.append("orden", String(Math.min(5, imagenes.length + 1)));
+      fd.append("archivo", await reducirImagen(archivo));
+      fd.append("orden", String(Math.min(MAX_FOTOS, imagenes.length + 1)));
       const nueva = await subirArchivo<Imagen>(`/productos/${producto.id}/imagenes`, fd);
       setImagenes((prev) => [...prev, nueva]);
       await invalidarRelacionadas(qc, ["productos"]);
@@ -394,7 +551,7 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
       const nueva = await ok(
         api.POST("/productos/{id}/imagenes", {
           params: { path: { id: producto.id } },
-          body: { url: urlImg.trim(), orden: Math.min(5, imagenes.length + 1) },
+          body: { url: urlImg.trim(), orden: Math.min(MAX_FOTOS, imagenes.length + 1) },
         }),
       );
       setImagenes((prev) => [...prev, nueva]);
@@ -442,7 +599,7 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
             Datos y variantes ({variantes.length})
           </button>
           <button type="button" onClick={() => setTab("imagenes")} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === "imagenes" ? "bg-marca-suave text-marca" : "text-tenue hover:text-tinta"}`}>
-            Imágenes ({imagenes.length}/5)
+            Imagen ({imagenes.length}/{MAX_FOTOS})
           </button>
         </div>
         {onVerStock && (
@@ -464,7 +621,7 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                disabled={subiendo || imagenes.length >= 5}
+                disabled={subiendo || imagenes.length >= MAX_FOTOS}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) void subirImagenArchivo(file);
@@ -480,7 +637,7 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
                 placeholder="O pegar URL externa https://…"
                 className={`${campo} flex-1`}
               />
-              <Boton type="button" variante="secundario" disabled={subiendo || !urlImg.trim() || imagenes.length >= 5} onClick={agregarImagenUrl}>
+              <Boton type="button" variante="secundario" disabled={subiendo || !urlImg.trim() || imagenes.length >= MAX_FOTOS} onClick={agregarImagenUrl}>
                 <Link2 className="size-4" /> Vincular URL
               </Boton>
             </div>
@@ -516,8 +673,13 @@ export function EditarProducto({ producto, onCerrar, onVerStock }: { producto: P
                 <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} className="size-4 accent-marca" /> Activo en POS
               </label>
             </div>
-            <SelectorMaestro etiqueta="Categoría" valor={categoria} onCambio={setCategoria} opciones={categorias} />
-            <SelectorMaestro etiqueta="Marca" valor={marca} onCambio={setMarca} opciones={marcas} />
+            <SelectorMaestro etiqueta="Categoría" valor={categoria} onCambio={setCategoria} opciones={categorias} crear={crearMaestro.categoria} />
+            <SelectorMaestro etiqueta="Marca" valor={marca} onCambio={setMarca} opciones={marcas} crear={crearMaestro.marca} />
+            <Campo etiqueta="Procedencia">
+            <select value={procedencia} onChange={(e) => setProcedencia(e.target.value as typeof procedencia)} className={campo}>
+              <option value="">Sin indicar</option><option value="NACIONAL">Nacional</option><option value="IMPORTADO">Importado</option>
+            </select>
+          </Campo>
             <Campo etiqueta="Descripción" className="sm:col-span-2">
               <textarea rows={2} maxLength={2000} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} className={campo} />
             </Campo>

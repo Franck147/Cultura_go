@@ -98,7 +98,7 @@ export default function PaginaGastos() {
               <Boton variante="secundario" onClick={() => setElegirVenta(true)}>
                 <BadgePercent className="size-4" /> Registrar descuento
               </Boton>
-              <Boton onClick={() => setNuevo(true)} disabled={!turno} title={turno ? undefined : "Abre un turno de caja para registrar gastos"}>
+              <Boton onClick={() => setNuevo(true)} disabled={!turno} title={turno ? undefined : "Abre la caja para registrar gastos"}>
                 <Plus className="size-4" /> Registrar gasto
               </Boton>
             </>
@@ -108,8 +108,8 @@ export default function PaginaGastos() {
 
       {!turno && cajas.data && puede("caja.egreso") && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-          <span>Los gastos salen de un turno de caja abierto.</span>
-          <Link href="/caja" className="font-semibold underline">Abrir turno en Caja</Link>
+          <span>Los gastos salen de una caja abierta.</span>
+          <Link href={puede("jornadas.cerrar") ? "/caja" : "/inicio"} className="font-semibold underline">Abrir caja</Link>
         </div>
       )}
 

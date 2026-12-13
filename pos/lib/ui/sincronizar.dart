@@ -20,8 +20,8 @@ const _nombres = {
   'devolucion.crear': 'Devolución',
   'jornada.abrir': 'Apertura de jornada',
   'jornada.cerrar': 'Cierre de jornada',
-  'turno.abrir': 'Apertura de turno',
-  'turno.cerrar': 'Cierre de turno',
+  'turno.abrir': 'Apertura de caja',
+  'turno.cerrar': 'Cierre de caja',
   'movimiento_caja.crear': 'Movimiento de caja',
   'cliente.guardar': 'Cliente',
 };

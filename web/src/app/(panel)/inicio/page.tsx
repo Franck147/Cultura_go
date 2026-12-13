@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
   Building2,
-  CalendarCheck,
   CalendarClock,
-  CalendarX,
+  Lock,
+  Unlock,
   Globe2,
   PackageX,
   Receipt,
@@ -24,7 +25,7 @@ import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
-import { cantidad, duracion, fechaHora, soles } from "@/lib/formato";
+import { cantidad, fechaHora, soles } from "@/lib/formato";
 import { ContenedorLista, ItemLista, PaginaAnimada } from "@/components/animacion";
 import { Barras, Columnas } from "@/components/graficos";
 import {
@@ -42,7 +43,8 @@ import {
   estiloTabla,
   type Variacion,
 } from "@/components/ui";
-import { AbrirJornada, CerrarJornada, NuevoMovimiento } from "../caja/acciones";
+import { AbrirTurno, CerrarTurno, NuevoMovimiento } from "../caja/acciones";
+import { TODOS_LOS_ITEMS } from "@/lib/navegacion";
 import { InsigniaVenta } from "../ventas/insignias";
 
 type Turno = components["schemas"]["Turno"];
@@ -66,13 +68,16 @@ function variacionVsAyer(hoy: number, ayer: number): Variacion | undefined {
 
 export default function PaginaInicio() {
   const { id, cabecera, sesion } = useSucursal();
+  const router = useRouter();
   const puede = (p: string) => tienePermiso(sesion, p);
   const sucursal = sesion?.perfil.sucursales.find((s) => s.id === id);
-  const multiSucursal = (sesion?.perfil.sucursales.length ?? 0) > 1;
+  // El cajero (sin supervisar caja) solo ve lo que vendió en su caja abierta
+  const soloSuCaja = !puede("jornadas.cerrar");
+  const multiSucursal = !soloSuCaja && (sesion?.perfil.sucursales.length ?? 0) > 1;
   const [consolidado, setConsolidado] = useState(false);
   const [vistaTendencia, setVistaTendencia] = useState<"7d" | "6m">("7d");
-  const [modalJornada, setModalJornada] = useState<"abrir" | "cerrar" | null>(null);
   const [modalMovimiento, setModalMovimiento] = useState<"INGRESO" | "EGRESO" | null>(null);
+  const [dialogoCaja, setDialogoCaja] = useState<"abrir" | "cerrar" | null>(null);
 
   const empresa = useQuery({
     queryKey: ["empresa"],
@@ -103,7 +108,15 @@ export default function PaginaInicio() {
     refetchInterval: REFRESCO_MS,
   });
 
+  // Sin dashboard (p. ej. almacenero): se entra directo a su primera pantalla.
+  const sinDashboard = !!sesion && !puede("dashboard.ver");
+  const destino = sinDashboard ? TODOS_LOS_ITEMS.find((i) => i.href !== "/inicio" && i.visible(puede))?.href : undefined;
+  useEffect(() => {
+    if (destino) router.replace(destino);
+  }, [destino, router]);
+
   if (!puede("dashboard.ver")) {
+    if (destino) return null;
     return (
       <PaginaAnimada>
         <Encabezado titulo="Inicio" />
@@ -145,7 +158,9 @@ export default function PaginaInicio() {
         descripcion={
           d.consolidado
             ? `Visión global consolidada (${sesion?.perfil.sucursales.length ?? 1} sedes)`
-            : `Resumen operativo en ${sucursal?.nombre ?? "la sucursal"}`
+            : soloSuCaja
+              ? `Lo que vendiste en tu caja abierta · ${sucursal?.nombre ?? "la sucursal"}`
+              : `Resumen operativo en ${sucursal?.nombre ?? "la sucursal"}`
         }
         acciones={
           <div className="flex flex-wrap items-center gap-2">
@@ -240,7 +255,7 @@ export default function PaginaInicio() {
         ) : (
           <div
             className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-4 text-sm lg:col-span-7 ${
-              j?.estado === "ABIERTA"
+              turnoActivo
                 ? "border-emerald-200 bg-emerald-50/90 text-emerald-950 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-100"
                 : "border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100"
             }`}
@@ -248,45 +263,44 @@ export default function PaginaInicio() {
             <div className="flex items-start gap-3">
               <CalendarClock
                 className={`mt-0.5 size-5 shrink-0 ${
-                  j?.estado === "ABIERTA" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
+                  turnoActivo ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
                 }`}
                 aria-hidden
               />
               <div>
-                {j?.estado === "ABIERTA" ? (
+                {turnoActivo ? (
                   <>
-                    <p className="font-semibold">Jornada abierta · {sucursal?.nombre}</p>
+                    <p className="font-semibold">Caja abierta · {sucursal?.nombre}</p>
                     <p className="text-xs opacity-85">
-                      Desde {fechaHora(j.abierta_en)} por {j.abierta_por.nombre} · {duracion(j.duracion_segundos)} · Inicial {soles(j.monto_inicial)}
-                    </p>
-                  </>
-                ) : j ? (
-                  <>
-                    <p className="font-semibold">Jornada cerrada · {sucursal?.nombre}</p>
-                    <p className="text-xs opacity-85">
-                      Cerrada a las {fechaHora(j.cerrada_en)} · {j.cantidad_ventas} ventas por {soles(j.total_ventas)}
+                      Desde {fechaHora(turnoActivo.abierto_en)} por {turnoActivo.abierto_por.nombre} · Inicial {soles(turnoActivo.monto_inicial)}
                     </p>
                   </>
                 ) : (
                   <>
-                    <p className="font-semibold">Sin jornada hoy · {sucursal?.nombre}</p>
-                    <p className="text-xs opacity-85">Ábrela para habilitar turnos y registrar ventas en caja.</p>
+                    <p className="font-semibold">Caja cerrada · {sucursal?.nombre}</p>
+                    <p className="text-xs opacity-85">
+                      {!soloSuCaja && j && j.cantidad_ventas > 0 ? <>Hoy: {j.cantidad_ventas} ventas por {soles(j.total_ventas)}</> : "Ábrela para empezar a vender."}
+                    </p>
                   </>
                 )}
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {!j && puede("jornadas.abrir") && (
-                <Boton onClick={() => setModalJornada("abrir")}>
-                  <CalendarCheck className="size-4" /> Abrir jornada
-                </Boton>
+              {!turnoActivo && puede("turnos.abrir") && (soloSuCaja ? (
+                <button onClick={() => setDialogoCaja("abrir")} disabled={!cajas.data?.data.length} className="inline-flex items-center gap-1.5 rounded-lg bg-marca px-3.5 py-2 text-sm font-medium text-white hover:bg-marca-oscuro disabled:opacity-50">
+                  <Unlock className="size-4" /> Abrir caja
+                </button>
+              ) : (
+                <Link href="/caja" className="inline-flex items-center gap-1.5 rounded-lg bg-marca px-3.5 py-2 text-sm font-medium text-white hover:bg-marca-oscuro">
+                  <Unlock className="size-4" /> Abrir caja
+                </Link>
+              ))}
+              {turnoActivo && soloSuCaja && puede("turnos.cerrar") && (
+                <button onClick={() => setDialogoCaja("cerrar")} className="inline-flex items-center gap-1.5 rounded-lg border border-current/30 bg-white/70 px-3.5 py-2 text-sm font-medium hover:bg-white dark:bg-black/20">
+                  <Lock className="size-4" /> Cerrar caja
+                </button>
               )}
-              {j?.estado === "ABIERTA" && puede("jornadas.cerrar") && (
-                <Boton variante="secundario" onClick={() => setModalJornada("cerrar")}>
-                  <CalendarX className="size-4" /> Cerrar jornada
-                </Boton>
-              )}
-              {!turnoActivo && (puede("caja.ingreso") || puede("caja.egreso")) && (
+              {!turnoActivo && !soloSuCaja && !puede("turnos.abrir") && (puede("caja.ingreso") || puede("caja.egreso")) && (
                 <Link href="/caja" className="text-xs font-medium underline">
                   Ir a Caja
                 </Link>
@@ -296,6 +310,24 @@ export default function PaginaInicio() {
         )}
       </div>
 
+      {soloSuCaja ? (
+        <ContenedorLista className="grid gap-4 sm:grid-cols-3">
+          <ItemLista>
+            <Kpi
+              etiqueta="Vendido en tu caja"
+              icono={<TrendingUp className="size-4" />}
+              valor={soles(d.total_vendido)}
+              detalle={turnoActivo ? `${d.cantidad_ventas} ${d.cantidad_ventas === 1 ? "venta" : "ventas"} desde que abriste` : "Abre la caja para empezar"}
+            />
+          </ItemLista>
+          <ItemLista>
+            <Kpi etiqueta="Ticket promedio" icono={<Receipt className="size-4" />} valor={soles(d.ticket_promedio)} detalle="De tus ventas en esta caja" />
+          </ItemLista>
+          <ItemLista>
+            <Kpi etiqueta="Sin stock" icono={<PackageX className="size-4" />} valor={d.sin_stock} detalle={`${d.reponer_pronto.length} por reponer`} />
+          </ItemLista>
+        </ContenedorLista>
+      ) : (<>
       <ContenedorLista className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <ItemLista>
           <Kpi
@@ -336,7 +368,7 @@ export default function PaginaInicio() {
           etiqueta="Utilidad del mes"
           icono={<Receipt className="size-4" />}
           valor={soles(d.resumen_mes.utilidad)}
-          detalle="Ingresos − gastos operativos"
+          detalle="Ingresos − costo de lo vendido − gastos"
         />
         <Kpi
           etiqueta="Clientes activos"
@@ -388,9 +420,10 @@ export default function PaginaInicio() {
           )}
         </Tarjeta>
       </div>
+      </>)}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
-        <Tarjeta titulo="Top productos hoy">
+        {!soloSuCaja && <Tarjeta titulo="Top productos hoy">
           {d.top_productos.length === 0 ? (
             <Vacio texto="Sin ventas hoy" />
           ) : (
@@ -411,7 +444,7 @@ export default function PaginaInicio() {
               ))}
             </ol>
           )}
-        </Tarjeta>
+        </Tarjeta>}
         <Tarjeta titulo="Reponer pronto">
           {d.reponer_pronto.length === 0 ? (
             <Vacio texto="Nada por reponer" />
@@ -433,7 +466,7 @@ export default function PaginaInicio() {
         </Tarjeta>
         {puede("ventas.ver") && (
           <Tarjeta
-            titulo="Últimas ventas"
+            titulo={soloSuCaja ? "Tus ventas en esta caja" : "Últimas ventas"}
             acciones={
               <Link href="/ventas" className="flex items-center gap-1 text-xs font-medium text-marca hover:underline">
                 Ver todas <ArrowRight className="size-3" />
@@ -477,8 +510,8 @@ export default function PaginaInicio() {
         )}
       </div>
 
-      {modalJornada === "abrir" && <AbrirJornada onCerrar={() => setModalJornada(null)} />}
-      {modalJornada === "cerrar" && j && <CerrarJornada jornada={j} onCerrar={() => setModalJornada(null)} />}
+      {dialogoCaja === "abrir" && cajas.data?.data[0] && <AbrirTurno caja={cajas.data.data[0]} onCerrar={() => setDialogoCaja(null)} />}
+      {dialogoCaja === "cerrar" && turnoActivo && <CerrarTurno turno={turnoActivo} onCerrar={() => setDialogoCaja(null)} />}
       {modalMovimiento && turnoActivo && (
         <NuevoMovimiento turno={turnoActivo} tipoInicial={modalMovimiento} onCerrar={() => setModalMovimiento(null)} />
       )}

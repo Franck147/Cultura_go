@@ -117,32 +117,24 @@ func TestCajaJornadaTurnoYCierreCiego(t *testing.T) {
 		t.Errorf("la Sucursal 3 tiene 2 cajas: %+v", cajas.Data)
 	}
 
-	// Jornada
+	// Turno: abrir la caja abre sola la jornada del día
 	esperarError(t, kc.llamar(t, http.MethodGet, "/jornadas/actual", nil), http.StatusNotFound, "NO_ENCONTRADO")
 	t1 := nuevoID()
-	esperarError(t, kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": t1, "caja_id": caja1}),
-		http.StatusUnprocessableEntity, "CF004")
-	j1 := nuevoID()
-	r = kc.llamar(t, http.MethodPost, "/jornadas", map[string]any{"id": j1})
+	esperarError(t, kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": t1, "caja_id": c2.Id}),
+		http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
+	r = kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": t1, "caja_id": caja1, "monto_inicial": "100.00"})
 	esperar(t, r, http.StatusCreated)
-	esperar(t, kc.llamar(t, http.MethodPost, "/jornadas", map[string]any{"id": j1}), http.StatusOK)
-	esperarError(t, kc.llamar(t, http.MethodPost, "/jornadas", map[string]any{"id": nuevoID()}), http.StatusConflict, "DUPLICADO")
+	tuAbierto := turnoDe(t, r)
+	if tuAbierto.Estado != "ABIERTO" || tuAbierto.MontoInicial != "100.00" || tuAbierto.JornadaId == nil || tuAbierto.MontoEsperado != nil {
+		t.Fatalf("turno abierto (el cajero no ve el esperado): %+v", tuAbierto)
+	}
+	j1 := tuAbierto.JornadaId.String()
 	r = kc.llamar(t, http.MethodGet, "/jornadas/actual", nil)
 	esperar(t, r, http.StatusOK)
 	var jornada openapi.Jornada
 	r.json(t, &jornada)
 	if jornada.Id.String() != j1 || jornada.Estado != "ABIERTA" || jornada.FechaOperacion.Format(time.DateOnly) != hoy() {
-		t.Errorf("jornada actual: %+v", jornada)
-	}
-
-	// Turno
-	esperarError(t, kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": t1, "caja_id": c2.Id}),
-		http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
-	r = kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": t1, "caja_id": caja1, "monto_inicial": "100.00"})
-	esperar(t, r, http.StatusCreated)
-	if tu := turnoDe(t, r); tu.Estado != "ABIERTO" || tu.MontoInicial != "100.00" || tu.JornadaId == nil || tu.JornadaId.String() != j1 ||
-		tu.MontoEsperado != nil {
-		t.Errorf("turno abierto (el cajero no ve el esperado): %+v", tu)
+		t.Errorf("la caja abrió la jornada del día: %+v", jornada)
 	}
 	esperar(t, kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": t1, "caja_id": caja1}), http.StatusOK)
 	esperarError(t, ka.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": nuevoID(), "caja_id": caja1}),
@@ -257,9 +249,11 @@ func TestCajaJornadaTurnoYCierreCiego(t *testing.T) {
 		t.Errorf("no quedan turnos abiertos: %+v", abiertos.Data)
 	}
 
-	// Cierre de jornada (consolidación)
+	// Cerrar la única caja de la sucursal cerró y consolidó la jornada
+	esperarError(t, kc.llamar(t, http.MethodGet, "/jornadas/actual", nil), http.StatusNotFound, "NO_ENCONTRADO")
 	esperarError(t, kc.llamar(t, http.MethodPost, "/jornadas/"+j1+"/cerrar", nil), http.StatusForbidden, "SIN_PERMISO")
 	esperarError(t, ka2.llamar(t, http.MethodPost, "/jornadas/"+j1+"/cerrar", nil), http.StatusForbidden, "SUCURSAL_NO_PERMITIDA")
+	// Cerrarla a mano después es idempotente (POS con operaciones encoladas)
 	r = ka.llamar(t, http.MethodPost, "/jornadas/"+j1+"/cerrar", map[string]any{"observaciones": "Día de prueba"})
 	esperar(t, r, http.StatusOK)
 	var consolidada openapi.Jornada
@@ -268,7 +262,6 @@ func TestCajaJornadaTurnoYCierreCiego(t *testing.T) {
 		dineroDe(consolidada.TotalIngresos) != "50.00" || dineroDe(consolidada.TotalEgresos) != "0.00" {
 		t.Errorf("jornada consolidada: %+v", consolidada)
 	}
-	esperarError(t, ka.llamar(t, http.MethodPost, "/jornadas/"+j1+"/cerrar", nil), http.StatusConflict, "CF005")
 	var jornadas openapi.PaginaJornadas
 	ka.llamar(t, http.MethodGet, "/jornadas?desde="+hoy()+"&hasta="+hoy(), nil).json(t, &jornadas)
 	if len(jornadas.Data) != 1 || jornadas.Data[0].Id.String() != j1 {
@@ -334,11 +327,14 @@ func TestVentasPOS(t *testing.T) {
 	// Sin turno abierto (la empresa exige caja abierta)
 	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", ticket(nuevoID(), lineas("1"), pagoEfectivo("100.00"), "100.00")),
 		http.StatusUnprocessableEntity, "CAJA_CERRADA")
-	j := nuevoID()
-	esperar(t, kc.llamar(t, http.MethodPost, "/jornadas", map[string]any{"id": j}), http.StatusCreated)
 	tu := nuevoID()
-	esperar(t, kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": tu, "caja_id": cajero.Dispositivo.CajaId, "monto_inicial": "50.00"}),
-		http.StatusCreated)
+	rTurno := kc.llamar(t, http.MethodPost, "/turnos", map[string]any{"id": tu, "caja_id": cajero.Dispositivo.CajaId, "monto_inicial": "50.00"})
+	esperar(t, rTurno, http.StatusCreated)
+	j := turnoDe(t, rTurno).JornadaId.String()
+
+	// Un producto por unidad no se vende fraccionado (medio pote)
+	esperarError(t, kc.llamar(t, http.MethodPost, "/ventas", ticket(nuevoID(), lineas("0.5"), pagoEfectivo("50.00"), "50.00")),
+		http.StatusBadRequest, "VALIDACION")
 
 	// Venta 1: múltiples líneas y pago en efectivo con vuelto
 	v1 := nuevoID()
@@ -487,19 +483,19 @@ func TestVentasPOS(t *testing.T) {
 		t.Errorf("la serie continúa después del número offline: %s", x.NumeroCompleto)
 	}
 
-	// Historial: filtros, búsqueda y paginación
+	// Historial: filtros, búsqueda y paginación (el supervisor ve todo el historial)
 	var pag openapi.PaginaVentas
-	kc.llamar(t, http.MethodGet, "/ventas?q=T001-000002", nil).json(t, &pag)
+	ka.llamar(t, http.MethodGet, "/ventas?q=T001-000002", nil).json(t, &pag)
 	if len(pag.Data) != 1 || pag.Data[0].NumeroCompleto != "T001-000002" {
 		t.Errorf("filtro por número: %+v", pag.Data)
 	}
 	var porNumero openapi.PaginaVentas
-	kc.llamar(t, http.MethodGet, "/ventas?q=t001-000001", nil).json(t, &porNumero)
+	ka.llamar(t, http.MethodGet, "/ventas?q=t001-000001", nil).json(t, &porNumero)
 	if len(porNumero.Data) != 1 || porNumero.Data[0].Id.String() != v1 || porNumero.Data[0].CantidadItems != 3 {
 		t.Errorf("búsqueda por número: %+v", porNumero.Data)
 	}
 	var porCliente openapi.PaginaVentas
-	kc.llamar(t, http.MethodGet, "/ventas?q=andino", nil).json(t, &porCliente)
+	ka.llamar(t, http.MethodGet, "/ventas?q=andino", nil).json(t, &porCliente)
 	if len(porCliente.Data) != 1 || dineroDe(porCliente.Data[0].ClienteNombre) != "Gimnasio Andino S.A.C." {
 		t.Errorf("búsqueda por cliente: %+v", porCliente.Data)
 	}
@@ -509,7 +505,7 @@ func TestVentasPOS(t *testing.T) {
 		t.Errorf("ventas del cajero hoy: %d", len(delCajero.Data))
 	}
 	var delCliente openapi.PaginaVentas
-	kc.llamar(t, http.MethodGet, "/ventas?cliente_id="+cliDemo, nil).json(t, &delCliente)
+	ka.llamar(t, http.MethodGet, "/ventas?cliente_id="+cliDemo, nil).json(t, &delCliente)
 	if len(delCliente.Data) != 1 || delCliente.Data[0].Id != vc.Id {
 		t.Errorf("filtro por cliente: %+v", delCliente.Data)
 	}
@@ -653,6 +649,37 @@ func TestVentasPOS(t *testing.T) {
 	if x := turnoDe(t, r); dineroDe(x.Diferencia) != "0.00" || x.Arqueos == nil || len(*x.Arqueos) != 2 {
 		t.Errorf("cierre cuadrado (efectivo y Yape conciliado): %+v", x)
 	}
+	// Reporte de cierre: con la caja ya cerrada, el cajero lee las ventas y movimientos de la apertura que abrió
+	var vturno openapi.PaginaVentas
+	r = kc.llamar(t, http.MethodGet, "/ventas?limit=200&turno_id="+tu, nil)
+	esperar(t, r, http.StatusOK)
+	r.json(t, &vturno)
+	if len(vturno.Data) < 6 {
+		t.Errorf("ventas del turno cerrado para el reporte del cajero: %d", len(vturno.Data))
+	}
+	esperar(t, kc.llamar(t, http.MethodGet, "/movimientos-caja?turno_id="+tu, nil), http.StatusOK)
+	// Enlace público del ticket (WhatsApp): el cliente lo abre sin sesión; uno alterado no sirve
+	var enlace struct{ Token string }
+	r = kc.llamar(t, http.MethodGet, "/ventas/"+vturno.Data[0].Id.String()+"/enlace-publico", nil)
+	esperar(t, r, http.StatusOK)
+	r.json(t, &enlace)
+	var tpub struct {
+		Venta   openapi.Venta
+		Empresa openapi.Empresa
+	}
+	r = (cliente{}).llamar(t, http.MethodGet, "/tickets/"+enlace.Token, nil)
+	esperar(t, r, http.StatusOK)
+	r.json(t, &tpub)
+	if tpub.Venta.Id != vturno.Data[0].Id || tpub.Empresa.NombreComercial == "" {
+		t.Errorf("ticket público: %+v", tpub.Venta.NumeroCompleto)
+	}
+	alterado := []byte(enlace.Token)
+	alterado[len(alterado)-1] ^= 1
+	if alterado[len(alterado)-1] == '-' || alterado[len(alterado)-1] == '_' {
+		alterado[len(alterado)-1] = 'A'
+	}
+	esperarError(t, (cliente{}).llamar(t, http.MethodGet, "/tickets/"+string(alterado), nil), http.StatusNotFound, "NO_ENCONTRADO")
+	esperarError(t, kc.llamar(t, http.MethodGet, "/ventas?turno_id="+nuevoID(), nil), http.StatusNotFound, "NO_ENCONTRADO")
 	r = ka.llamar(t, http.MethodPost, "/jornadas/"+j+"/cerrar", nil)
 	esperar(t, r, http.StatusOK)
 	var jornada openapi.Jornada

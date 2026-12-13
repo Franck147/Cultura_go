@@ -37,7 +37,7 @@ func (h Productos) Listar(c *gin.Context) {
 	f := domain.FiltroProductos{
 		Texto: c.Query("q"), CategoriaID: queryID(c, "categoria_id"), MarcaID: queryID(c, "marca_id"),
 		EstadoStock: queryTexto(c, "estado_stock"), Activo: queryBool(c, "activo"),
-		Limite: queryEntero(c, "limit", 50), Cursor: c.Query("cursor"),
+		Procedencia: queryTexto(c, "procedencia"), Limite: queryEntero(c, "limit", 50), Cursor: c.Query("cursor"),
 	}
 	if t := queryTexto(c, "tipo"); t != nil {
 		tipo := domain.TipoProducto(*t)
@@ -82,7 +82,7 @@ func (h Productos) Crear(c *gin.Context) {
 	cmd := app.ProductoCmd{
 		Tipo: (*domain.TipoProducto)(req.Tipo), Linea: (*domain.Linea)(req.Linea), Nombre: &req.Nombre, NombreCorto: req.NombreCorto,
 		Descripcion: req.Descripcion, Preparacion: req.Preparacion, Rendimiento: k.decP("rendimiento", req.Rendimiento),
-		CategoriaID: req.CategoriaId, MarcaID: req.MarcaId, UnidadMedida: req.UnidadMedida,
+		CategoriaID: req.CategoriaId, MarcaID: req.MarcaId, UnidadMedida: req.UnidadMedida, Procedencia: (*string)(req.Procedencia),
 		Variantes: mapear(req.Variantes, func(v openapi.VarianteInput) app.VarianteCmd { return aVarianteCmd(k, v) }),
 	}
 	if req.Imagenes != nil {
@@ -108,6 +108,7 @@ func (h Productos) Actualizar(c *gin.Context) {
 		MarcaID: req.MarcaId, Activo: req.Activo, Linea: (*domain.Linea)(req.Linea), Preparacion: req.Preparacion,
 		QuitarCategoria: req.QuitarCategoria != nil && *req.QuitarCategoria, QuitarMarca: req.QuitarMarca != nil && *req.QuitarMarca,
 		Rendimiento: k.decP("rendimiento", req.Rendimiento),
+		Procedencia: (*string)(req.Procedencia), QuitarProcedencia: req.QuitarProcedencia != nil && *req.QuitarProcedencia,
 	}
 	if req.Variantes != nil {
 		cmd.Variantes = mapear(*req.Variantes, func(v openapi.VarianteInput) app.VarianteCmd { return aVarianteCmd(k, v) })
@@ -285,11 +286,19 @@ func aVarianteCmd(k *conv, v openapi.VarianteInput) app.VarianteCmd {
 	return cmd
 }
 
+func procedenciaP(s string) *openapi.Procedencia {
+	if s == "" {
+		return nil
+	}
+	x := openapi.Procedencia(s)
+	return &x
+}
+
 func aProducto(p domain.Producto, v vistaPrecios) openapi.Producto {
 	creado, actualizado := p.CreatedAt, p.UpdatedAt
 	return openapi.Producto{
 		Id: p.ID, Tipo: openapi.TipoProducto(p.Tipo), Nombre: p.Nombre, NombreCorto: opcional(p.NombreCorto),
-		Linea: lineaP(p.Linea), Preparacion: opcional(p.Preparacion), Rendimiento: cantidadP(&p.Rendimiento),
+		Linea: lineaP(p.Linea), Procedencia: procedenciaP(p.Procedencia), Preparacion: opcional(p.Preparacion), Rendimiento: cantidadP(&p.Rendimiento),
 		Descripcion: opcional(p.Descripcion), Categoria: refP(p.CategoriaID, p.CategoriaNombre), Marca: refP(p.MarcaID, p.MarcaNombre),
 		UnidadMedida:   p.UnidadMedida,
 		TieneVariantes: p.TieneVariantes, Activo: p.Activo, Imagenes: mapear(p.Imagenes, aImagen),

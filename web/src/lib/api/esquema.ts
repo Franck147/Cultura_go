@@ -1364,6 +1364,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ventas/{id}/enlace-publico": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Token del enlace público del ticket (para enviarlo al cliente por WhatsApp) */
+        get: operations["obtenerEnlacePublicoVenta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** Ticket de una venta para el cliente (enlace firmado, sin sesión) */
+        get: operations["obtenerTicketPublico"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ventas/{id}/pagos": {
         parameters: {
             query?: never;
@@ -2287,6 +2325,11 @@ export interface components {
          * @enum {string}
          */
         LineaProducto: "GENERAL" | "BATIDO" | "POSTRE" | "INSUMO";
+        /**
+         * @description Origen del suplemento (fabricado en Perú o importado)
+         * @enum {string}
+         */
+        Procedencia: "NACIONAL" | "IMPORTADO";
         /** @enum {string} */
         EstadoStock: "OK" | "BAJO" | "SIN_STOCK";
         /** @enum {string} */
@@ -2986,6 +3029,7 @@ export interface components {
             id: components["schemas"]["Uuid"];
             tipo: components["schemas"]["TipoProducto"];
             linea?: components["schemas"]["LineaProducto"];
+            procedencia?: components["schemas"]["Procedencia"];
             nombre: string;
             nombre_corto?: string | null;
             descripcion?: string | null;
@@ -3053,6 +3097,7 @@ export interface components {
         ProductoCrear: {
             tipo?: components["schemas"]["TipoProducto"];
             linea?: components["schemas"]["LineaProducto"];
+            procedencia?: components["schemas"]["Procedencia"];
             nombre: string;
             nombre_corto?: string;
             descripcion?: string;
@@ -3078,6 +3123,9 @@ export interface components {
             quitar_categoria?: boolean;
             /** @description Deja el producto sin marca */
             quitar_marca?: boolean;
+            procedencia?: components["schemas"]["Procedencia"];
+            /** @description Deja el producto sin procedencia */
+            quitar_procedencia?: boolean;
             activo?: boolean;
             /** @description Con id se actualiza; sin id se crea. Las omitidas no cambian. En las de texto opcional (nombre_corto, descripcion, codigo, nombre) una cadena vacía borra el valor. */
             variantes?: components["schemas"]["VarianteInput"][];
@@ -6757,6 +6805,7 @@ export interface operations {
                 marca_id?: components["schemas"]["Uuid"];
                 tipo?: components["schemas"]["TipoProducto"];
                 linea?: components["schemas"]["LineaProducto"];
+                procedencia?: components["schemas"]["Procedencia"];
                 /** @description Solo lo que se ofrece en el POS (excluye la línea INSUMO) */
                 vendibles?: boolean;
                 estado_stock?: components["schemas"]["EstadoStock"];
@@ -7725,6 +7774,8 @@ export interface operations {
                 estado?: components["schemas"]["EstadoVenta"];
                 cliente_id?: components["schemas"]["Uuid"];
                 usuario_id?: components["schemas"]["Uuid"];
+                /** @description Solo ventas de una apertura de caja (el cajero, solo de las que él abrió) */
+                turno_id?: components["schemas"]["Uuid"];
                 /** @description Solo ventas al crédito con saldo pendiente */
                 con_saldo?: boolean;
                 /** @description Texto libre (sin distinguir tildes ni mayúsculas) */
@@ -7845,6 +7896,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Venta"];
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    obtenerEnlacePublicoVenta: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Sucursal activa del selector de contexto (debe estar entre las permitidas al empleado) */
+                "X-Sucursal-Id": components["parameters"]["SucursalActiva"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token firmado; el ticket se ve en /t/{token} sin iniciar sesión */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: string;
+                    };
+                };
+            };
+            404: components["responses"]["NoEncontrado"];
+            default: components["responses"]["Error"];
+        };
+    };
+    obtenerTicketPublico: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Venta y datos de la empresa para mostrar o descargar el ticket */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        venta: components["schemas"]["Venta"];
+                        empresa: components["schemas"]["Empresa"];
+                    };
                 };
             };
             404: components["responses"]["NoEncontrado"];

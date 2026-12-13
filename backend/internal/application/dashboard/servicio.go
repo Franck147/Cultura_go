@@ -15,6 +15,10 @@ import (
 	"culturafit/backend/internal/domain/shared"
 )
 
+// permisoSupervisar: quien lo tiene ve el pulso completo de la sucursal; el
+// resto (cajero) solo lo que vendió en la caja abierta. Igual que en caja.
+const permisoSupervisar = "jornadas.cerrar"
+
 const (
 	diasTendencia  = 7
 	mesesTendencia = 6
@@ -87,6 +91,9 @@ func (s *Servicio) Obtener(ctx context.Context, fecha *time.Time) (Resultado, er
 	}
 
 	var err error
+	if !a.Tiene(permisoSupervisar) {
+		return s.soloSuCaja(ctx, a, r, sucursales)
+	}
 	if !r.Consolidado && r.SucursalID != nil {
 		suc := *r.SucursalID
 		if f.Equal(hoy) {
@@ -149,4 +156,44 @@ func (s *Servicio) Obtener(ctx context.Context, fecha *time.Time) (Resultado, er
 	}
 	r.ClientesNuevos, err = s.d.Dashboard.ClientesNuevos(ctx, e, sucursales, f)
 	return r, err
+}
+
+// soloSuCaja: Inicio del cajero. Sin montos del mes, utilidad, tendencias ni
+// cobros por método (revelarían el esperado del cierre ciego): solo lo que él
+// vendió en la caja abierta y avisos de stock de su sucursal.
+func (s *Servicio) soloSuCaja(ctx context.Context, a shared.Actor, r Resultado, sucursales []shared.ID) (Resultado, error) {
+	e := a.EmpresaID
+	r.Cobros = []domain.CobroMetodo{}
+	r.Tendencia = []domain.PuntoTendencia{}
+	r.TendenciaMensual = []domain.PuntoMensual{}
+	r.TopProductos = []domain.TopProducto{}
+	r.ReponerPronto = []inventario.Reposicion{}
+	if r.SucursalID == nil {
+		return r, nil
+	}
+	cs, err := s.d.Caja.Cajas(ctx, e, *r.SucursalID)
+	if err != nil {
+		return r, err
+	}
+	for _, c := range cs {
+		if c.TurnoAbierto == nil {
+			continue
+		}
+		if r.Ventas, err = s.d.Dashboard.VentasTurno(ctx, e, c.TurnoAbierto.ID, a.UsuarioID); err != nil {
+			return r, err
+		}
+		break
+	}
+	rep, err := s.d.Inventario.Reposicion(ctx, e, *r.SucursalID)
+	if err != nil {
+		return r, err
+	}
+	if len(rep) > maxReposicion {
+		rep = rep[:maxReposicion]
+	}
+	r.ReponerPronto = rep
+	if r.SinStock, err = s.d.Dashboard.SinStock(ctx, e, sucursales); err != nil {
+		return r, err
+	}
+	return r, nil
 }

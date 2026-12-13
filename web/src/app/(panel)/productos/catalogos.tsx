@@ -95,7 +95,7 @@ function FormCategoria({ categoria, onCerrar }: { categoria?: Categoria; onCerra
   return (
     <Modal titulo={categoria ? "Editar categoría" : "Nueva categoría"} onCerrar={onCerrar}>
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Guardar">
-        <Campo etiqueta="Nombre"><input required minLength={2} maxLength={60} value={nombre} onChange={(e) => setNombre(e.target.value)} className={campo} /></Campo>
+        <Campo etiqueta="Nombre"><input required minLength={2} maxLength={60} value={nombre} onChange={(e) => setNombre(e.target.value.toUpperCase())} className={`${campo} uppercase`} /></Campo>
         <Campo etiqueta="Descripción (opcional)"><input maxLength={300} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} className={campo} /></Campo>
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo etiqueta="Color"><input type="color" value={color} onChange={(e) => setColor(e.target.value)} className={`${campo} h-10 p-1`} /></Campo>
@@ -178,7 +178,7 @@ function FormMarca({ marca, onCerrar }: { marca?: Marca; onCerrar: () => void })
   return (
     <Modal titulo={marca ? "Editar marca" : "Nueva marca"} onCerrar={onCerrar}>
       <FormularioAccion onEnviar={() => accion.mutate(undefined)} onCancelar={onCerrar} enviando={accion.isPending} error={accion.error} textoEnviar="Guardar">
-        <Campo etiqueta="Nombre"><input required minLength={2} maxLength={60} value={nombre} onChange={(e) => setNombre(e.target.value)} className={campo} /></Campo>
+        <Campo etiqueta="Nombre"><input required minLength={2} maxLength={60} value={nombre} onChange={(e) => setNombre(e.target.value.toUpperCase())} className={`${campo} uppercase`} /></Campo>
         <Campo etiqueta="Descripción (opcional)"><input maxLength={300} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} className={campo} /></Campo>
         {marca && (
           <label className="flex items-center gap-2 text-sm">

@@ -230,7 +230,7 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
             const SizedBox(height: 16),
             if (_offline || sync.enLinea == false) ...[
               const BannerAviso(
-                texto: 'Modo sin conexión: mostrando datos locales del turno activo. Se sincronizará al volver la red.',
+                texto: 'Modo sin conexión: mostrando datos locales de la caja abierta. Se sincronizará al volver la red.',
                 tono: TonoInsignia.azul,
                 icono: Icons.cloud_off_outlined,
               ),
@@ -289,13 +289,13 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
                   SizedBox(
                     width: wJor,
                     child: BannerAviso(
-                      tono: (jornada?['estado'] == 'ABIERTA' || turnoLocal != null) ? TonoInsignia.verde : TonoInsignia.ambar,
+                      tono: turnoLocal != null ? TonoInsignia.verde : TonoInsignia.ambar,
                       icono: Icons.calendar_today_outlined,
-                      texto: jornada != null
-                          ? (jornada['estado'] == 'ABIERTA'
-                              ? 'Jornada abierta por ${(jornada['abierta_por'] as Map?)?['nombre'] ?? ''} · Inicial ${_solesTexto(jornada['monto_inicial'])}'
-                              : 'Jornada cerrada · ${jornada['cantidad_ventas'] ?? 0} ventas (${_solesTexto(jornada['total_ventas'])})')
-                          : (turnoLocal != null ? 'Turno local abierto · Inicial ${Dinero.mostrar(turnoLocal.montoInicial)}' : 'Sin jornada ni turno abierto hoy.'),
+                      texto: turnoLocal != null
+                          ? 'Caja abierta · Inicial ${Dinero.mostrar(turnoLocal.montoInicial)}'
+                          : (jornada != null && (jornada['cantidad_ventas'] ?? 0) != 0
+                              ? 'Caja cerrada · hoy ${jornada['cantidad_ventas']} ventas (${_solesTexto(jornada['total_ventas'])})'
+                              : 'Caja cerrada: ábrela para empezar a vender.'),
                       accion: TextButton(onPressed: widget.irACaja, child: const Text('Caja')),
                     ),
                   ),
@@ -369,7 +369,7 @@ class _PantallaDashboardState extends ConsumerState<PantallaDashboard> {
                         valor: d != null ? _solesTexto(d['total_vendido']) : Dinero.mostrar(totalLocal),
                         variacion: d != null ? vsAyer : null,
                         serie: d != null && serieVentas.length > 1 ? serieVentas : null,
-                        detalle: d != null ? '${d['cantidad_ventas'] ?? 0} ventas' : '${ventasLocales.length} en este turno',
+                        detalle: d != null ? '${d['cantidad_ventas'] ?? 0} ventas' : '${ventasLocales.length} en esta caja',
                       ),
                     ),
                     SizedBox(

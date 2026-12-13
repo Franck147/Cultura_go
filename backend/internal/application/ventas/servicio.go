@@ -32,6 +32,8 @@ type Dependencias struct {
 	Reloj    application.Reloj
 	// Empleados acota el historial de un cliente a las sucursales del usuario.
 	Empleados auth.EmpleadoRepositorio
+	// SecretoTicket firma los enlaces públicos de tickets (/t/{token}).
+	SecretoTicket []byte
 }
 
 type Servicio struct{ d Dependencias }
@@ -301,6 +303,11 @@ func (s *Servicio) armarLineas(ctx context.Context, a shared.Actor, v *domain.Ve
 			l.VarianteID, l.ProductoID, l.Codigo, l.Descripcion = &vv.ID, &pid, vv.Codigo, vv.Descripcion
 			l.UnidadMedida = vv.UnidadMedida
 		}
+		// Unidades, paquetes y scoops se venden enteros (no medio shaker); kilos, litros, etc. sí admiten fracción
+		if !offlineConfiable && unidadEntera(l.UnidadMedida) && !l.Cantidad.IsInteger() {
+			return shared.Validacion(fmt.Sprintf("%s se vende por unidades enteras", l.Descripcion),
+				campo(c+".cantidad", "sin decimales para la unidad "+l.UnidadMedida))
+		}
 		v.Lineas = append(v.Lineas, l)
 	}
 	return nil
@@ -455,6 +462,20 @@ func (s *Servicio) Listar(ctx context.Context, f domain.FiltroVentas) (applicati
 		return application.Pagina[domain.Venta]{}, err
 	}
 	f.EmpresaID, f.SucursalID = a.EmpresaID, a.SucursalID
+	if cajaapp.SoloSuCaja(a) && !f.ConSaldo && f.TurnoID != nil {
+		// Reporte de cierre: el cajero ve todas las ventas de una apertura que él abrió
+		if err := cajaapp.TurnoPropio(ctx, s.d.CajaRepo, a, *f.TurnoID); err != nil {
+			return application.Pagina[domain.Venta]{}, err
+		}
+		f.UsuarioID, f.Sucursales = nil, nil
+	} else if cajaapp.SoloSuCaja(a) && !f.ConSaldo {
+		// El cajero solo ve sus ventas de la caja abierta (salvo los créditos por cobrar)
+		t, err := cajaapp.TurnoAbiertoEn(ctx, s.d.CajaRepo, a)
+		if err != nil || t == nil {
+			return application.Pagina[domain.Venta]{Items: []domain.Venta{}}, err
+		}
+		f.TurnoID, f.UsuarioID, f.Sucursales = &t.ID, &a.UsuarioID, nil
+	}
 	items, sig, err := s.d.Ventas.Listar(ctx, f)
 	return application.Pagina[domain.Venta]{Items: items, Siguiente: sig}, err
 }
@@ -502,7 +523,15 @@ func (s *Servicio) Resumen(ctx context.Context, desde, hasta *time.Time) (domain
 	if dsd.After(h) {
 		return domain.Resumen{}, shared.Validacion("Rango de fechas inválido", campo("query.desde", "posterior a hasta"))
 	}
-	return s.d.Ventas.Resumen(ctx, a.EmpresaID, a.SucursalID, dsd, h)
+	if cajaapp.SoloSuCaja(a) {
+		t, err := cajaapp.TurnoAbiertoEn(ctx, s.d.CajaRepo, a)
+		if err != nil || t == nil {
+			return domain.Resumen{}, err
+		}
+		desdeT := shared.FechaNegocio(t.AbiertoEn)
+		return s.d.Ventas.Resumen(ctx, a.EmpresaID, a.SucursalID, desdeT, hoy, &t.ID, &a.UsuarioID)
+	}
+	return s.d.Ventas.Resumen(ctx, a.EmpresaID, a.SucursalID, dsd, h, nil, nil)
 }
 
 // ---------------------------------------------------------------- Abonos, anulación y devoluciones
@@ -595,7 +624,7 @@ func (s *Servicio) Anular(ctx context.Context, ventaID shared.ID, motivo string,
 				return err
 			}
 			if t == nil {
-				return cajaCerrada("Para reembolsar lo cobrado abra un turno de caja")
+				return cajaCerrada("Para reembolsar lo cobrado abra la caja")
 			}
 			turno = &t.ID
 		}
@@ -662,7 +691,7 @@ func (s *Servicio) Devolver(ctx context.Context, ventaID shared.ID, cmd Devoluci
 				return err
 			}
 			if t == nil {
-				return cajaCerrada("Para reembolsar abra un turno de caja")
+				return cajaCerrada("Para reembolsar abra la caja")
 			}
 			d.TurnoCajaID, d.JornadaID = &t.ID, t.JornadaID
 		}
@@ -700,4 +729,12 @@ func (s *Servicio) devolucionExistente(ctx context.Context, a shared.Actor, vent
 		return d, false, shared.Conflicto(shared.CodigoDuplicado, "El id de la devolución ya se usó en otra venta")
 	}
 	return d, true, cajaapp.EnSucursal(a, d.SucursalID)
+}
+
+func unidadEntera(u string) bool {
+	switch u {
+	case "UND", "PAQ", "SRV":
+		return true
+	}
+	return false
 }

@@ -20,7 +20,7 @@ var _ catalogo.ProductoRepositorio = (*ProductoRepo)(nil)
 const consultaProducto = `SELECT p.id, p.empresa_id, p.tipo, p.nombre, coalesce(p.nombre_corto, ''), coalesce(p.descripcion, ''),
 	p.categoria_id, coalesce(c.nombre, ''), p.marca_id, coalesce(m.nombre, ''), p.unidad_medida,
 	p.tiene_variantes, p.activo, p.created_at, p.updated_at, f_normalizar(p.nombre),
-	p.linea, coalesce(p.preparacion, ''), p.rendimiento
+	p.linea, coalesce(p.preparacion, ''), p.rendimiento, coalesce(p.procedencia, '')
 	FROM productos p
 	LEFT JOIN categorias c ON c.id = p.categoria_id
 	LEFT JOIN marcas m ON m.id = p.marca_id`
@@ -35,7 +35,7 @@ func escanearProducto(f escaner) (filaProducto, error) {
 	p := &x.p
 	err := f.Scan(&p.ID, &p.EmpresaID, &p.Tipo, &p.Nombre, &p.NombreCorto, &p.Descripcion, &p.CategoriaID, &p.CategoriaNombre,
 		&p.MarcaID, &p.MarcaNombre, &p.UnidadMedida, &p.TieneVariantes, &p.Activo,
-		&p.CreatedAt, &p.UpdatedAt, &x.clave, &p.Linea, &p.Preparacion, &p.Rendimiento)
+		&p.CreatedAt, &p.UpdatedAt, &x.clave, &p.Linea, &p.Preparacion, &p.Rendimiento, &p.Procedencia)
 	return x, err
 }
 
@@ -74,10 +74,11 @@ func (r *ProductoRepo) Buscar(ctx context.Context, f catalogo.FiltroProductos) (
 		  AND ($9::text IS NULL OR (f_normalizar(p.nombre), p.id) > ($9, $10::uuid))
 		  AND ($12::text IS NULL OR p.linea = $12)
 		  AND (NOT $13 OR p.linea <> 'INSUMO')
+		  AND ($14::text IS NULL OR p.procedencia = $14)
 		ORDER BY f_normalizar(p.nombre), p.id
 		LIMIT $11`,
 		f.EmpresaID, f.Texto, f.CategoriaID, f.MarcaID, tipo, f.Activo, f.EstadoStock, f.SucursalID, clave, id, limite+1,
-		linea, f.Vendibles)
+		linea, f.Vendibles, f.Procedencia)
 	if err != nil {
 		return nil, "", Traducir(err)
 	}
@@ -282,16 +283,16 @@ func (r *ProductoRepo) Guardar(ctx context.Context, p catalogo.Producto, nuevo b
 	db := Conexion(ctx, r.pool)
 	cab := `UPDATE productos SET categoria_id = $3, marca_id = $4, tipo = $5, nombre = $6, nombre_corto = $7,
 	               descripcion = $8, unidad_medida = $9, tiene_variantes = $10, activo = $11,
-	               linea = $12, preparacion = $13, rendimiento = $14
+	               linea = $12, preparacion = $13, rendimiento = $14, procedencia = $15
 	         WHERE id = $1 AND empresa_id = $2`
 	if nuevo {
 		cab = `INSERT INTO productos (id, empresa_id, categoria_id, marca_id, tipo, nombre, nombre_corto, descripcion,
-		                             unidad_medida, tiene_variantes, activo, linea, preparacion, rendimiento)
-		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+		                             unidad_medida, tiene_variantes, activo, linea, preparacion, rendimiento, procedencia)
+		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`
 	}
 	if _, err := db.Exec(ctx, cab, p.ID, p.EmpresaID, p.CategoriaID, p.MarcaID, string(p.Tipo), p.Nombre,
 		nuloSiVacio(p.NombreCorto), nuloSiVacio(p.Descripcion), p.UnidadMedida,
-		p.TieneVariantes, p.Activo, string(p.Linea), nuloSiVacio(p.Preparacion), p.Rendimiento); err != nil {
+		p.TieneVariantes, p.Activo, string(p.Linea), nuloSiVacio(p.Preparacion), p.Rendimiento, nuloSiVacio(p.Procedencia)); err != nil {
 		return Traducir(err)
 	}
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -626,6 +628,29 @@ class _VentaHechaState extends ConsumerState<_VentaHecha> {
     super.initState();
     _anchoMm = (widget.impresora?['ancho_papel_mm'] as int?) ?? widget.anchoMm;
     if (_anchoMm != 58 && _anchoMm != 80) _anchoMm = 80;
+    // Cliente con celular: WhatsApp se abre solo con su ticket listo para enviar
+    final detalle = widget.venta.detalleApi;
+    final cliente = detalle?['cliente'] is Map ? detalle!['cliente'] as Map : null;
+    if (detalle != null && telefonoWhatsApp(widget.clienteTelefono ?? cliente?['telefono']?.toString()) != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_enviarWhatsApp(detalle));
+      });
+    }
+  }
+
+  Future<void> _enviarWhatsApp(Map<String, dynamic> detalle) async {
+    try {
+      await enviarTicketWhatsApp(
+        ref.read(apiProvider),
+        detalle,
+        empresa: widget.empresa,
+        telefono: widget.clienteTelefono,
+        notaPie: widget.notaPie,
+        anchoMm: _anchoMm,
+      );
+    } catch (e) {
+      if (mounted) avisarError(context, e);
+    }
   }
 
   @override
@@ -700,7 +725,7 @@ class _VentaHechaState extends ConsumerState<_VentaHecha> {
                 label: Text(widget.impresora != null && widget.impresora!['tipo_conexion'] != 'SISTEMA' ? 'Imprimir ESC/POS' : 'Imprimir PDF'),
               ),
               OutlinedButton.icon(
-                onPressed: () => abrirWhatsAppTicket(detalle, empresa: widget.empresa, telefono: widget.clienteTelefono),
+                onPressed: () => _enviarWhatsApp(detalle),
                 icon: Icon(Icons.chat_outlined, size: 17, color: p.verdeTexto),
                 label: const Text('WhatsApp'),
               ),

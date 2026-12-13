@@ -8,6 +8,7 @@ import { api, ok } from "@/lib/api/cliente";
 import type { components } from "@/lib/api/esquema";
 import { useSucursal } from "@/lib/hooks";
 import { tienePermiso } from "@/lib/sesion";
+import { puedeVerRuta } from "@/lib/navegacion";
 import { cantidad, hoyLima, soles } from "@/lib/formato";
 import { avisar } from "@/lib/avisos";
 import { crearXlsx, descargarBlob, TIPO_XLSX, type Celda, type Columna } from "@/lib/exportar-xlsx";
@@ -56,6 +57,8 @@ export default function ReporteProductosSucursales() {
   const { sesion } = useSucursal();
   const puede = (p: string) => tienePermiso(sesion, p);
   const verCostos = puede("productos.ver_costos");
+  // El almacenero no ve el centro de reportes: vuelve a Inventario
+  const volver = puedeVerRuta("/reportes", puede) ? { href: "/reportes", texto: "Reportes" } : { href: "/inventario", texto: "Inventario" };
 
   const datos = useQuery({
     queryKey: ["reporte-productos-sucursales"],
@@ -69,7 +72,8 @@ export default function ReporteProductosSucursales() {
         cursor = pag.next_cursor ?? undefined;
         if (!cursor) break;
       }
-      return todos;
+      // Ordenado por categoría y luego por nombre, igual en pantalla, Excel y PDF
+      return todos.sort((a, b) => (a.categoria ?? "~").localeCompare(b.categoria ?? "~") || a.producto.localeCompare(b.producto) || (a.variante ?? "").localeCompare(b.variante ?? ""));
     },
   });
 
@@ -239,8 +243,8 @@ export default function ReporteProductosSucursales() {
 
   return (
     <PaginaAnimada>
-      <Link href="/reportes" className="mb-3 inline-flex items-center gap-1.5 text-sm text-tenue hover:text-tinta">
-        <ArrowLeft className="size-4" /> Reportes
+      <Link href={volver.href} className="mb-3 inline-flex items-center gap-1.5 text-sm text-tenue hover:text-tinta">
+        <ArrowLeft className="size-4" /> {volver.texto}
       </Link>
       <Encabezado
         titulo="Productos por sucursal"

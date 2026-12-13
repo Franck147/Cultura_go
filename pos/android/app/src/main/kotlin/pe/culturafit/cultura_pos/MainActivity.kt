@@ -5,13 +5,17 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -65,6 +69,42 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "culturafit/compartir").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "whatsappPdf" -> result.success(
+                    whatsappPdf(call.argument<String>("ruta"), call.argument<String>("telefono"), call.argument<String>("texto")),
+                )
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /**
+     * Abre el chat del cliente en WhatsApp (o WhatsApp Business) con el PDF del
+     * ticket adjunto: el cajero solo toca Enviar. El extra "jid" elige el chat;
+     * si WhatsApp lo ignora, muestra su lista de contactos.
+     */
+    private fun whatsappPdf(ruta: String?, telefono: String?, texto: String?): Boolean {
+        if (ruta.isNullOrBlank() || telefono.isNullOrBlank()) return false
+        val archivo = File(ruta)
+        if (!archivo.exists()) return false
+        val uri = FileProvider.getUriForFile(this, "$packageName.compartir", archivo)
+        for (paquete in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                setPackage(paquete)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (!texto.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, texto)
+                putExtra("jid", "$telefono@s.whatsapp.net")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        return false
     }
 
     /** Evita responder dos veces al mismo llamado (Flutter lo considera un error fatal). */
